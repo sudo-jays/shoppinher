@@ -4,64 +4,56 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Boxes,
-  ClipboardList,
   LayoutDashboard,
   Package,
   ScrollText,
   Settings,
-  ShoppingBag,
-  Smartphone,
   Store,
+  Tags,
   Users,
-  Wallet,
 } from "lucide-react";
 
 import {
-  canManageCatalog,
   canManageMaterials,
   canViewAudit,
-  hasAdminAccess,
   type StaffRole,
 } from "@/lib/domain/access";
 import { cn } from "@/lib/utils";
 
-export function AdminNav({ roles }: { roles: StaffRole[] }) {
+export function AdminNav({
+  roles,
+  variant = "sidebar",
+}: {
+  roles: StaffRole[];
+  variant?: "sidebar" | "bar";
+}) {
   const pathname = usePathname();
   const isOwner = canViewAudit(roles);
-  const isCatalog = canManageCatalog(roles);
   const isMaterials = canManageMaterials(roles);
-  const isOrderStaff = hasAdminAccess(roles);
 
   const items = [
-    { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
-    ...(isOrderStaff
-      ? [
-          { href: "/staff/sale", label: "New sale", icon: ShoppingBag, exact: false },
-          { href: "/admin/pos", label: "POS", icon: ShoppingBag, exact: false },
-          { href: "/admin/orders", label: "Orders", icon: ClipboardList, exact: false },
-          { href: "/staff/production", label: "Production", icon: Package, exact: false },
-          { href: "/admin/payments", label: "Payments", icon: Wallet, exact: false },
-        ]
-      : []),
-    ...(isCatalog
-      ? [{ href: "/admin/products", label: "Catalog", icon: Package, exact: false }]
-      : []),
-    ...(isMaterials
-      ? [{ href: "/admin/materials", label: "Materials", icon: Boxes, exact: false }]
-      : []),
-    ...(isOwner
-      ? [
-          { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false },
-          { href: "/admin/audit", label: "Audit log", icon: ScrollText, exact: false },
-          { href: "/admin/settings", label: "Settings", icon: Settings, exact: false },
-        ]
-      : []),
-    { href: "/staff", label: "Staff portal", icon: Smartphone, exact: false },
-    { href: "/", label: "Storefront", icon: Store, exact: true },
-  ];
+    { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true, show: true },
+    { href: "/admin/products", label: "Catalog", icon: Package, exact: false, show: isOwner },
+    {
+      href: "/admin/products/sku-labels",
+      label: "SKU labels",
+      icon: Tags,
+      exact: false,
+      show: isOwner || isMaterials,
+    },
+    { href: "/admin/materials", label: "Materials", icon: Boxes, exact: false, show: isMaterials },
+    { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false, show: isOwner },
+    { href: "/admin/settings", label: "Settings", icon: Settings, exact: false, show: isOwner },
+    { href: "/admin/audit", label: "Audit log", icon: ScrollText, exact: false, show: isOwner },
+  ].filter((item) => item.show);
+
+  const base =
+    variant === "sidebar"
+      ? "flex flex-col gap-1 px-3 py-4"
+      : "flex items-center gap-1 overflow-x-auto px-3 py-1.5";
 
   return (
-    <nav aria-label="Back office" className="flex flex-1 flex-col gap-1 px-3 py-4">
+    <nav aria-label="Admin portal" className={base}>
       {items.map((item) => {
         const active = item.exact
           ? pathname === item.href
@@ -71,8 +63,9 @@ export function AdminNav({ roles }: { roles: StaffRole[] }) {
           <Link
             key={item.href}
             href={item.href}
+            aria-current={active ? "page" : undefined}
             className={cn(
-              "flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              "flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
               active
                 ? "bg-primary/10 text-brand-plum-strong"
                 : "text-muted-foreground hover:bg-secondary hover:text-foreground",
@@ -83,6 +76,18 @@ export function AdminNav({ roles }: { roles: StaffRole[] }) {
           </Link>
         );
       })}
+      {variant === "sidebar" ? (
+        <>
+          <div className="my-2 border-t border-border" />
+          <Link
+            href="/staff"
+            className="flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <Store className="size-4" aria-hidden="true" />
+            Staff portal
+          </Link>
+        </>
+      ) : null}
     </nav>
   );
 }

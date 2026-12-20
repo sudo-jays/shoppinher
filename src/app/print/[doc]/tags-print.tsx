@@ -153,7 +153,7 @@ export async function TagsPrint({
   for (let i = 0; i < tags.length; i += 8) sheets.push(tags.slice(i, i + 8));
   if (sheets.length === 0) sheets.push([]);
 
-  const backHref = orderId ? `/admin/orders/${orderId}` : "/admin/orders";
+  const backHref = orderId ? `/staff/orders/${orderId}` : "/staff/orders";
 
   return (
     <div className="min-h-screen bg-neutral-200 py-6 print:bg-white print:py-0">

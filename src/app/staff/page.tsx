@@ -1,17 +1,12 @@
 import Link from "next/link";
 import {
-  Boxes,
   ClipboardCheck,
   ClipboardList,
   Package,
-  PlusCircle,
   ScanLine,
-  ScrollText,
   Settings,
   ShoppingBag,
-  Tags,
   Truck,
-  Users,
   Wallet,
   Wrench,
 } from "lucide-react";
@@ -19,9 +14,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import {
-  canManageCatalog,
+  canAccessAdminPortal,
   canManageMaterials,
-  canViewAudit,
   hasAdminAccess,
   ROLE_LABELS,
 } from "@/lib/domain/access";
@@ -39,10 +33,9 @@ interface ModuleLink {
 
 export default async function StaffHomePage() {
   const { staff } = await requireWorkingBranch();
-  const isOwner = canViewAudit(staff.roles);
   const isOrders = hasAdminAccess(staff.roles);
-  const isCatalog = canManageCatalog(staff.roles);
   const isMaterials = canManageMaterials(staff.roles);
+  const isAdminPortal = canAccessAdminPortal(staff.roles);
 
   const modules: ModuleLink[] = [
     {
@@ -56,90 +49,22 @@ export default async function StaffHomePage() {
       ? [
           {
             href: "/staff/sale",
-            label: "New sale",
-            description: "Scan & sell take-away",
+            label: "Sale",
+            description: "Scan & sell take-away or pickup",
             icon: ShoppingBag,
             accent: true,
           },
           {
             href: "/staff/orders",
-            label: "Today's orders",
-            description: "Pickups, deliveries & production",
+            label: "Orders",
+            description: "Encode, find & manage orders",
             icon: ClipboardList,
           },
           {
-            href: "/admin/orders/new",
-            label: "New order",
-            description: "Encode a Facebook/phone order",
-            icon: PlusCircle,
-          },
-          {
-            href: "/admin/payments",
+            href: "/staff/payments",
             label: "Payments",
             description: "Verify & record payments",
             icon: Wallet,
-          },
-        ]
-      : []),
-    ...(isOrders
-      ? [
-          {
-            href: "/admin/pos",
-            label: "Desktop POS",
-            description: "Full-screen point of sale",
-            icon: ShoppingBag,
-          },
-        ]
-      : []),
-    ...(isOrders || isCatalog
-      ? [
-          {
-            href: "/admin/products/sku-labels",
-            label: "SKU labels",
-            description: "Generate generic label batches",
-            icon: Tags,
-          },
-        ]
-      : []),
-    ...(isMaterials
-      ? [
-          {
-            href: "/admin/materials",
-            label: "Materials",
-            description: "Stock, ledger & wastage",
-            icon: Boxes,
-          },
-        ]
-      : []),
-    ...(isCatalog
-      ? [
-          {
-            href: "/admin/products",
-            label: "Catalog",
-            description: "Products, variants & recipes",
-            icon: Package,
-          },
-        ]
-      : []),
-    ...(isOwner
-      ? [
-          {
-            href: "/admin/staff",
-            label: "Staff",
-            description: "Invites, roles & branches",
-            icon: Users,
-          },
-          {
-            href: "/admin/audit",
-            label: "Audit log",
-            description: "Recent tracked changes",
-            icon: ScrollText,
-          },
-          {
-            href: "/admin/settings",
-            label: "Settings",
-            description: "Storefront, rules & payment QRs",
-            icon: Settings,
           },
         ]
       : []),
@@ -171,22 +96,30 @@ export default async function StaffHomePage() {
       description: "Opening, during & closing tasks",
       icon: ClipboardCheck,
     },
+    ...(isAdminPortal
+      ? [
+          {
+            href: "/admin",
+            label: "Admin portal",
+            description: "Catalog, stock, staff, settings & audit",
+            icon: Settings,
+          },
+        ]
+      : []),
   ];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">
-            Hi, {staff.fullName.split(" ")[0]}
-          </h1>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {staff.roles.map((role) => (
-              <Badge key={role} variant="secondary">
-                {ROLE_LABELS[role]}
-              </Badge>
-            ))}
-          </div>
+      <div>
+        <h1 className="font-heading text-2xl font-semibold tracking-tight lg:text-3xl">
+          Hi, {staff.fullName.split(" ")[0]}
+        </h1>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {staff.roles.map((role) => (
+            <Badge key={role} variant="secondary">
+              {ROLE_LABELS[role]}
+            </Badge>
+          ))}
         </div>
       </div>
 

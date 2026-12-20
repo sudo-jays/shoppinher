@@ -522,8 +522,8 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
     });
 
     revalidatePath("/staff/sale");
-    revalidatePath("/admin/pos");
-    revalidatePath("/admin/orders");
+    revalidatePath("/staff/sale");
+    revalidatePath("/staff/orders");
     revalidatePath("/staff/orders");
     return { ok: true, ...result };
   } catch (error) {

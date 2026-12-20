@@ -1,11 +1,11 @@
 import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
+import { OrderStatusBadge, ProductionStatusBadge } from "@/components/order/order-status-badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { setOrderStatusAction } from "@/lib/orders/actions";
 import { displayName, formatManilaDate } from "@/lib/domain/format";
-import { ORDER_STATUS_LABELS, statusClasses, type OrderStatus } from "@/lib/domain/statusGates";
+import type { OrderStatus } from "@/lib/domain/statusGates";
 
 export const instant = false;
 
@@ -111,10 +111,13 @@ export default async function ProductionPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-2xl font-bold">{order.shelf_no ?? "—"}</span>
-                    <Badge variant="secondary" className={statusClasses(order.status)}>
-                      {ORDER_STATUS_LABELS[order.status as OrderStatus] ?? order.status}
-                    </Badge>
-                    {order.tag_outdated ? <Badge variant="destructive">Tag outdated</Badge> : null}
+                    <ProductionStatusBadge status={order.status as OrderStatus} />
+                    <OrderStatusBadge status={order.status as OrderStatus} />
+                    {order.tag_outdated ? (
+                      <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive">
+                        Tag outdated
+                      </span>
+                    ) : null}
                   </div>
                   <p className="mt-1 font-mono text-xs text-muted-foreground">{order.order_no}</p>
                   <p className="text-sm font-medium">
@@ -158,37 +161,48 @@ export default async function ProductionPage() {
               </ul>
 
               {canWork ? (
-                <div className="flex flex-wrap gap-2 border-t border-border/70 p-4">
-                  {order.status === "confirmed" ? (
+                <div className="flex flex-col gap-2 border-t border-border/70 p-4">
+                  <p className="text-xs text-muted-foreground">
+                    {order.status === "confirmed"
+                      ? "Not started yet — start production when work begins, or mark Ready when finished."
+                      : "In production — mark Ready when finished (materials are consumed once)."}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {order.status === "confirmed" ? (
+                      <form action={setOrderStatusAction}>
+                        <input type="hidden" name="order_id" value={order.id} />
+                        <input type="hidden" name="return_to" value="/staff/production" />
+                        <input type="hidden" name="to" value="in_production" />
+                        <button
+                          type="submit"
+                          className="min-h-12 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+                        >
+                          Start production
+                        </button>
+                      </form>
+                    ) : null}
                     <form action={setOrderStatusAction}>
                       <input type="hidden" name="order_id" value={order.id} />
                       <input type="hidden" name="return_to" value="/staff/production" />
-                      <input type="hidden" name="to" value="in_production" />
+                      <input type="hidden" name="to" value="ready" />
                       <button
                         type="submit"
-                        className="min-h-12 rounded-xl border border-border bg-background px-4 text-sm font-medium hover:bg-muted"
+                        className={
+                          order.status === "confirmed"
+                            ? "min-h-12 rounded-xl border border-border bg-background px-4 text-sm font-medium hover:bg-muted"
+                            : "min-h-12 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+                        }
                       >
-                        Start
+                        {order.status === "confirmed" ? "Mark Ready directly" : "Mark Ready"}
                       </button>
                     </form>
-                  ) : null}
-                  <form action={setOrderStatusAction}>
-                    <input type="hidden" name="order_id" value={order.id} />
-                    <input type="hidden" name="return_to" value="/staff/production" />
-                    <input type="hidden" name="to" value="ready" />
-                    <button
-                      type="submit"
-                      className="min-h-12 rounded-xl bg-primary px-5 text-base font-medium text-primary-foreground hover:bg-primary-hover"
+                    <Link
+                      href={`/print/order-form?order=${order.id}`}
+                      className="inline-flex min-h-12 items-center rounded-xl border border-border px-4 text-sm font-medium"
                     >
-                      Mark Ready
-                    </button>
-                  </form>
-                  <Link
-                    href={`/print/order-form?order=${order.id}`}
-                    className="inline-flex min-h-12 items-center rounded-xl border border-border px-4 text-sm font-medium"
-                  >
-                    Order form
-                  </Link>
+                      Order form
+                    </Link>
+                  </div>
                 </div>
               ) : null}
             </div>

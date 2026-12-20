@@ -62,7 +62,7 @@ export default async function NewOrderPage({
   return (
     <div className="mx-auto max-w-4xl">
       <Link
-        href="/admin/orders"
+        href="/staff/orders"
         className="text-sm text-brand-plum underline-offset-4 hover:underline"
       >
         ← Orders

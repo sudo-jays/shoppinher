@@ -37,12 +37,12 @@ describe("role helpers", () => {
     expect(canViewAudit(["cashier"])).toBe(false);
   });
 
-  it("maps roles to a landing path", () => {
-    expect(homePathForRoles(["owner"])).toBe("/admin");
+  it("lands every role on the staff portal", () => {
+    expect(homePathForRoles(["owner"])).toBe("/staff");
     expect(homePathForRoles(["cashier"])).toBe("/staff");
     expect(homePathForRoles(["florist"])).toBe("/staff");
     expect(homePathForRoles(["cashier", "florist"])).toBe("/staff");
-    expect(homePathForRoles(["owner", "cashier"])).toBe("/admin");
+    expect(homePathForRoles(["owner", "cashier"])).toBe("/staff");
   });
 
   it("normalizes email case and whitespace", () => {

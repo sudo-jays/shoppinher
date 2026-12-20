@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { Badge } from "@/components/ui/badge";
+import { OrderStatusBadge, ProductionStatusBadge } from "@/components/order/order-status-badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { formatPeso } from "@/lib/domain/costing";
 import { displayName, formatManilaDate } from "@/lib/domain/format";
-import { ORDER_STATUS_LABELS, statusClasses, type OrderStatus } from "@/lib/domain/statusGates";
+import type { OrderStatus } from "@/lib/domain/statusGates";
 import { cn } from "@/lib/utils";
 
 export const instant = false;
@@ -76,11 +76,19 @@ export default async function StaffOrdersPage({
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Today&apos;s orders</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Tap an order to open its quick view.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">Orders</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Open an order for production, payment and fulfillment actions.
+          </p>
+        </div>
+        <Link
+          href="/staff/orders/new"
+          className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+        >
+          New order
+        </Link>
       </div>
 
       <div className="flex gap-1 rounded-xl bg-secondary p-1">
@@ -135,9 +143,8 @@ export default async function StaffOrdersPage({
                   </p>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                  <Badge variant="secondary" className={statusClasses(order.status)}>
-                    {ORDER_STATUS_LABELS[order.status as OrderStatus] ?? order.status}
-                  </Badge>
+                  <OrderStatusBadge status={order.status as OrderStatus} />
+                  <ProductionStatusBadge status={order.status as OrderStatus} />
                   <span className="text-muted-foreground">
                     {formatManilaDate(order.fulfillment_date)}
                     {order.slot_letter ? ` · ${order.slot_letter}` : ""} · {order.item_count} item(s)

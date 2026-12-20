@@ -48,12 +48,18 @@ export function canManageMaterials(roles: readonly StaffRole[]): boolean {
 }
 
 /**
- * Landing route after choosing a working branch (D-40):
- * owners land on the desktop back office; cashiers and florists land on the
- * mobile staff portal (their modules are permission-filtered there).
+ * Landing route after choosing a working branch (D-45): every staff member
+ * lands on the adaptive staff portal; administrative functions live in a
+ * separate Admin portal reached from the portal when the role allows it.
  */
 export function homePathForRoles(roles: readonly StaffRole[]): "/admin" | "/staff" {
-  return hasRole(roles, "owner") ? "/admin" : "/staff";
+  void roles;
+  return "/staff";
+}
+
+/** Owners and cashiers can open the Admin portal (modules are still filtered). */
+export function canAccessAdminPortal(roles: readonly StaffRole[]): boolean {
+  return hasAdminAccess(roles);
 }
 
 export interface BranchOption {

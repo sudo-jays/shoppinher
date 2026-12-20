@@ -1,15 +1,12 @@
-import { PortalBottomNav } from "@/components/portal-bottom-nav";
 import { PortalHeader } from "@/components/portal-header";
-import { requireAdminStaff, requireWorkingBranch } from "@/lib/auth/session";
-import { hasAdminAccess } from "@/lib/domain/access";
+import { requireAdminPortal, requireWorkingBranch } from "@/lib/auth/session";
 import { AdminNav } from "./admin-nav";
 
 export const instant = false;
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const staff = await requireAdminStaff();
+  const staff = await requireAdminPortal();
   const { branch } = await requireWorkingBranch();
-  const canSell = hasAdminAccess(staff.roles);
 
   return (
     <div className="flex min-h-screen flex-col bg-surface lg:flex-row">
@@ -18,24 +15,29 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <span aria-hidden="true" className="h-6 w-1 rounded-full bg-brand-gradient" />
           <div>
             <p className="font-heading text-lg font-semibold leading-tight">Shoppinher</p>
-            <p className="text-xs text-muted-foreground">Back office</p>
+            <p className="text-xs text-muted-foreground">Admin portal</p>
           </div>
         </div>
-        <AdminNav roles={staff.roles} />
+        <AdminNav roles={staff.roles} variant="sidebar" />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <PortalHeader
           staffName={staff.fullName}
+          staffEmail={staff.email}
           branchCode={branch.code}
           branchName={branch.name}
-          subtitle="Back office"
+          subtitle="Admin"
+          canAdmin
+          inAdmin
         />
-        <main className="mx-auto w-full max-w-lg flex-1 px-4 py-4 pb-24 sm:px-6 lg:max-w-none lg:px-6 lg:py-6 lg:pb-6">
+        <div className="border-b border-border bg-background lg:hidden">
+          <AdminNav roles={staff.roles} variant="bar" />
+        </div>
+        <main className="mx-auto w-full max-w-lg flex-1 px-4 py-4 sm:px-6 lg:max-w-none lg:px-6 lg:py-6">
           {children}
         </main>
       </div>
-      <PortalBottomNav canAdmin={true} canSell={canSell} />
     </div>
   );
 }

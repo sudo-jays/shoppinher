@@ -89,7 +89,7 @@ export default async function PaymentsPage({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <Link
-                        href={`/admin/orders/${payment.order_id}`}
+                        href={`/staff/orders/${payment.order_id}`}
                         className="font-mono font-semibold text-brand-plum-strong underline-offset-4 hover:underline"
                       >
                         {payment.order_no}
@@ -166,7 +166,7 @@ export default async function PaymentsPage({
                       </td>
                       <td className="px-2 py-2.5">
                         <Link
-                          href={`/admin/orders/${payment.order_id}`}
+                          href={`/staff/orders/${payment.order_id}`}
                           className="font-mono text-xs text-brand-plum underline-offset-4 hover:underline"
                         >
                           {payment.order_no}

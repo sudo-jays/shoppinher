@@ -51,7 +51,7 @@ interface VariantInfo {
 
 export async function createOrderAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
-  const back = "/admin/orders/new";
+  const back = "/staff/orders/new";
 
   const source = str(formData, "source") || "facebook";
   const branchId = str(formData, "branch_id");
@@ -288,20 +288,20 @@ export async function createOrderAction(formData: FormData): Promise<void> {
     fail(back, dbErrorMessage(error, "Could not create the order."));
   }
 
-  revalidatePath("/admin/orders");
-  done(`/admin/orders/${orderId}`, "Order created and confirmed.");
+  revalidatePath("/staff/orders");
+  done(`/staff/orders/${orderId}`, "Order created and confirmed.");
 }
 
 export async function recordPaymentAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const orderId = str(formData, "order_id");
-  const back = orderId ? `/admin/orders/${orderId}` : "/admin/orders";
+  const back = orderId ? `/staff/orders/${orderId}` : "/staff/orders";
   const methodId = str(formData, "method_id");
   const kind = str(formData, "kind") || "payment";
   const amount = Number(str(formData, "amount"));
   const referenceNo = str(formData, "reference_no") || null;
 
-  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   if (!UUID_RE.test(methodId)) fail(back, "Choose a payment method.");
   if (!["payment", "refund"].includes(kind)) fail(back, "Invalid payment kind.");
   if (!Number.isFinite(amount) || amount <= 0) fail(back, "Enter an amount greater than 0.");
@@ -364,14 +364,14 @@ export async function recordPaymentAction(formData: FormData): Promise<void> {
   }
 
   revalidatePath(back);
-  revalidatePath("/admin/payments");
+  revalidatePath("/staff/payments");
   done(back, kind === "refund" ? "Refund recorded." : "Payment recorded.");
 }
 
 export async function verifyPaymentAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const paymentId = str(formData, "payment_id");
-  if (!UUID_RE.test(paymentId)) fail("/admin/payments", "Missing payment.");
+  if (!UUID_RE.test(paymentId)) fail("/staff/payments", "Missing payment.");
   try {
     await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId });
@@ -388,18 +388,18 @@ export async function verifyPaymentAction(formData: FormData): Promise<void> {
       }
     });
   } catch (error) {
-    fail("/admin/payments", dbErrorMessage(error, "Could not verify the payment."));
+    fail("/staff/payments", dbErrorMessage(error, "Could not verify the payment."));
   }
-  revalidatePath("/admin/payments");
-  done("/admin/payments", "Payment verified.");
+  revalidatePath("/staff/payments");
+  done("/staff/payments", "Payment verified.");
 }
 
 export async function rejectPaymentAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const paymentId = str(formData, "payment_id");
   const reason = str(formData, "reason");
-  if (!UUID_RE.test(paymentId)) fail("/admin/payments", "Missing payment.");
-  if (!reason) fail("/admin/payments", "Enter a rejection reason.");
+  if (!UUID_RE.test(paymentId)) fail("/staff/payments", "Missing payment.");
+  if (!reason) fail("/staff/payments", "Enter a rejection reason.");
   try {
     await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId });
@@ -416,10 +416,10 @@ export async function rejectPaymentAction(formData: FormData): Promise<void> {
       }
     });
   } catch (error) {
-    fail("/admin/payments", dbErrorMessage(error, "Could not reject the payment."));
+    fail("/staff/payments", dbErrorMessage(error, "Could not reject the payment."));
   }
-  revalidatePath("/admin/payments");
-  done("/admin/payments", "Payment rejected.");
+  revalidatePath("/staff/payments");
+  done("/staff/payments", "Payment rejected.");
 }
 
 function safeReturn(value: string, fallback: string): string {
@@ -471,10 +471,10 @@ export async function setOrderStatusAction(formData: FormData): Promise<void> {
   }
   revalidatePath(back);
   revalidatePath(`/staff/orders/${orderId}`);
-  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath(`/staff/orders/${orderId}`);
   revalidatePath("/staff/orders");
   revalidatePath("/staff/production");
-  revalidatePath("/admin/orders");
+  revalidatePath("/staff/orders");
   done(back, `Status updated to ${to.replaceAll("_", " ")}.`);
 }
 
@@ -483,8 +483,8 @@ export async function reassignOrderScheduleAction(formData: FormData): Promise<v
   const orderId = str(formData, "order_id");
   const date = str(formData, "fulfillment_date");
   const slotId = str(formData, "slot_id");
-  const back = `/admin/orders/${orderId}`;
-  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  const back = `/staff/orders/${orderId}`;
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   if (!DATE_RE.test(date)) fail(back, "Choose a fulfillment date.");
   if (!UUID_RE.test(slotId)) fail(back, "Choose a time slot.");
 
@@ -551,10 +551,10 @@ export async function reassignOrderScheduleAction(formData: FormData): Promise<v
 export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const orderId = str(formData, "order_id");
-  const back = `/admin/orders/${orderId}`;
+  const back = `/staff/orders/${orderId}`;
   const customerFee = Number(str(formData, "delivery_fee"));
   const riderFee = Number(str(formData, "rider_fee") || "0");
-  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   if (!Number.isFinite(customerFee) || customerFee < 0) fail(back, "Enter a valid delivery fee.");
   if (!Number.isFinite(riderFee) || riderFee < 0) fail(back, "Enter a valid rider fee.");
 
@@ -606,12 +606,12 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
 export async function setDeliveryCarrierAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const orderId = str(formData, "order_id");
-  const back = `/admin/orders/${orderId}`;
+  const back = `/staff/orders/${orderId}`;
   const carrierType = str(formData, "carrier_type");
   const courierName = str(formData, "courier_name") || null;
   const courierRef = str(formData, "courier_ref") || null;
   const riderId = str(formData, "rider_id");
-  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   if (!["rider", "courier"].includes(carrierType)) fail(back, "Choose rider or courier.");
   if (carrierType === "courier" && !courierName) fail(back, "Enter the courier name.");
   if (carrierType === "rider" && !UUID_RE.test(riderId)) fail(back, "Choose a rider.");
@@ -669,8 +669,8 @@ export async function setDeliveryCarrierAction(formData: FormData): Promise<void
 export async function requestBalanceAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const orderId = str(formData, "order_id");
-  const back = `/admin/orders/${orderId}`;
-  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  const back = `/staff/orders/${orderId}`;
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   try {
     await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId });
@@ -697,7 +697,7 @@ export async function fulfillItemFromUnitAction(formData: FormData): Promise<voi
   const orderId = str(formData, "order_id");
   const orderItemId = str(formData, "order_item_id");
   const unitCodeRaw = str(formData, "unit_code");
-  const back = orderId ? `/admin/orders/${orderId}` : "/admin/orders";
+  const back = orderId ? `/staff/orders/${orderId}` : "/staff/orders";
   if (!UUID_RE.test(orderId) || !UUID_RE.test(orderItemId)) fail(back, "Missing order item.");
   const code = extractScanCode(unitCodeRaw);
   if (!code) fail(back, "Scan a valid unit label QR (PU-… or assigned SL-…).");

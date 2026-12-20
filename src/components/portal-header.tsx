@@ -1,25 +1,31 @@
 import Image from "next/image";
+import Link from "next/link";
 import { MapPin } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { logoutAction } from "@/lib/auth/actions";
+import { UserMenu } from "@/components/user-menu";
 
-/** Shared top bar for the staff portal and the back office (mobile + desktop). */
+/** Shared top bar for the staff portal and Admin portal (mobile + desktop). */
 export function PortalHeader({
   staffName,
+  staffEmail,
   branchCode,
   branchName,
   subtitle,
+  canAdmin,
+  inAdmin = false,
 }: {
   staffName: string;
+  staffEmail: string;
   branchCode: string;
   branchName?: string;
   subtitle?: string;
+  canAdmin: boolean;
+  inAdmin?: boolean;
 }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2">
+    <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <Link href={inAdmin ? "/admin" : "/staff"} className="flex min-w-0 items-center gap-2">
           <Image
             src="/brand/shoppinher-logo.jpg"
             alt=""
@@ -37,16 +43,18 @@ export function PortalHeader({
               <MapPin className="size-3 text-brand-plum" aria-hidden="true" />
               <span className="font-medium">{branchCode}</span>
               {branchName ? <span className="hidden sm:inline">· {branchName}</span> : null}
-              <span className="text-muted-foreground/60">·</span>
-              <span className="truncate">{staffName}</span>
             </p>
           </div>
-        </div>
-        <form action={logoutAction}>
-          <Button type="submit" variant="outline" className="h-10 px-3 text-sm">
-            Sign out
-          </Button>
-        </form>
+        </Link>
+
+        <UserMenu
+          staffName={staffName}
+          staffEmail={staffEmail}
+          branchCode={branchCode}
+          branchName={branchName}
+          canAdmin={canAdmin}
+          inAdmin={inAdmin}
+        />
       </div>
     </header>
   );

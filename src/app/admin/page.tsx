@@ -1,102 +1,107 @@
 import Link from "next/link";
-import { MapPin, ScrollText, Users } from "lucide-react";
+import { Boxes, Package, ScrollText, Settings, Store, Tags, Users } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { requireWorkingBranch } from "@/lib/auth/session";
-import { canViewAudit, ROLE_LABELS } from "@/lib/domain/access";
+import { requireAdminPortal, requireWorkingBranch } from "@/lib/auth/session";
+import { canManageMaterials, canViewAudit } from "@/lib/domain/access";
 
 export const instant = false;
 
 export default async function AdminHomePage() {
-  const { staff, branch } = await requireWorkingBranch();
+  const staff = await requireAdminPortal();
+  const { branch } = await requireWorkingBranch();
   const isOwner = canViewAudit(staff.roles);
+  const isMaterials = canManageMaterials(staff.roles);
+
+  const modules = [
+    {
+      href: "/admin/products",
+      label: "Catalog",
+      description: "Categories, products, variants, recipes & images",
+      icon: Package,
+      show: isOwner,
+    },
+    {
+      href: "/admin/products/sku-labels",
+      label: "SKU labels",
+      description: "Generate generic tracked label batches & printing",
+      icon: Tags,
+      show: isOwner || isMaterials,
+    },
+    {
+      href: "/admin/materials",
+      label: "Materials",
+      description: "Material master, opening stock, ledger & low stock",
+      icon: Boxes,
+      show: isMaterials,
+    },
+    {
+      href: "/admin/staff",
+      label: "Staff & access",
+      description: "Invites, roles, branches & activation",
+      icon: Users,
+      show: isOwner,
+    },
+    {
+      href: "/admin/settings",
+      label: "Settings",
+      description: "Storefront mode, payment QR images, delivery presets & rules",
+      icon: Settings,
+      show: isOwner,
+    },
+    {
+      href: "/admin/audit",
+      label: "Audit log",
+      description: "Tracked inserts, updates & deletes",
+      icon: ScrollText,
+      show: isOwner,
+    },
+  ].filter((item) => item.show);
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
-          Welcome, {staff.fullName.split(" ")[0]}
+        <h1 className="font-heading text-2xl font-semibold tracking-tight lg:text-3xl">
+          Admin portal
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          You&apos;re working at {branch.name} ({branch.code}). Use Staff &amp; access to invite
-          staff and assign roles or branches.
+          Administrative tasks for {branch.code} · {branch.name}. Daily operations live in the{" "}
+          <Link href="/staff" className="text-brand-plum underline-offset-4 hover:underline">
+            staff portal
+          </Link>
+          .
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <MapPin className="size-4 text-brand-plum" aria-hidden="true" />
-              Working branch
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            <p className="font-medium">{branch.name}</p>
-            <p className="font-mono text-xs text-muted-foreground">{branch.code}</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {modules.map((module) => {
+          const Icon = module.icon;
+          return (
             <Link
-              href="/select-branch"
-              className="mt-3 inline-block text-sm text-brand-plum underline-offset-4 hover:underline"
+              key={module.href}
+              href={module.href}
+              className="rounded-2xl border border-border bg-card p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
             >
-              Switch branch
+              <span className="flex size-11 items-center justify-center rounded-xl bg-secondary text-brand-plum">
+                <Icon className="size-5" aria-hidden="true" />
+              </span>
+              <p className="mt-3 text-base font-semibold">{module.label}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{module.description}</p>
             </Link>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Your access</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm">
-            <p className="font-medium">
-              {staff.roles.map((role) => ROLE_LABELS[role]).join(" · ")}
-            </p>
-            <p className="mt-1 text-muted-foreground">{staff.email}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {staff.branches
-                .filter((b) => b.isActive)
-                .map((b) => b.code)
-                .join(", ") || "No branches"}
-            </p>
-          </CardContent>
-        </Card>
-
-        {isOwner ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Owner tools</CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2 text-sm">
-              <Link
-                href="/admin/staff"
-                className="flex items-center gap-2 text-brand-plum underline-offset-4 hover:underline"
-              >
-                <Users className="size-4" aria-hidden="true" />
-                Staff &amp; access
-              </Link>
-              <Link
-                href="/admin/audit"
-                className="flex items-center gap-2 text-brand-plum underline-offset-4 hover:underline"
-              >
-                <ScrollText className="size-4" aria-hidden="true" />
-                Audit log
-              </Link>
-            </CardContent>
-          </Card>
-        ) : null}
+          );
+        })}
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Coming next</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Store className="size-4 text-brand-plum" aria-hidden="true" />
+            Operational work
+          </CardTitle>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          Catalog, orders, payments, production and reports arrive in the next milestones. The
-          staff mobile portal is available at{" "}
-          <Link href="/staff" className="text-brand-plum underline-offset-4 hover:underline">
-            /staff
-          </Link>
-          .
+          Scanning, sale/POS, orders, payments, production, display units and transfers are in the
+          staff portal — the single operational workspace for every role.
         </CardContent>
       </Card>
     </div>

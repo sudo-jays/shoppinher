@@ -158,7 +158,7 @@ export default async function QrResolverPage({
                 ) : null}
                 {canSell ? (
                   <Link
-                    href={`/admin/orders/new?variant=${variant.id}`}
+                    href={`/staff/orders/new?variant=${variant.id}`}
                     className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
                   >
                     Start an order
@@ -280,7 +280,7 @@ export default async function QrResolverPage({
                 ) : null}
                 {canSell ? (
                   <Link
-                    href={`/admin/orders/new?variant=${unit.variant_id}`}
+                    href={`/staff/orders/new?variant=${unit.variant_id}`}
                     className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
                   >
                     Start an order
@@ -365,7 +365,7 @@ export default async function QrResolverPage({
               ) : null}
               {canSell ? (
                 <Link
-                  href={`/admin/orders/new?variant=${label.variant_id}`}
+                  href={`/staff/orders/new?variant=${label.variant_id}`}
                   className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
                 >
                   Start an order

@@ -125,6 +125,30 @@ export function availableStatusActions(context: StatusActionContext): StatusActi
   return actions;
 }
 
+export type ProductionTone = "warning" | "info" | "success" | "danger" | "muted";
+
+/** Clear production-stage label derived from the order status. */
+export function productionStatus(status: OrderStatus): { label: string; tone: ProductionTone } {
+  switch (status) {
+    case "confirmed":
+      return { label: "Not started", tone: "warning" };
+    case "in_production":
+      return { label: "In production", tone: "info" };
+    case "ready":
+      return { label: "Ready", tone: "success" };
+    case "out_for_delivery":
+      return { label: "Dispatched", tone: "info" };
+    case "completed":
+      return { label: "Completed", tone: "success" };
+    case "cancelled":
+      return { label: "Cancelled", tone: "danger" };
+    case "expired":
+      return { label: "Expired", tone: "danger" };
+    default:
+      return { label: ORDER_STATUS_LABELS[status] ?? status, tone: "muted" };
+  }
+}
+
 export function statusClasses(status: string): string {
   switch (status) {
     case "completed":

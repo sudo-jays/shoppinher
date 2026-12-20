@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Home, LayoutDashboard, Package, ScanLine, ShoppingBag } from "lucide-react";
+import { ClipboardList, Home, Package, ScanLine, ShoppingBag } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -13,22 +13,12 @@ interface NavItem {
   match: (pathname: string) => boolean;
 }
 
-export function PortalBottomNav({
-  canAdmin,
-  canSell,
-}: {
-  canAdmin: boolean;
-  canSell: boolean;
-}) {
+/** Bottom tab bar for phones; desktop uses StaffDesktopNav. */
+export function PortalBottomNav({ canSell }: { canSell: boolean }) {
   const pathname = usePathname();
 
   const items: NavItem[] = [
-    {
-      href: "/staff",
-      label: "Home",
-      icon: Home,
-      match: (p) => p === "/staff",
-    },
+    { href: "/staff", label: "Home", icon: Home, match: (p) => p === "/staff" },
     {
       href: "/staff/scan",
       label: "Scan",
@@ -41,14 +31,13 @@ export function PortalBottomNav({
             href: "/staff/sale",
             label: "Sale",
             icon: ShoppingBag,
-            match: (p: string) => p.startsWith("/staff/sale") || p.startsWith("/admin/pos"),
+            match: (p: string) => p.startsWith("/staff/sale"),
           },
           {
             href: "/staff/orders",
             label: "Orders",
             icon: ClipboardList,
-            match: (p: string) =>
-              p.startsWith("/staff/orders") || p.startsWith("/admin/orders") || p.startsWith("/admin/production"),
+            match: (p: string) => p.startsWith("/staff/orders") || p.startsWith("/staff/payments"),
           },
         ]
       : []),
@@ -56,22 +45,11 @@ export function PortalBottomNav({
       href: "/staff/production",
       label: "Produce",
       icon: Package,
-      match: (p) => p.startsWith("/staff/production"),
+      match: (p) =>
+        p.startsWith("/staff/production") ||
+        p.startsWith("/staff/display") ||
+        p.startsWith("/staff/transfers"),
     },
-    ...(canAdmin
-      ? [
-          {
-            href: "/admin",
-            label: "Back office",
-            icon: LayoutDashboard,
-            match: (p: string) =>
-              p.startsWith("/admin") &&
-              !p.startsWith("/admin/orders") &&
-              !p.startsWith("/admin/production") &&
-              !p.startsWith("/admin/pos"),
-          },
-        ]
-      : []),
   ];
 
   return (

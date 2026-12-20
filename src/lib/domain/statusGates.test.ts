@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   availableStatusActions,
   gateBlockReason,
+  productionStatus,
   STATUS_TRANSITIONS,
   type StatusActionContext,
 } from "./statusGates";
@@ -89,5 +90,12 @@ describe("status gates", () => {
   it("has no transitions from terminal statuses", () => {
     expect(STATUS_TRANSITIONS.completed).toHaveLength(0);
     expect(STATUS_TRANSITIONS.cancelled).toHaveLength(0);
+  });
+
+  it("labels production stages clearly", () => {
+    expect(productionStatus("confirmed")).toEqual({ label: "Not started", tone: "warning" });
+    expect(productionStatus("in_production")).toEqual({ label: "In production", tone: "info" });
+    expect(productionStatus("ready")).toEqual({ label: "Ready", tone: "success" });
+    expect(productionStatus("cancelled")).toEqual({ label: "Cancelled", tone: "danger" });
   });
 });

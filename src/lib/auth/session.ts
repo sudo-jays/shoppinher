@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 
 import { query } from "@/lib/db/server";
 import {
+  canAccessAdminPortal,
   canViewAudit,
   hasAdminAccess,
   homePathForRoles,
@@ -159,10 +160,17 @@ export async function requireStaff(): Promise<AuthStaff> {
   return session;
 }
 
-/** Owner or cashier only (desktop back office). */
+/** Owner or cashier only (operational/admin permissions). */
 export async function requireAdminStaff(): Promise<AuthStaff> {
   const session = await requireStaff();
   if (!hasAdminAccess(session.roles)) redirect("/staff");
+  return session;
+}
+
+/** Admin portal access (administrative modules are filtered per role inside). */
+export async function requireAdminPortal(): Promise<AuthStaff> {
+  const session = await requireStaff();
+  if (!canAccessAdminPortal(session.roles)) redirect("/staff");
   return session;
 }
 
