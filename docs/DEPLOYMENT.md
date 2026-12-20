@@ -139,7 +139,7 @@ sudo systemctl status cloudflared
 
 The script renders `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml`, copies the credentials to `/etc/cloudflared/<TUNNEL-ID>.json` (root-only 600), validates ingress with `cloudflared tunnel --config … ingress validate`, installs/enables the systemd service, and restarts it only when config or credentials change. `scripts/provision.sh` calls it automatically on re-runs when `CLOUDFLARE_TUNNEL_ID` is set in `.env.local`; `scripts/deploy.sh` never touches the tunnel config.
 
-Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app → <TUNNEL-ID>.cfargotunnel.com`, proxied) and that `https://shoppinher.app` reaches Nginx.
+Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app → <TUNNEL-ID>.cfargotunnel.com`, proxied) and that `https://shoppinher.app` reaches Nginx. `shoppinher.app` is the canonical host; the `www.shoppinher.app` route stays in the tunnel config and Nginx 301-redirects it to the apex.
 
 ## 7. systemd services
 
