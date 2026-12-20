@@ -16,7 +16,7 @@
 | Validation? | **Zod v4** — shared schemas; Server Actions validate every input · ✅ 🔒 |
 | Tests? | **Vitest** (unit/domain) · ✅ ; **Playwright** for critical flows · 🟡 |
 | Email? | **Nodemailer + Gmail SMTP App Password** (outbox + retry; fallback account later) · 🟡 |
-| Hosting? | **Single Linux VM**: PostgreSQL + Nginx + `next start` under systemd, published at `shoppinher.app` via **Cloudflare Tunnel**; no Docker/Supabase/Vercel · ✅ tooling |
+| Hosting? | **Single Linux VM**: PostgreSQL + Nginx + `next start` under systemd, published at `shoppinher.app` via **Cloudflare Tunnel**; no Docker/Supabase/Vercel (Docker evaluated 2026-12-20 — see [DEPLOYMENT.md §14](DEPLOYMENT.md#14-docker-evaluation-2026-12-20)) · ✅ tooling |
 | Deployment? | `bash scripts/deploy.sh`; backups `bash scripts/backup.sh` + systemd timer; see [DEPLOYMENT.md](DEPLOYMENT.md) · ✅ |
 | CI? | GitHub Actions: `npm ci`, lint, typecheck, test, build · ✅ |
 

@@ -33,6 +33,8 @@ The logo is a white circular badge with a serif "S" in a hot-pink → magenta-pu
 
 **Contrast rules:** body text uses `--ink`/`--muted-foreground` on white; never put small pink text on white (use `--brand-plum`); white text is allowed on `--brand` and deeper only; focus rings always visible (2px `--brand` offset white).
 
+**Implemented in `src/app/globals.css` (MVP-0, 2026-12-20):** the palette lives as `--brand-*`, `--surface*` and shadcn semantic tokens in `:root`; Tailwind utilities are exposed through `@theme inline` (`bg-brand`, `text-brand-plum`, `bg-surface`, `text-success`, etc.) plus the `bg-brand-gradient` utility. `--primary-hover` maps to `--brand-deep` so the primary button hover keeps AA contrast. The default `Button` focus ring is 2px `--ring` with a 2px offset. Static storefront copy and the Facebook page URL live in `src/lib/site.ts`; the `coming_soon` landing is `src/app/(shop)/page.tsx`.
+
 ## 2. Direction: modern minimalist e-commerce
 
 - **Whitespace over decoration.** Generous spacing, soft blush neutrals, white cards, thin warm borders, restrained shadows (`shadow-sm` / `shadow-md` at most). No heavy gradients on large surfaces, no busy patterns.

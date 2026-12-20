@@ -10,7 +10,7 @@ Target dates from DESIGN §15: Phase 1 live and rehearsed by **Feb 7, 2027**; on
 
 ## Milestones (in order)
 
-### MVP-0 — Brand + landing page  ← **start here**
+### MVP-0 — Brand + landing page  ✅ **done (2026-12-20)**
 **Scope:** FR-WEB-01 (`coming_soon` storefront).
 - Apply [UI.md](UI.md) brand tokens/palette in `src/app/globals.css` (logo magenta accent, light-first minimalist).
 - Use the committed logo (`public/brand/shoppinher-logo.jpg`).
@@ -20,7 +20,7 @@ Target dates from DESIGN §15: Phase 1 live and rehearsed by **Feb 7, 2027**; on
 
 **Done when:** landing renders cleanly at 375 px and desktop, palette tokens are in `globals.css` (no ad-hoc hex in components), `lint`/`typecheck`/`test`/`build` pass.
 
-### MVP-1 — Staff foundation (Phase 0)
+### MVP-1 — Staff foundation (Phase 0)  ← **next**
 **Scope:** FR-SET-01, FR-SET-02 (basic), FR-SET-03; DESIGN §16.2 steps 3–5.
 - Foundation migration: `branches`, `staff_profiles` (with `password_hash`), `staff_roles`, `staff_branches`, `staff_sessions`, `staff_invites`, `settings`, `counters`, `audit_log`; functions `next_code`/`next_counter`, audit/updated_at triggers, last-active-owner guards; seed `MAIN` + default settings.
 - App-owned staff auth (no Auth.js): login, logout, opaque `shx_session` cookie, `src/proxy.ts` guard, working-branch picker, base layouts (admin desktop, staff mobile).

@@ -14,10 +14,12 @@ The VM needs **no inbound firewall ports, no static public IP and no port forwar
 
 ## 1. Prerequisites
 
-- Ubuntu/Debian Linux VM with a UPS (see DESIGN §12.6) and outbound internet.
+- Ubuntu/Debian Linux VM with a UPS (see DESIGN §12.6) and outbound internet. The current target is **Debian 13 (trixie)**.
 - Domain `shoppinher.app` added to a Cloudflare account (nameservers pointed at Cloudflare).
 - Git access to the `shoppinher` repository (deploy key or HTTPS token).
-- Packages: `git`, `curl`, `postgresql`, `nginx`, `cloudflared`, Node.js 22.12+ (CI uses 24).
+- Packages: `git`, `curl`, `postgresql`, `nginx`, `cloudflared`, Node.js 22.12+ (CI and production use 24).
+
+**Debian 13 notes:** use the NodeSource 24.x repository below — Debian's packaged `nodejs` may be older than the Next.js minimum (22.12+); confirm with `node -v`. Install `postgresql`/`nginx` from Debian repositories and check `psql --version`; keep `pg_dump`/`pg_restore` from the same PostgreSQL major version as the server. The `cloudflared` apt repository below works on Debian 13. The VM is provisioned natively; do not install Docker (see §14).
 
 ```bash
 # Node.js (NodeSource example; adjust for your distro)
@@ -201,3 +203,21 @@ Scheduled jobs (DESIGN §12.4) are systemd timers in `deploy/systemd/` calling s
 - [ ] `https://shoppinher.app` serves TLS from Cloudflare; HTTP redirects to HTTPS (Cloudflare "Always Use HTTPS").
 - [ ] Nightly backup timer active and at least one restore tested.
 - [ ] System packages updated (`unattended-upgrades`).
+
+## 14. Docker evaluation (2026-12-20)
+
+Containerizing the stack was evaluated at the start of MVP-0 and **not adopted for the MVP**. The native Debian/systemd layout above remains the deployment design (DESIGN D-02, [STACK.md](STACK.md)).
+
+**What Docker would give us**
+- Reproducible Node/PostgreSQL versions across the Windows dev machine and the Debian VM.
+- Image-based rollback and isolated dependency upgrades.
+- Easier onboarding if we later run multiple services or move to another host.
+
+**Why it complicates this project now**
+- One small VM runs a single Next.js process, one local PostgreSQL, Nginx and cloudflared. systemd already manages all four, and native packages leave fewer moving parts to debug.
+- Persistent state lives in three places (PostgreSQL data directory, `FILES_DIR`, `BACKUP_DIR`). Containers would require named volumes/bind mounts, added ownership/permission care for the `shoppinher` user, and rewritten restore steps.
+- `scripts/deploy.sh`, `scripts/backup.sh` and the systemd timers already target the native layout. Containerizing means adding image builds to every deploy and re-testing backups/restores.
+- The shop has no dedicated ops person; a Docker daemon + Compose + image pulls + volume backups add a second layer to learn and troubleshoot during peak season.
+- Local Windows dev would need Docker Desktop, while Node + local PostgreSQL is already close enough to production.
+
+**Revisit if** we need multiple app services, exact dev/prod parity, or a move to another host. If adopted later, keep the boundary clean: app image + PostgreSQL image with named volumes, keep Nginx/cloudflared host-level (or as their own compose services), keep the deploy/backup entry points the same, and record the decision in DESIGN's Decision Log and STACK.md first.

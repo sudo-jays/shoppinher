@@ -1,8 +1,8 @@
 # Shoppinher AI Handoff
 
 **Last updated:** 2026-12-20 (Asia/Manila)  
-**Current phase:** Planning complete — vibe-coding environment documented; ready to start **MVP-0: Brand tokens + storefront landing page**.  
-**Baseline:** `main` at the fresh start commit (see Git; the planning docs were added on top). The previous Vercel/Supabase implementation is archived on branch `archive/vercel-supabase-2026-12-20` / tag `archive-vercel-supabase-2026-12-20`. Recheck Git at the start of each session.
+**Current phase:** **MVP-0 complete** (brand tokens + `coming_soon` landing at `/`). Next: **MVP-1a — Phase 0 foundation migration**.  
+**Baseline:** `main` at the MVP-0 commit (see Git). The previous Vercel/Supabase implementation is archived on branch `archive/vercel-supabase-2026-12-20` / tag `archive-vercel-supabase-2026-12-20`. Recheck Git at the start of each session.
 
 This is the living record of **what exists, what was verified, and what to do next**. [DESIGN.md](DESIGN.md) defines requirements and business rules. [MVP.md](MVP.md) scopes the minimum MVP. [STACK.md](STACK.md) lists frameworks (no Auth.js). [UI.md](UI.md) defines the brand/palette. [DEPLOYMENT.md](DEPLOYMENT.md) is the VM runbook. [AGENTS.md](../AGENTS.md) defines the session workflow. Update this file at the end of every session — never start a new handoff file.
 
@@ -24,13 +24,13 @@ This is the living record of **what exists, what was verified, and what to do ne
 
 | Area | Status | Evidence or limitation |
 |---|---|---|
-| Repository | **Reset to fresh `main`** | Old Vercel/Supabase build archived on branch/tag `archive-vercel-supabase-2026-12-20`. Nothing from the old implementation is on `main`. |
-| Planning docs | **Complete (DESIGN v0.9)** | [STACK.md](STACK.md) (frameworks, no Auth.js), [UI.md](UI.md) (logo palette `#D81B7F` / `#E8127E` / `#B8349A`, minimalist ecommerce), [MVP.md](MVP.md) (MVP-0…3), docs map + session workflow + Definition of Done in [AGENTS.md](../AGENTS.md), `.editorconfig`. |
-| App scaffold | **Minimal, not yet branded** | Next.js 16 + Tailwind/shadcn; `/` still uses the placeholder rose palette (no brand tokens yet); `/api/health`; `src/lib/env.ts`; `src/lib/db/server.ts`. Logo committed at `public/brand/shoppinher-logo.jpg`. |
+| Repository | **Fresh `main` with MVP-0 committed** | Old Vercel/Supabase build archived on branch/tag `archive-vercel-supabase-2026-12-20`. Nothing from the old implementation is on `main`. |
+| Planning docs | **Complete (DESIGN v0.10)** | [STACK.md](STACK.md) (frameworks, no Auth.js; Docker evaluation linked), [UI.md](UI.md) (logo palette + token implementation notes), [MVP.md](MVP.md) (MVP-0 ✅, MVP-1 next), docs map + session workflow + Definition of Done in [AGENTS.md](../AGENTS.md), `.editorconfig`. |
+| App scaffold | **MVP-0 complete** | Brand tokens in `src/app/globals.css` (`--brand-*`, `--surface*`, shadcn semantic tokens, `bg-brand-gradient` utility); minimalist `coming_soon` landing at `/` using `public/brand/shoppinher-logo.jpg`; static copy + Facebook URL in `src/lib/site.ts`; shadcn `Button` in `src/components/ui/button.tsx` (accessible hover/focus); `/api/health`; `src/lib/env.ts`; `src/lib/db/server.ts`. |
 | Database | **Empty, migration runner ready** | `db/migrations/` empty (`.gitkeep`); `npm run db:migrate` creates `schema_migrations` and applies `.sql` files. No schema yet. |
-| Deployment tooling | **Created, not exercised on a VM** | `scripts/deploy.sh`, `scripts/backup.sh`, `deploy/nginx/shoppinher.app.conf`, `deploy/cloudflared/config.yml`, `deploy/systemd/*`, [DEPLOYMENT.md](DEPLOYMENT.md). |
-| Code checks | **Passed locally before docs edit** | `npm run lint`, `npm run typecheck`, `npm test` (no tests yet; `passWithNoTests`), `npm run build` passed after the reset; re-run after doc-only changes if code changed. |
-| VM / shoppinher.app | **Not set up yet** | Owner still needs to buy/point `shoppinher.app` at Cloudflare and provision the Linux VM per [DEPLOYMENT.md](DEPLOYMENT.md). |
+| Deployment tooling | **Created, not exercised on a VM; Debian 13 notes added** | `scripts/deploy.sh`, `scripts/backup.sh`, `deploy/nginx/shoppinher.app.conf`, `deploy/cloudflared/config.yml`, `deploy/systemd/*`, [DEPLOYMENT.md](DEPLOYMENT.md). Docker evaluated (2026-12-20) and not adopted for MVP — rationale in DEPLOYMENT.md §14. |
+| Code checks | **Passed locally with Node 22.24 after MVP-0** | `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (no tests yet; `passWithNoTests`), `npm run build` passed. Landing verified at true 375 px (Edge CDP: `scrollWidth=375`, no overflow) and 1440 px; `/api/health` returned 200 on a local production server. |
+| VM / shoppinher.app | **Owner installing Debian 13; not set up yet** | Owner still needs to finish VM provisioning per [DEPLOYMENT.md](DEPLOYMENT.md), point `shoppinher.app` at Cloudflare, and later provide SSH access. |
 
 ### Environment and release guardrails
 
@@ -39,17 +39,21 @@ This is the living record of **what exists, what was verified, and what to do ne
 - No live database or VM write actions without owner approval. Local lint, typecheck, tests and build are verification, not deployment.
 - Use [.env.example](../.env.example) for variable names only. Never read or print secrets, or put credentials or customer data in chat, docs, logs, or commits.
 - Migrations are forward-only; take a backup before schema changes on the VM (`bash scripts/backup.sh`).
+- Local Windows dev note: the system `node` on this box was v18; Next.js 16 needs Node 22.12+. Use the bundled Node 22 (`/c/Users/JAYS/AppData/Local/pi-node/current`) or upgrade Node before running checks.
+- Pending owner confirmations: official Facebook page URL (DESIGN I-15; placeholder in `src/lib/site.ts`) and whether Docker remains out of scope for the MVP (DEPLOYMENT.md §14 recommends keeping native systemd).
 
 ## 3. Resume from here
 
 | Priority | Task | Acceptance / dependency |
 |---|---|---|
-| **P0 (next session)** | **MVP-0: Brand tokens + `coming_soon` landing page** (FR-WEB-01) | Apply [UI.md](UI.md) palette/tokens in `src/app/globals.css` (no ad-hoc hex in components); rebuild `/` as a modern minimalist landing using `public/brand/shoppinher-logo.jpg`; mobile-first; readable at 375 px and desktop; check loading/empty/error not applicable, keyboard/focus fine. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` pass. No DB/auth changes. |
-| P1 | MVP-1: Phase 0 foundation migration + app-owned staff auth | See [MVP.md](MVP.md) MVP-1 and DESIGN §16.2 steps 3–5: platform tables (`branches`, `staff_profiles` with `password_hash`, `staff_roles`, `staff_branches`, `staff_sessions`, `staff_invites`, `settings`, `counters`, `audit_log`), functions (`next_code`/`next_counter`, `audit_trigger`, `updated_at`, last-active-owner guards), seed `MAIN` + settings; then `src/lib/auth/*` (scrypt, opaque `shx_session` cookie stored hashed, invites), `scripts/create-owner.mjs`, login/branch picker/route guard, admin + staff layouts. **No Auth.js.** |
-| P2 | VM deployment smoke test (owner-assisted) | Owner provisions the VM per [DEPLOYMENT.md](DEPLOYMENT.md); verify `https://shoppinher.app/api/health` through Cloudflare Tunnel → Nginx → Next.js, systemd restart, backup + restore test. |
+| **P0 (next session)** | **MVP-1a: Phase 0 foundation migration** | One migration in `db/migrations/` creating `branches`, `staff_profiles` (with `password_hash`), `staff_roles`, `staff_branches`, `staff_sessions`, `staff_invites`, `settings`, `counters`, `audit_log`; functions `next_code`/`next_counter` (`Asia/Manila` dates), `audit_trigger`, `updated_at`, last-active-owner guards; seed `MAIN` + default settings; apply with `npm run db:migrate` against local PostgreSQL. Add pure `src/lib/domain/*` helpers + Vitest tests where logic must be correct (e.g. code format/parse). Verify `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. Do not start auth in the same slice. |
+| P1 | **MVP-1b: app-owned staff auth + base layouts** | `src/lib/auth/*` (`scrypt` hash/verify, opaque `shx_session` cookie stored SHA-256-hashed, single-use `staff_invites`), login/logout, working-branch picker, `src/proxy.ts` route guard for `/admin`, `/staff`, `/select-branch`, `/print`, admin desktop + staff mobile base layouts, `scripts/create-owner.mjs`; Vitest tests for auth/authorization rules. **No Auth.js.** |
+| P2 | VM deployment smoke test (owner-assisted) | Owner finishes Debian 13 VM per [DEPLOYMENT.md](DEPLOYMENT.md) and provides SSH later; verify `https://shoppinher.app/api/health` through Cloudflare Tunnel → Nginx → Next.js, systemd restart, backup + restore test. |
 | Later | MVP-2 (Phase 1A core operations) → MVP-3 (Phase 1B peak readiness) → post-MVP Phase 2 storefront ordering | Follow [DESIGN.md §15 roadmap](DESIGN.md#15-delivery-roadmap), [MVP.md](MVP.md), and the build order in DESIGN §16.2. Track only the active slice in detail here. |
 
-**Starting points for P1:** `docs/DESIGN.md` §11 (data model), §13 (security), §16.2; `src/lib/db/server.ts`; `scripts/db-migrate.mjs`; [STACK.md](STACK.md) auth decision. Do not copy from the archived branch wholesale — rebuild against the current DESIGN.
+**Starting points for P0:** `docs/DESIGN.md` §11 (data model), §13 (security), §16.2 step 3; `src/lib/db/server.ts`; `scripts/db-migrate.mjs`; [STACK.md](STACK.md) auth decision; Appendix A seed data. Do not copy from the archived branch wholesale — rebuild against the current DESIGN.
+
+**Owner actions still needed:** confirm the official Facebook page URL (DESIGN I-15; placeholder in `src/lib/site.ts`); confirm Docker remains out of scope for the MVP (recommendation in DEPLOYMENT.md §14); finish Debian 13 VM setup + Cloudflare domain, then share SSH access.
 
 ## 4. End every session by updating this file
 
@@ -65,6 +69,7 @@ This is the living record of **what exists, what was verified, and what to do ne
 |---|---|---|
 | 2026-12-20 | Archived the Vercel/Supabase build (plus its local-PostgreSQL rewrite) on branch/tag `archive/vercel-supabase-2026-12-20`; reset `main` to a fresh history with docs, minimal Next.js scaffold, empty migrations + runner, and deployment tooling (Nginx, Cloudflare Tunnel, systemd, deploy/backup scripts, DEPLOYMENT.md). Updated DESIGN.md to v0.8 (Cloudflare Tunnel, Nginx, `shoppinher.app`, systemd timers, local files, D-33–D-35). | `npm install`, `npm run lint`, `npm run typecheck`, `npm test` (no test files; `passWithNoTests`), and `npm run build` passed locally after the reset. No VM, Cloudflare, or database actions were taken; `db/migrations/` is still empty. |
 | 2026-12-20 | Vibe-coding environment planned & documented: added STACK.md (frameworks; app-owned auth, no Auth.js), UI.md (brand palette extracted from logo: `#E8127E`/`#D81B7F`/`#B8349A`/`#9B2C8F`; minimalist ecommerce direction), MVP.md (MVP-0 landing → MVP-3 peak readiness), DESIGN v0.9 (D-36 auth, D-37 UI, build order renumbered with landing at step 2), AGENTS.md docs map + session workflow + Definition of Done, `.editorconfig`, committed logo to `public/brand/shoppinher-logo.jpg`. | Docs/assets only — no app code changed. `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` all passed after the doc changes. Next session: **MVP-0 landing page** (P0); then update this handoff. |
+| 2026-12-20 | **MVP-0 complete**: applied brand tokens in `src/app/globals.css` (palette, semantic tokens, `bg-brand-gradient`, accessible primary hover/focus); added shadcn `Button` in `src/components/ui/button.tsx`; rebuilt `/` as a minimalist `coming_soon` landing with logo badge, tagline, offerings, coming-soon note, Facebook CTA, footer; added `src/lib/site.ts` for storefront copy/Facebook URL. Docs: UI.md token implementation notes, DEPLOYMENT.md Debian 13 notes + Docker evaluation (§14), DESIGN v0.10 + I-15 (Facebook URL placeholder), MVP.md MVP-0 done, STACK.md/README.md notes, handoff updated. | Ran `npm ci` (Node 22.24), `npm run lint`, `npm run typecheck`, `npm test` (no tests yet; `passWithNoTests`), `npm run build` — all passed; `/api/health` returned 200 on local production server; Edge CDP verified 375 px (`scrollWidth=375`, no horizontal overflow) and 1440 px. Not run: DB migration (no schema/DB changes), VM/Cloudflare deploy, auth checks (not implemented). Owner actions: confirm Facebook URL (I-15) and Docker decision; finish Debian 13 VM; share SSH later. |
 
 ### Prompt to paste into a new AI session
 

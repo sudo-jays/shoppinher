@@ -1182,6 +1182,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | I-12 | Printer (half-letter capable; color inkjet recommended), half-letter plain & sticker paper | Jan 20 | — |
 | I-13 | Checklist wording (seed in A.5) | Jan 25 | Seed |
 | I-14 | Policies text: delivery, refund, substitution, privacy | Phase 2 | Generic templates |
+| I-15 | Official Facebook page URL (landing CTA and later links) | Phase 0 (landing) | `https://www.facebook.com/shoppinher` placeholder in `src/lib/site.ts` |
 
 ---
 
@@ -1198,6 +1199,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | 0.7 | 2026-12-20 | Owner decision: remove Supabase and Vercel; run on local Linux VM with locally installed PostgreSQL and app-owned staff auth/sessions/invites; local files + systemd/cron + off-machine pg_dump backups; updated overview, G17, §11, §12.1–12.7, §13, §15, §16, D-02, D-32, I-01 |
 | 0.8 | 2026-12-20 | Fresh start after archiving the Vercel/Supabase build (archive branch/tag `archive-vercel-supabase-2026-12-20`): hosting fixed to local Linux VM (PostgreSQL + Nginx + Next.js under systemd) published at `shoppinher.app` through Cloudflare Tunnel (outbound-only, no open ports); scheduling via systemd timers (no `pg_cron`/`pg_net`); files on local disk (no buckets/signed URLs); deploy/backup scripts and VM runbook added; repo reset to docs + minimal scaffold + tooling; updated §1, §12.1–12.7, §13.3, §15, §16, D-02, D-33–D-35, I-01 |
 | 0.9 | 2026-12-20 | Vibe-coding docs finalized before build: added [STACK.md](STACK.md) (frameworks, installed vs planned, no Auth.js), [UI.md](UI.md) (palette from logo, minimalist ecommerce direction), [MVP.md](MVP.md) (MVP-0 landing → MVP-3 peak readiness); clarified stack rows (Base UI/shadcn, Zod + RHF, app-owned auth), added D-36 (app-owned auth, no Auth.js/NextAuth) and D-37 (UI direction), inserted landing page as build order step 2 and renumbered, added docs map/session workflow to AGENTS.md |
+| 0.10 | 2026-12-20 | MVP-0 implemented (FR-WEB-01 `coming_soon`): brand tokens in `globals.css`, minimalist landing at `/` with logo badge + Facebook CTA, site copy in `src/lib/site.ts`; added I-15 (official Facebook page URL) with a placeholder; documented the Docker evaluation (not adopted for MVP) in DEPLOYMENT.md and Debian 13 setup notes; Docker remains out of scope unless the owner overrides |
 
 ---
 

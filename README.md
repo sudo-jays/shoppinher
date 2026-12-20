@@ -42,9 +42,15 @@ Cloudflare edge (shoppinher.app) → cloudflared tunnel → Nginx 127.0.0.1:80 �
    ```
 6. `npm run dev` → open http://localhost:3000
 
+### Development notes
+
+- Requires Node.js **22.12+** (CI uses 24). On Debian 13 use the NodeSource 24.x repo as shown in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Brand palette/tokens live in `src/app/globals.css` (rules in [docs/UI.md](docs/UI.md)); static storefront copy and the Facebook URL live in `src/lib/site.ts`. Add shadcn components with `npx shadcn@latest add <name>` (Base UI, not Radix).
+- Docker is intentionally not used; the native Debian + PostgreSQL + Nginx + systemd layout is the deployment design (evaluation in [docs/DEPLOYMENT.md §14](docs/DEPLOYMENT.md#14-docker-evaluation-2026-12-20)).
+
 ## Production (Linux VM)
 
-Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). In short: PostgreSQL + Nginx + `next start` + `cloudflared` on one VM, `shoppinher.app` on Cloudflare DNS/Tunnel, no inbound ports. Deploy with:
+Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The target VM is Debian 13 (trixie). In short: PostgreSQL + Nginx + `next start` + `cloudflared` on one VM, `shoppinher.app` on Cloudflare DNS/Tunnel, no inbound ports. Deploy with:
 
 ```bash
 bash scripts/deploy.sh

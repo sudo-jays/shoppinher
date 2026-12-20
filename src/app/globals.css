@@ -34,11 +34,23 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
   --color-primary: var(--primary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-brand: var(--brand);
+  --color-brand-pink: var(--brand-pink);
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-plum: var(--brand-plum);
+  --color-brand-plum-strong: var(--brand-plum-strong);
+  --color-surface: var(--surface);
+  --color-surface-strong: var(--surface-strong);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-destructive-foreground: var(--destructive-foreground);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -49,38 +61,54 @@
 }
 
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* Shoppinher brand palette — source: docs/UI.md (extracted from the logo). */
+  --brand-pink: #e8127e;
+  --brand: #d81b7f;
+  --brand-deep: #b8349a;
+  --brand-plum: #9b2c8f;
+  --brand-plum-strong: #7a1f6e;
+  --brand-gradient: linear-gradient(135deg, #ec0d68 0%, #e8127e 40%, #b8349a 100%);
+  --surface: #faf7f8;
+  --surface-strong: #f4eef1;
+
+  /* shadcn semantic tokens mapped to the brand palette (light-first). */
+  --background: #ffffff;
+  --foreground: #1a1418;
+  --card: #ffffff;
+  --card-foreground: #1a1418;
+  --popover: #ffffff;
+  --popover-foreground: #1a1418;
+  --primary: #d81b7f;
+  --primary-hover: #b8349a;
+  --primary-foreground: #ffffff;
+  --secondary: #f4eef1;
+  --secondary-foreground: #1a1418;
+  --muted: #faf7f8;
+  --muted-foreground: #6b5b63;
+  --accent: #f4eef1;
+  --accent-foreground: #1a1418;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --success: #15803d;
+  --warning: #b45309;
+  --info: #1d4ed8;
+  --border: #eadfe4;
+  --input: #eadfe4;
+  --ring: #d81b7f;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: #faf7f8;
+  --sidebar-foreground: #1a1418;
+  --sidebar-primary: #d81b7f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4eef1;
+  --sidebar-accent-foreground: #1a1418;
+  --sidebar-border: #eadfe4;
+  --sidebar-ring: #d81b7f;
 }
 
 .dark {
@@ -130,4 +158,9 @@
   html {
     @apply font-sans;
   }
+}
+
+/* Logo gradient accent (docs/UI.md): use sparingly — ≤10% of any surface. */
+@utility bg-brand-gradient {
+  background-image: var(--brand-gradient);
 }
