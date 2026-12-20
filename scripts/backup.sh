@@ -9,9 +9,9 @@ cd "$APP_DIR"
 # Read a value from the environment or .env.local without sourcing it.
 env_value() {
   node --input-type=module -e '
-    import { loadEnvConfig } from "@next/env";
+    import nextEnv from "@next/env";
     const silent = { error() {}, warn() {}, info() {} };
-    loadEnvConfig(process.cwd(), true, silent);
+    nextEnv.loadEnvConfig(process.cwd(), true, silent);
     process.stdout.write(process.env[process.argv[1]] ?? "");
   ' "$1"
 }
