@@ -172,9 +172,13 @@ systemctl daemon-reload
 systemctl enable shoppinher.service
 systemctl enable --now shoppinher-backup.timer
 
+CLOUDFLARE_CONFIGURED=0
 if [ -f "$APP_DIR/scripts/cloudflare-tunnel.sh" ]; then
   echo "==> Configuring Cloudflare Tunnel (if configured in .env.local)"
   bash "$APP_DIR/scripts/cloudflare-tunnel.sh"
+  if [ -f "$APP_DIR/.env.local" ] && grep -qE '^CLOUDFLARE_TUNNEL_ID=.+' "$APP_DIR/.env.local"; then
+    CLOUDFLARE_CONFIGURED=1
+  fi
 fi
 
 if [ "$DO_DEPLOY" -eq 1 ]; then
@@ -196,21 +200,25 @@ if [ "$DO_BACKUP" -eq 1 ] && [ -d "$APP_DIR/node_modules" ]; then
   sudo -u "$APP_USER" -H bash -c "cd '$APP_DIR' && bash scripts/backup.sh"
 fi
 
-cat <<'EOF'
-
-Provisioning complete.
-
-Remaining one-time owner step: Cloudflare Tunnel (needs a browser login).
+echo
+echo "Provisioning complete."
+echo
+if [ "$CLOUDFLARE_CONFIGURED" -eq 1 ]; then
+  echo "Cloudflare Tunnel: configured (service enabled)."
+  echo "Verify from outside: curl -fsS https://shoppinher.app/api/health"
+else
+  cat <<'EOF'
+Cloudflare Tunnel not configured yet (needs an owner browser login):
   1. cloudflared tunnel login
   2. cloudflared tunnel create shoppinher
   3. cloudflared tunnel route dns shoppinher shoppinher.app
   4. cloudflared tunnel route dns shoppinher www.shoppinher.app
-  5. Install /etc/cloudflared/config.yml + credentials and enable cloudflared
-     (commands in docs/DEPLOYMENT.md section 6).
+  5. sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <TUNNEL-ID> --credentials ~/.cloudflared/<TUNNEL-ID>.json
 
 Then verify from outside:
   curl -fsS https://shoppinher.app/api/health
 EOF
+fi
 
 if [ "$DO_LAN" -eq 1 ]; then
   echo
