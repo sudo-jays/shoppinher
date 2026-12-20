@@ -12,6 +12,28 @@ Browser → Cloudflare edge (https://shoppinher.app)
 
 The VM needs **no inbound firewall ports, no static public IP and no port forwarding** — only outbound HTTPS (443) for the tunnel and normal package updates. See [DESIGN.md §12.1.1](DESIGN.md#1211-environments--hosting).
 
+## Quick start (fresh Debian 13 VM)
+
+One script provisions the whole server and runs the first deploy:
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/sudo-jays/shoppinher.git /tmp/shoppinher
+sudo bash /tmp/shoppinher/scripts/provision.sh
+```
+
+`scripts/provision.sh` is idempotent and covers:
+
+- system packages (`git`, `curl`, PostgreSQL, Nginx, `unattended-upgrades`), Node 24 (NodeSource) and `cloudflared`;
+- the `shoppinher` system user plus `/opt/shoppinher`, `/var/lib/shoppinher/files` and `/var/backups/shoppinher`;
+- cloning the repo into `/opt/shoppinher`;
+- generating `/opt/shoppinher/.env.local` with a strong database password (an existing `.env.local` is kept on re-run);
+- creating the PostgreSQL role/database and syncing the role password to `DATABASE_URL`;
+- Nginx (removes the default site; binds loopback only), the `shoppinher` systemd unit, backup service/timer and the deploy sudoers rule;
+- `scripts/deploy.sh` (pull → `npm ci` → migrate → build → restart → health checks), a backup smoke test, and local health checks on `127.0.0.1:3000` and through Nginx on `127.0.0.1:80`.
+
+Options: `--no-deploy`, `--no-backup`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`. Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
+
 ## 1. Prerequisites
 
 - Ubuntu/Debian Linux VM with a UPS (see DESIGN §12.6) and outbound internet. The current target is **Debian 13 (trixie)**.
@@ -72,9 +94,11 @@ Never commit `.env.local`.
 Nginx listens only on loopback; the tunnel is the only way in.
 
 ```bash
+sudo rm -f /etc/nginx/sites-enabled/default
 sudo cp /opt/shoppinher/deploy/nginx/shoppinher.app.conf /etc/nginx/sites-available/shoppinher.app.conf
 sudo ln -sf /etc/nginx/sites-available/shoppinher.app.conf /etc/nginx/sites-enabled/shoppinher.app.conf
 sudo nginx -t
+sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 ```
 

@@ -50,7 +50,17 @@ Cloudflare edge (shoppinher.app) → cloudflared tunnel → Nginx 127.0.0.1:80 �
 
 ## Production (Linux VM)
 
-Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The target VM is Debian 13 (trixie). In short: PostgreSQL + Nginx + `next start` + `cloudflared` on one VM, `shoppinher.app` on Cloudflare DNS/Tunnel, no inbound ports. Deploy with:
+Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The target VM is Debian 13 (trixie). In short: PostgreSQL + Nginx + `next start` + `cloudflared` on one VM, `shoppinher.app` on Cloudflare DNS/Tunnel, no inbound ports.
+
+Fresh VM provisioning (installs packages, Node, `cloudflared`, PostgreSQL, Nginx, systemd, `.env.local`, then runs the first deploy and checks health):
+
+```bash
+sudo apt-get update && sudo apt-get install -y git
+git clone https://github.com/sudo-jays/shoppinher.git /tmp/shoppinher
+sudo bash /tmp/shoppinher/scripts/provision.sh
+```
+
+After that, only the Cloudflare Tunnel browser login remains (see [docs/DEPLOYMENT.md §6](docs/DEPLOYMENT.md#6-cloudflare-tunnel)). Everyday deploys:
 
 ```bash
 bash scripts/deploy.sh
@@ -66,6 +76,7 @@ Nightly backups run via `shoppinher-backup.timer` (`scripts/backup.sh`).
 | `npm run build` / `npm run start` | Production build / start the Node server |
 | `npm run lint` / `npm run typecheck` / `npm test` | Quality checks (also run in GitHub Actions) |
 | `npm run db:migrate` | Apply pending SQL migrations in `db/migrations/` |
+| `sudo bash scripts/provision.sh` | Fresh VM: install/configure everything (packages, Node, cloudflared, user, PostgreSQL, Nginx, systemd) and run the first deploy |
 | `bash scripts/deploy.sh` | VM deploy: pull, install, migrate, build, restart systemd, health check |
 | `bash scripts/backup.sh` | `pg_dump` backup with retention (+ optional GPG/rclone) |
 
