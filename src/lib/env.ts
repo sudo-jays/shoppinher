@@ -5,18 +5,28 @@ function required(name: string, value: string | undefined): string {
   return value;
 }
 
-// NEXT_PUBLIC_* values must be referenced literally so Next.js can inline them in client bundles.
-export const publicEnv = {
+/** Server-only environment values. Never import this from a Client Component. */
+export const serverEnv = {
   get siteUrl() {
     return process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
   },
-  get supabaseUrl() {
-    return required("NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL);
+  get databaseUrl() {
+    return required("DATABASE_URL", process.env.DATABASE_URL);
   },
-  get supabasePublishableKey() {
-    return required(
-      "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
-      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-    );
+  get smtpHost() {
+    return process.env.SMTP_HOST?.trim() ?? "";
+  },
+  get smtpPort() {
+    const port = Number(process.env.SMTP_PORT ?? "587");
+    return Number.isFinite(port) ? port : 587;
+  },
+  get smtpUser() {
+    return process.env.SMTP_USER?.trim() ?? "";
+  },
+  get smtpPass() {
+    return process.env.SMTP_PASS ?? "";
+  },
+  get smtpFrom() {
+    return process.env.SMTP_FROM?.trim() ?? "";
   },
 };

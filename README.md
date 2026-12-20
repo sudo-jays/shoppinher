@@ -9,40 +9,51 @@ Storefront and shop management system (orders, POS, inventory, delivery, finance
 
 ## Stack
 
-Next.js 16 (App Router, TypeScript) · Supabase (Postgres, Auth, Storage) · Tailwind CSS + shadcn/ui · Vercel
+Next.js 16 (App Router, TypeScript) · local PostgreSQL service (`pg`) · app-owned staff auth · Nodemailer SMTP · Tailwind CSS + shadcn/ui
 
 ## First-time setup
 
-1. Install Node.js 22.12+ (CI uses Node 24).
-2. `npm install`
-3. Copy `.env.example` to `.env.local` and fill in the Supabase URL, publishable key and secret key
-   (Supabase Dashboard → Project Settings → API Keys).
-4. Link and migrate the hosted database (no Docker/local database is used — all commands target the hosted project):
+1. Install Node.js 22.12+ and PostgreSQL on the Linux VM (or dev machine).
+2. Create the database and app role:
    ```bash
-   npx supabase login          # opens a browser
-   npm run db:link             # links project lflrxbadwqbxlnguygwm
-   npm run db:push:dry         # preview pending migrations
-   npm run db:push             # apply them (asks for confirmation)
+   sudo -u postgres psql -c "CREATE USER shoppinher WITH PASSWORD 'choose-a-strong-password';"
+   sudo -u postgres psql -c "CREATE DATABASE shoppinher OWNER shoppinher;"
    ```
-5. In Supabase Dashboard → Authentication:
-   - **Sign In / Providers → Email**: turn **off** "Allow new users to sign up" (staff are added by the owner).
-   - **Users → Add user → Create new user**: create the owner account (email in `supabase/migrations/*_bootstrap_owner.sql`) with a password and "Auto confirm user". It becomes **Owner** of branch **MAIN** automatically.
-6. `npm run dev` → open http://localhost:3000/login
+   Keep PostgreSQL listening on localhost only.
+3. `npm install`
+4. Copy `.env.example` to `.env.local` and set:
+   - `DATABASE_URL=postgresql://shoppinher:choose-a-strong-password@localhost:5432/shoppinher`
+   - `NEXT_PUBLIC_SITE_URL` (e.g. `http://localhost:3000` locally, or your HTTPS URL on the VM)
+   - `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` (needed for staff invite emails; Gmail App Password works)
+5. Apply database migrations:
+   ```bash
+   npm run db:migrate
+   ```
+6. Create the first owner account:
+   ```bash
+   npm run create-owner -- --email owner@example.com --name "Owner Name"
+   ```
+   It prompts for a password (min 8 chars). You can also set `OWNER_PASSWORD` in the environment for non-interactive use.
+7. `npm run dev` → open http://localhost:3000/login
+
+## Running on the Linux VM
+
+- Build with `npm run build`, then run `npm run start` (keep it alive with a systemd service).
+- Put Caddy or Nginx in front for HTTPS and expose only 80/443. Keep PostgreSQL on `localhost:5432`; do not expose it to the internet.
+- Set `NEXT_PUBLIC_SITE_URL` to the public URL so staff invite links point to `<url>/accept-invite?token=...`.
+- Back up regularly with `pg_dump` to an off-machine location.
+- Staff invitations require working SMTP. Without SMTP, inviting a staff member fails visibly and no account is created.
 
 ## Scripts
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start the dev server |
-| `npm run build` | Production build |
+| `npm run build` / `npm run start` | Production build / start the Node server |
 | `npm run lint` / `npm run typecheck` / `npm test` | Quality checks (also run in GitHub Actions) |
-| `npm run db:push:dry` / `npm run db:push` | Preview / apply new migrations on the hosted Supabase project |
-| `npm run db:types` | Regenerate TypeScript types from the hosted database |
+| `npm run db:migrate` | Apply pending SQL migrations in `db/migrations/` |
+| `npm run create-owner -- --email <email> --name "<name>"` | Create or reset the owner account |
 
-## Branches & deployments
+## Branches
 
-- `main` → Vercel **Production** (auto-deploys `https://shoppinher.vercel.app`)
-- Feature branches / PRs → Vercel **Preview** deployments
-- `release` is retired and is not used for deployments.
-
-See [docs/DESIGN.md §12.1.1](docs/DESIGN.md#1211-environments--hosting).
+Develop on feature branches or `main`; deployment is done by pulling and restarting the app on the Linux VM. See [docs/DESIGN.md §12.1.1](docs/DESIGN.md#1211-environments--hosting).

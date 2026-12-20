@@ -3,9 +3,11 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createClient } from "@/lib/db/server";
+import { query } from "@/lib/db/server";
 import { defaultHomePath, safeNextPath } from "@/lib/domain/roles";
 import { WORKING_BRANCH_COOKIE, requireStaff } from "@/lib/auth/session";
+import { verifyPassword } from "@/lib/auth/password";
+import { clearSession, createSessionForUser } from "@/lib/auth/session-store";
 
 export type SignInState = { error?: string; email?: string };
 
@@ -24,19 +26,33 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
     return { error: parsed.error.issues[0]?.message ?? "Check your details.", email };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
-  if (error) {
+  const result = await query<{
+    user_id: string;
+    password_hash: string | null;
+    is_active: boolean;
+  }>(
+    `select user_id, password_hash, is_active
+     from public.staff_profiles
+     where lower(email) = $1`,
+    [parsed.data.email],
+  );
+  const profile = result.rows[0];
+  if (
+    !profile ||
+    !profile.is_active ||
+    !profile.password_hash ||
+    !(await verifyPassword(parsed.data.password, profile.password_hash))
+  ) {
     return { error: "Wrong email or password.", email };
   }
 
+  await createSessionForUser(profile.user_id);
   const next = safeNextPath(String(formData.get("next") ?? ""));
   redirect(next ? `/select-branch?next=${encodeURIComponent(next)}` : "/select-branch");
 }
 
 export async function signOut() {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
+  await clearSession();
   redirect("/login");
 }
 

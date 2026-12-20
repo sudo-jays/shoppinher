@@ -1,11 +1,16 @@
 import "server-only";
 
 import { requireOwner } from "@/lib/auth/session";
-import { createAdminClient } from "@/lib/db/admin";
-import { createClient } from "@/lib/db/server";
-import { publicEnv } from "@/lib/env";
+import { query, withActorTransaction } from "@/lib/db/server";
+import { serverEnv } from "@/lib/env";
 import { STAFF_ROLES, type StaffRole } from "@/lib/domain/roles";
 import { validateStaffAccess } from "@/lib/domain/staff";
+import {
+  STAFF_INVITE_TTL_DAYS,
+  createOpaqueToken,
+  hashOpaqueToken,
+} from "@/lib/auth/session-token";
+import { sendStaffInviteEmail } from "@/lib/mail";
 
 export type BranchOption = {
   id: string;
@@ -54,20 +59,6 @@ function isStaffRole(value: string): value is StaffRole {
   return (STAFF_ROLES as readonly string[]).includes(value);
 }
 
-function inviteErrorMessage(message: string | undefined): string {
-  const text = (message ?? "").toLowerCase();
-  if (text.includes("already") || text.includes("registered") || text.includes("exists")) {
-    return "An account with this email already exists. Update that staff member below instead.";
-  }
-  if (text.includes("rate") || text.includes("too many")) {
-    return "Too many invites were sent recently. Try again later.";
-  }
-  if (text.includes("invalid") && text.includes("email")) {
-    return "Enter a valid email address.";
-  }
-  return `Could not send the invite: ${message || "unknown error"}`;
-}
-
 function staffMutationErrorMessage(message: string): string {
   if (/last active owner/i.test(message)) {
     return "Cannot remove or deactivate the last active owner.";
@@ -81,52 +72,40 @@ function staffMutationErrorMessage(message: string): string {
   return `Could not save staff access: ${message}`;
 }
 
-/** Owner-only staff list. Emails come from Auth after the caller is authorized. */
+/** Owner-only staff list against local PostgreSQL. */
 export async function getStaffDirectory(): Promise<StaffDirectory> {
   const owner = await requireOwner();
-  const supabase = await createClient();
 
-  const [profilesRes, rolesRes, staffBranchesRes, branchesRes] = await Promise.all([
-    supabase
-      .from("staff_profiles")
-      .select("user_id, full_name, mobile, is_active")
-      .order("created_at"),
-    supabase.from("staff_roles").select("user_id, role"),
-    supabase.from("staff_branches").select("user_id, branch_id"),
-    supabase.from("branches").select("id, code, name, is_active").order("code"),
+  const [profilesResult, rolesResult, staffBranchesResult, branchesResult] = await Promise.all([
+    query<{
+      user_id: string;
+      email: string;
+      full_name: string;
+      mobile: string | null;
+      is_active: boolean;
+    }>(
+      `select user_id, email, full_name, mobile, is_active
+       from public.staff_profiles
+       order by created_at`,
+    ),
+    query<{ user_id: string; role: string }>("select user_id, role from public.staff_roles"),
+    query<{ user_id: string; branch_id: string }>(
+      "select user_id, branch_id from public.staff_branches",
+    ),
+    query<{ id: string; code: string; name: string; is_active: boolean }>(
+      "select id, code, name, is_active from public.branches order by code",
+    ),
   ]);
 
-  for (const result of [profilesRes, rolesRes, staffBranchesRes, branchesRes]) {
-    if (result.error) throw new Error(result.error.message);
-  }
-
-  const branches: BranchOption[] = (branchesRes.data ?? []).map((b) => ({
-    id: b.id,
-    code: b.code,
-    name: b.name,
-    isActive: b.is_active,
+  const branches: BranchOption[] = branchesResult.rows.map((branch) => ({
+    id: branch.id,
+    code: branch.code,
+    name: branch.name,
+    isActive: branch.is_active,
   }));
 
-  const emails = new Map<string, string>();
-  let warning: string | undefined;
-  try {
-    const admin = createAdminClient();
-    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    if (error) {
-      warning = `Could not load staff emails from Auth: ${error.message}`;
-    } else {
-      for (const user of data.users) {
-        if (user.email) emails.set(user.id, user.email);
-      }
-    }
-  } catch (error) {
-    warning = `Could not load staff emails from Auth: ${
-      error instanceof Error ? error.message : "unknown error"
-    }`;
-  }
-
   const rolesByUser = new Map<string, StaffRole[]>();
-  for (const row of rolesRes.data ?? []) {
+  for (const row of rolesResult.rows) {
     if (!isStaffRole(row.role)) continue;
     const list = rolesByUser.get(row.user_id) ?? [];
     list.push(row.role);
@@ -134,16 +113,16 @@ export async function getStaffDirectory(): Promise<StaffDirectory> {
   }
 
   const branchesByUser = new Map<string, string[]>();
-  for (const row of staffBranchesRes.data ?? []) {
+  for (const row of staffBranchesResult.rows) {
     const list = branchesByUser.get(row.user_id) ?? [];
     list.push(row.branch_id);
     branchesByUser.set(row.user_id, list);
   }
 
-  const members: StaffMember[] = (profilesRes.data ?? [])
+  const members: StaffMember[] = profilesResult.rows
     .map((profile) => ({
       userId: profile.user_id,
-      email: emails.get(profile.user_id) ?? "",
+      email: profile.email,
       fullName: profile.full_name,
       mobile: profile.mobile ?? "",
       isActive: profile.is_active,
@@ -158,12 +137,15 @@ export async function getStaffDirectory(): Promise<StaffDirectory> {
       return (a.fullName || a.email).localeCompare(b.fullName || b.email);
     });
 
-  return { members, branches, warning };
+  return { members, branches };
 }
 
 /** Invite a new staff account and assign its roles/branches atomically. */
 export async function inviteStaffMember(input: StaffInviteInput): Promise<StaffMutationResult> {
-  await requireOwner();
+  const owner = await requireOwner();
+  const email = input.email.trim().toLowerCase();
+  const fullName = input.fullName.trim();
+  const mobile = input.mobile.trim();
 
   const validation = validateStaffAccess(
     { roles: input.roles, branchIds: input.branchIds, isActive: true },
@@ -171,78 +153,87 @@ export async function inviteStaffMember(input: StaffInviteInput): Promise<StaffM
   );
   if (!validation.ok) return validation;
 
-  const supabase = await createClient();
-  const { data: branches, error: branchError } = await supabase
-    .from("branches")
-    .select("id")
-    .in("id", validation.branchIds);
-  if (branchError) return { ok: false, message: `Could not verify branches: ${branchError.message}` };
-  if ((branches ?? []).length !== validation.branchIds.length) {
+  const branchesResult = await query<{ id: string }>(
+    "select id from public.branches where id = any($1::uuid[])",
+    [validation.branchIds],
+  );
+  if (branchesResult.rows.length !== validation.branchIds.length) {
     return { ok: false, message: "One or more selected branches no longer exist." };
   }
 
-  let admin;
-  try {
-    admin = createAdminClient();
-  } catch (error) {
+  const existing = await query<{ user_id: string }>(
+    "select user_id from public.staff_profiles where lower(email) = lower($1)",
+    [email],
+  );
+  if (existing.rows.length > 0) {
     return {
       ok: false,
-      message: error instanceof Error ? error.message : "Could not start the invite.",
+      message: "An account with this email already exists. Update that staff member below instead.",
     };
   }
 
-  const fullName = input.fullName.trim();
-  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(
-    input.email.trim().toLowerCase(),
-    {
-      data: { full_name: fullName },
-      redirectTo: `${publicEnv.siteUrl}/accept-invite`,
-    },
-  );
-  if (inviteError || !invited.user) {
-    return { ok: false, message: inviteErrorMessage(inviteError?.message) };
+  const token = createOpaqueToken();
+  const tokenHash = hashOpaqueToken(token);
+  const inviteUrl = `${serverEnv.siteUrl}/accept-invite?token=${encodeURIComponent(token)}`;
+
+  try {
+    await withActorTransaction(owner.userId, async (client) => {
+      const inserted = await client.query<{ user_id: string }>(
+        `insert into public.staff_profiles (email, full_name, mobile, is_active)
+         values ($1, $2, $3, true)
+         returning user_id`,
+        [email, fullName, mobile || null],
+      );
+      const userId = inserted.rows[0].user_id;
+
+      await client.query(
+        `select public.set_staff_access($1, $2, $3, $4, $5::public.staff_role[], $6::uuid[], $7)`,
+        [
+          owner.userId,
+          userId,
+          fullName,
+          mobile,
+          validation.roles,
+          validation.branchIds,
+          true,
+        ],
+      );
+
+      await client.query(
+        `insert into public.staff_invites (user_id, token_hash, expires_at, created_by)
+         values ($1, $2, now() + ($3 * interval '1 day'), $4)`,
+        [userId, tokenHash, STAFF_INVITE_TTL_DAYS, owner.userId],
+      );
+
+      const mail = await sendStaffInviteEmail({ to: email, fullName, inviteUrl });
+      if (!mail.ok) throw new Error(mail.message);
+    });
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unknown error";
+    if (/email is not configured|could not send the invite email/i.test(message)) {
+      return { ok: false, message };
+    }
+    return { ok: false, message: staffMutationErrorMessage(message) };
   }
-
-  const userId = invited.user.id;
-  const { error: accessError } = await supabase.rpc("set_staff_access", {
-    p_user_id: userId,
-    p_full_name: fullName,
-    p_mobile: input.mobile.trim(),
-    p_roles: validation.roles,
-    p_branch_ids: validation.branchIds,
-    p_is_active: true,
-  });
-
-  if (accessError) {
-    // Roll back the Auth invite so a half-created account is not left behind.
-    await admin.auth.admin.deleteUser(userId, false);
-    return { ok: false, message: staffMutationErrorMessage(accessError.message) };
-  }
-
-  return { ok: true };
 }
 
 /** Update an existing staff member's profile, roles, branches and active state. */
 export async function updateStaffAccess(input: StaffAccessInput): Promise<StaffMutationResult> {
-  await requireOwner();
-
+  const owner = await requireOwner();
   if (!input.userId) return { ok: false, message: "Staff member not found." };
 
-  const supabase = await createClient();
-  const [activeProfilesRes, ownerRolesRes] = await Promise.all([
-    supabase.from("staff_profiles").select("user_id").eq("is_active", true),
-    supabase.from("staff_roles").select("user_id").eq("role", "owner"),
+  const [activeProfilesResult, ownerRolesResult] = await Promise.all([
+    query<{ user_id: string }>("select user_id from public.staff_profiles where is_active"),
+    query<{ user_id: string }>("select user_id from public.staff_roles where role = 'owner'"),
   ]);
-  for (const result of [activeProfilesRes, ownerRolesRes]) {
-    if (result.error) return { ok: false, message: `Could not check staff access: ${result.error.message}` };
-  }
 
-  const activeIds = new Set((activeProfilesRes.data ?? []).map((p) => p.user_id));
-  const ownerRoles = ownerRolesRes.data ?? [];
+  const activeIds = new Set(activeProfilesResult.rows.map((row) => row.user_id));
   const targetIsActiveOwner =
-    activeIds.has(input.userId) && ownerRoles.some((r) => r.user_id === input.userId);
-  const hasOtherActiveOwner = ownerRoles.some(
-    (r) => r.user_id !== input.userId && activeIds.has(r.user_id),
+    activeIds.has(input.userId) &&
+    ownerRolesResult.rows.some((row) => row.user_id === input.userId);
+  const hasOtherActiveOwner = ownerRolesResult.rows.some(
+    (row) => row.user_id !== input.userId && activeIds.has(row.user_id),
   );
 
   const validation = validateStaffAccess(
@@ -251,15 +242,26 @@ export async function updateStaffAccess(input: StaffAccessInput): Promise<StaffM
   );
   if (!validation.ok) return validation;
 
-  const { error } = await supabase.rpc("set_staff_access", {
-    p_user_id: input.userId,
-    p_full_name: input.fullName.trim(),
-    p_mobile: input.mobile.trim(),
-    p_roles: validation.roles,
-    p_branch_ids: validation.branchIds,
-    p_is_active: input.isActive,
-  });
-  if (error) return { ok: false, message: staffMutationErrorMessage(error.message) };
-
-  return { ok: true };
+  try {
+    await withActorTransaction(owner.userId, async (client) => {
+      await client.query(
+        `select public.set_staff_access($1, $2, $3, $4, $5::public.staff_role[], $6::uuid[], $7)`,
+        [
+          owner.userId,
+          input.userId,
+          input.fullName.trim(),
+          input.mobile.trim(),
+          validation.roles,
+          validation.branchIds,
+          input.isActive,
+        ],
+      );
+    });
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      message: staffMutationErrorMessage(error instanceof Error ? error.message : "unknown error"),
+    };
+  }
 }

@@ -49,7 +49,7 @@ We are building **one web application** with three faces:
 2. **Staff Mobile Portal (phone)** — big-button screens for non-technical staff: **scan QR** to open orders or sell products, record in-store sales, update order status, and a **daily workflow checklist**.
 3. **Storefront (public, phone-first)** — database-driven catalog, ordering (pre-made or custom-quoted), QR payments (GCash/Maribank/BDO) with reference submission, **email OTP** verification, **map pin** for delivery, and no-account **magic-link tracking**. *Provisioned now (landing + catalog-only mode), ordering goes live after Valentine's.*
 
-Platform (free tiers): **Next.js + Supabase Free** on **Vercel Hobby** (upgrade to **Vercel Pro** recommended before Valentine's go-live), Gmail SMTP, Leaflet/OpenStreetMap maps. **Multi-branch** from day one (a pop-up branch opens on Valentine's Day 2027).
+Platform: **Next.js + local PostgreSQL** running on the owner's Linux VM behind an HTTPS reverse proxy, Gmail SMTP, Leaflet/OpenStreetMap maps. **Multi-branch** from day one (a pop-up branch opens on Valentine's Day 2027).
 
 > ⏱ **Timeline:** Valentine's Day 2027 is ~8 weeks away. Phase 1 (internal operations, both branches, mobile scanning, tags, delivery forms) must be live and rehearsed by **Feb 7, 2027**. See [§15](#15-delivery-roadmap).
 
@@ -91,7 +91,7 @@ Single flat table (32 columns, 0 rows), `Order Form`, `Delivery Form`, and a `De
 | G14 | Tracking security | ≥128-bit token links; OTP-based "Find my orders" |
 | G15 | BIR | Prints **Acknowledgement Receipts** only (shop is BIR-registered; official receipts issued separately) |
 | G16 | Data Privacy Act | Consent at checkout, private file storage, retention purge |
-| G17 | Free-tier limits & terms | Vercel Hobby (accepted ToS risk) → Vercel Pro; Netlify Free standby; Supabase Free; guardrails and upgrade triggers ([§12.6](#126-free-tier-plan-limits--guardrails)) |
+| G17 | Local VM capacity & resilience | Single Linux VM runs app + PostgreSQL; HTTPS reverse proxy; off-machine backups; power/ISP risk and guardrails ([§12.6](#126-local-hosting-limits--guardrails)) |
 | G18 | Internet outage | Mobile hotspot backup + printable paper fallback form |
 | G19 | Customers live on Messenger | "Copy message" button produces Messenger-ready text with tracking link |
 | G20 | Delivery fee rules | Staff sets fee per order (presets for speed); customer pays balance after |
@@ -687,7 +687,7 @@ POS take-away sales go `confirmed → completed` in one action.
 
 ## 11. Data Model
 
-Postgres (Supabase). Conventions: `id uuid pk default gen_random_uuid()`; `created_at`, `updated_at`, `created_by` on every table; money `numeric(12,2)` (PHP); quantities `numeric(12,3)`; `timestamptz`; business dates computed in **Asia/Manila**; enums as Postgres enums or `text` + check; soft delete via `archived_at` (master data only — transactional rows are never deleted).
+PostgreSQL (local service on the Linux VM). Conventions: `id uuid pk default gen_random_uuid()`; `created_at`, `updated_at`, `created_by` on every table; money `numeric(12,2)` (PHP); quantities `numeric(12,3)`; `timestamptz`; business dates computed in **Asia/Manila**; enums as Postgres enums or `text` + check; soft delete via `archived_at` (master data only — transactional rows are never deleted).
 
 ### 11.1 Entity-relationship overview
 
@@ -725,9 +725,11 @@ erDiagram
 | Table | Columns |
 |---|---|
 | `branches` | code (unique), name, address, phone, is_pop_up, active_from, active_to, accepts_online_pickup, is_active |
-| `staff_profiles` | user_id (→ auth.users, unique), full_name, mobile, default_branch_id, is_active |
+| `staff_profiles` | user_id (uuid pk), email (unique, case-insensitive), password_hash (scrypt, null until invite accepted), full_name, mobile, default_branch_id, is_active |
 | `staff_roles` | user_id, role (`owner`/`cashier`/`florist`) — PK (user_id, role) |
 | `staff_branches` | user_id, branch_id — PK (user_id, branch_id) |
+| `staff_sessions` | token_hash (pk, sha-256 of opaque cookie token), user_id, expires_at, created_at |
+| `staff_invites` | id, user_id, token_hash (unique), expires_at, used_at, created_at, created_by |
 | `settings` | key (pk), value jsonb |
 | `counters` | scope, scope_key, last_value — PK (scope, scope_key) |
 | `audit_log` | id bigserial, at, actor_user_id, actor_kind (`staff`/`customer`/`system`), branch_id, table_name, row_id, action, old_data jsonb, new_data jsonb, reason — **insert-only** |
@@ -850,28 +852,25 @@ Views: `v_material_stock(branch_id, material_id, qty, value)`, `v_counted_stock(
 
 ### 12.1 Decisions
 - **One Next.js app, one repo, one database** for storefront, back office and staff portal (route groups + auth). Shared types/logic, one deploy.
-- **Supabase** (Postgres + Auth + Storage + pg_cron) — Auth for **staff only**.
-- **Hosting**: **Vercel Hobby** for previews and production until the owner upgrades to **Vercel Pro** (see [§12.1.1](#1211-environments--hosting)). Netlify Free is the documented standby host.
-- **Host-agnostic code**: no platform-specific features (no Vercel Cron/KV/Blob/Edge Config, no Netlify Blobs/Forms). Jobs run on Supabase pg_cron, files on Supabase Storage — so production can move to Vercel Pro (same project, plan change only) or Netlify by reconnecting the repo and copying env vars.
+- **Local PostgreSQL service** on the Linux VM; direct server-side `pg` connection. **App-owned staff auth** (email/password with scrypt, opaque sessions, invite tokens) — Auth for **staff only**.
+- **Hosting**: the shop's Linux VM running PostgreSQL + Next.js (`next start`) behind Caddy/Nginx for HTTPS and systemd for restarts. No Vercel, Supabase or other hosted platform.
+- **Host-agnostic code**: no platform-specific features. Scheduled jobs run through systemd timers/cron calling secured app endpoints; files live on local disk (or MinIO/S3-compatible storage later).
 
 #### 12.1.1 Environments & hosting
 
-One Vercel project connected to the GitHub repo. Vercel environment variables are scoped so **Preview** deployments use `shoppinher-dev` and **Production** uses `shoppinher-prod`.
+One Linux VM hosts PostgreSQL, the Next.js app (`next start`) and an HTTPS reverse proxy (Caddy or Nginx). Configuration lives in `.env.local` on the VM; keep PostgreSQL bound to `localhost:5432` and expose only 80/443 (or route through Cloudflare Tunnel/Tailscale for remote access).
 
-> **Current state (Phase 0):** a single Supabase project (`lflrxbadwqbxlnguygwm`) serves as `shoppinher-dev` for local and Preview. Before real operations start (by Feb 1, 2027), create a fresh `shoppinher-prod` project, run `supabase db push` against it, and point Vercel **Production** env vars to it.
+> **Current state (Phase 0):** the app was migrated off hosted Supabase/Vercel to local PostgreSQL. Hosted Supabase is no longer used. Local PostgreSQL migration files live in `db/migrations/` and are applied with `npm run db:migrate`.
 
 | Environment | Host | Database | Git branch | Who uses it | Data |
 |---|---|---|---|---|---|
-| **Local** | developer PC (`next dev`) | `shoppinher-dev` | any | developer | seed/test only |
-| **Preview** | Vercel Hobby (auto-deploy on feature branch push / PR) | `shoppinher-dev` | feature branches / PRs | developer, owner for UAT | seed/test only |
-| **Production** | Vercel Hobby → **Vercel Pro** when upgraded | `shoppinher-prod` | `main` (set as Vercel's production branch) | staff, customers | real |
-| **Standby** | Netlify Free (not connected until needed) | `shoppinher-prod` | `main` | — | — |
+| **Local dev** | developer PC (`next dev`) | local PostgreSQL database `shoppinher_dev` | feature branches / `main` | developer | seed/test only |
+| **Production** | shop Linux VM: PostgreSQL + `next start` behind Caddy/Nginx, systemd | local PostgreSQL database `shoppinher` | `main` | staff, customers | real |
+| **Backup** | off-machine copy (encrypted) | `pg_dump` from production | — | owner | backup only |
 
-**Accepted risk (owner decision, 2026-12-20)**: expected usage (~10–15 storefront visitors/day + 3–4 staff all day ≈ 30–60k requests and < 2 GB transfer/month) is far below Hobby limits, but Vercel's Terms of Service (§4) limit Hobby to *"personal or non-commercial use"* and allow Vercel to *"disable or remove any Project… with or without notice."* Mitigations: host-agnostic code; Netlify Free documented as a ~1-hour fallback; nightly DB backups; the paper fallback order form.
+**Operational requirements:** a UPS/power backup for the VM, a stable ISP or failover (mobile hotspot), HTTPS with automatic certificates, firewall restricted to 80/443, PostgreSQL not exposed, and scheduled encrypted `pg_dump` copies stored off the VM. If the VM is down or the internet drops, the system is unavailable — keep the paper fallback order form (G18). Single-VM risks can later be reduced by moving PostgreSQL to a second machine or a managed host without changing the app layer.
 
-**Upgrade to Vercel Pro** (plan change on the same project, no code or DNS changes) — recommended **before Valentine's go-live (Feb 8, 2027)**, and in any case when: storefront ordering launches (Phase 2), Hobby usage alerts appear, or team members need access to the Vercel project.
-
-**Release flow**: work on feature branches (or small direct changes on `main`) → test on the Vercel preview URL for feature branches → merge to `main` when ready (any time; no deploy budget on Vercel) → production deploys automatically. The `release` branch is retired.
+**Release flow**: work on feature branches (or small direct changes on `main`) → test locally/on a staging database → merge to `main` → pull and rebuild on the Linux VM (`npm run build`, restart systemd service) → run `npm run db:migrate` when migrations changed. The `release` branch is retired.
 
 ### 12.2 Stack
 
@@ -881,20 +880,20 @@ One Vercel project connected to the GitHub repo. Vercel environment variables ar
 | UI | Tailwind CSS + shadcn/ui + lucide icons; mobile-first staff screens |
 | Forms/validation | React Hook Form + Zod (shared client/server schemas) |
 | Tables | TanStack Table (desktop only) |
-| DB | Supabase Postgres; migrations via Supabase CLI; generated TS types; business logic in SQL functions where atomicity matters (numbering, totals, status transitions) |
-| Auth | Supabase Auth email + password for staff; roles from `staff_roles` |
-| Storage | Supabase Storage: `public-catalog` (public), `private-files` (proofs, references, receipts; signed URLs) |
+| DB | Local PostgreSQL service via `pg`; SQL migrations in `db/migrations/`; business logic in SQL functions where atomicity matters (numbering, totals, status transitions) |
+| Auth | App-owned staff email + password (Node `scrypt`), opaque session cookies stored hashed in `staff_sessions`, invite tokens; roles from `staff_roles` |
+| Storage | Local filesystem on the VM (e.g. `/var/lib/shoppinher/files`), with an S3-compatible/MinIO option later for proofs, references and receipts |
 | Images | Client-side compression to WebP (`browser-image-compression`): full ≤ 1200 px, thumb 400 px; `next/image` with `unoptimized` |
 | QR generation | `qrcode` (SVG) |
 | QR scanning | `@yudiel/react-qr-scanner` (camera, HTTPS) + keyboard-wedge handler |
 | Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution shown), lazy-loaded; Google Maps deep links for riders |
 | Email | Gmail **SMTP + App Password** via Nodemailer; optional fallback SMTP account |
-| Scheduled jobs | **Supabase pg_cron** (SQL jobs) + `pg_net` calling secured app endpoints `/api/cron/*` |
+| Scheduled jobs | **systemd timers/cron** calling secured app endpoints `/api/cron/*` (or local SQL jobs) |
 | Bot protection | Cloudflare Turnstile (free) |
 | Charts / export | Recharts / `exceljs` |
 | Testing | Vitest (domain logic), Playwright (critical flows) |
 | Errors | Sentry free tier |
-| Backups | GitHub Actions nightly `pg_dump` → encrypted artifact (30-day retention) |
+| Backups | systemd/cron nightly `pg_dump` → encrypted off-machine copy (30-day retention) |
 
 ### 12.3 Architecture
 
@@ -905,28 +904,26 @@ flowchart TB
     P2[Staff phone - scan, sale, checklist]
     P3[Counter PC - POS, printing]
   end
-  subgraph Host["Vercel - Hobby, then Pro"]
+  subgraph Host["Shop Linux VM"]
+    RP[Caddy/Nginx - HTTPS]
     N[Next.js app: storefront, staff, admin, print, q, api]
-  end
-  subgraph Supabase
-    PG[(Postgres + RLS + pg_cron)]
-    AU[Auth - staff]
-    ST[Storage]
+    PG[(PostgreSQL service)]
+    ST[Local files]
   end
   GM[Gmail SMTP]
   OSM[OpenStreetMap tiles]
-  GH[GitHub Actions - nightly backup]
-  P1 --> N
-  P2 --> N
-  P3 --> N
+  BK[Off-machine encrypted backup]
+  P1 --> RP
+  P2 --> RP
+  P3 --> RP
+  RP --> N
   N --> PG
-  N --> AU
   N --> ST
   N --> GM
   P1 --> OSM
   P2 --> OSM
-  PG -- pg_net --> N
-  GH --> PG
+  PG --> BK
+  BK -- nightly pg_dump --> PG
 ```
 
 ### 12.4 Scheduled jobs (pg_cron)
@@ -953,26 +950,26 @@ flowchart TB
 /api/cron/*            secured job endpoints
 ```
 
-### 12.6 Free-tier plan limits & guardrails
+### 12.6 Local hosting limits & guardrails
 
-| Service | Free limits (verify periodically) | Guardrail | Upgrade trigger |
+| Component | Limits / risks | Guardrail | Upgrade/handoff trigger |
 |---|---|---|---|
-| **Vercel Hobby** (previews + production for now) | 1M function invocations, 100 GB transfer, 4 active-CPU hours, 100 deployments/day per month; personal/non-commercial use per ToS; Hobby team can be paused if limits are exceeded | Images served from Supabase (not Vercel image optimization); no Vercel-only features; check usage weekly | Before Valentine's go-live, storefront ordering launch, any usage alert, or need for team access → **Vercel Pro** |
-| **Vercel Pro** | Paid per seat (1 seat); commercial use | Same project — plan change only | — |
-| **Netlify Free** (standby) | 300 credits/month; production deploy = 15 credits | Only used if Vercel becomes unavailable | — |
-| **Supabase Free** | 2 projects; 500 MB DB/project; 5 GB egress; limited storage; projects pause after ~1 week of inactivity; no automated backups | Projects: `shoppinher-prod`, `shoppinher-dev`; daily use keeps prod active; nightly backup Action also touches DB; compressed images; proof purge | DB > 400 MB or egress > 4 GB/month → Supabase Pro |
+| **Linux VM** | Single point of failure; power/ISP outages; disk failure | UPS, HTTPS proxy, systemd restart, health check, paper fallback form | Move DB to second VM or managed host if uptime worsens |
+| **Local PostgreSQL** | Disk, RAM and backup responsibility on the VM | Bound to localhost; scheduled encrypted `pg_dump` off the VM; keep 30 days | Disk > 70% or backup restore untested for 30 days |
 | **Gmail** | ~500 recipients/day (regular account) | Outbox + retry; Peak minimal emails; fallback SMTP account | Sustained > 300/day → Google Workspace or transactional provider |
 | **OSM tiles** | Fair-use policy, attribution required | Map lazy-loads only on delivery steps | Switch `map_tile_url` to a free-key provider (MapTiler/Stadia) |
-| **GitHub Actions** | Free minutes for private repos | Backup job < 5 min/day | — |
+| **HTTPS/reverse proxy** | Certificate expiry or misconfiguration | Caddy/Nginx auto-renew; monitor /login | Renew/cert alert unresolved |
 
 ### 12.7 Repository structure
 
 ```
 shoppinher/
 ├─ docs/DESIGN.md
-├─ supabase/
-│  ├─ migrations/            ← schema, RLS, functions, triggers, cron
-│  └─ seed.sql               ← Appendix A
+├─ db/
+│  └─ migrations/            ← schema, functions, triggers
+├─ scripts/
+│  ├─ db-migrate.mjs         ← applies pending migrations
+│  └─ create-owner.mjs       ← first owner account/reset
 ├─ src/
 │  ├─ app/
 │  │  ├─ (shop)/             ← /, /p, /cart, /checkout, /pay, /my-orders
@@ -985,8 +982,8 @@ shoppinher/
 │  ├─ components/            ← ui/, shop/, staff/, admin/, print/, scan/, map/
 │  ├─ lib/
 │  │  ├─ domain/             ← pricing, costing, codes, status gates, payment rules (pure + tested)
-│  │  ├─ db/                 ← supabase clients, generated types
-│  │  ├─ auth/               ← session, roles, working branch
+│  │  ├─ db/                 ← server-only pg pool, query/transaction helpers
+│  │  ├─ auth/               ← password, sessions, invites, roles, working branch
 │  │  ├─ email/              ← templates, outbox, smtp
 │  │  └─ validation/         ← zod schemas
 │  └─ proxy.ts               ← route guard (/admin, /staff) — named middleware.ts on older Next.js
@@ -995,21 +992,21 @@ shoppinher/
 └─ .env.example
 ```
 
-`.env.example`: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_FALLBACK_USER`, `SMTP_FALLBACK_PASS`, `CRON_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `SENTRY_DSN`, `TRACKING_TOKEN_BYTES=24`.
+`.env.example`: `DATABASE_URL`, `NEXT_PUBLIC_SITE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_FALLBACK_USER`, `SMTP_FALLBACK_PASS`, `CRON_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `SENTRY_DSN`, `TRACKING_TOKEN_BYTES=24`.
 
 ---
 
 ## 13. Security, Privacy & Compliance
 
 ### 13.1 Access control
-- Staff auth via Supabase Auth; owner accounts should enable MFA.
-- **RLS on every table**. Helper SQL functions `has_role(role)` and `in_branch(branch_id)`. Anonymous role: read-only access to a `v_public_catalog` view only.
+- Staff auth is app-owned email + password (Node `scrypt`), opaque session cookies (`shx_session`) stored hashed in `staff_sessions`; invite tokens are single-use and expiring. Owner accounts should use strong passwords.
+- Authorization is enforced in server components/actions/data layers and SQL functions (owner checks, branch checks, permissions); the browser never receives database credentials.
 - Florist-visible views exclude prices and costs; cashier views exclude costs and margins.
-- Customer actions (checkout, OTP, payment upload, quote response, tracker) run in **server handlers** with the service role after validating token/OTP/Turnstile; service key never reaches the browser.
+- Customer actions (checkout, OTP, payment upload, quote response, tracker) run in **server handlers** using the server-only DB connection after validating token/OTP/Turnstile; no database credentials reach the browser.
 
 ### 13.2 Audit trail
 - Postgres **triggers** write `audit_log` rows (old/new JSON, actor, branch) for: orders, order_items, payments, deliveries, rider_payouts, cash_sessions, cash_movements, cash_advances, expenses, product_variants (price/cost), recipe_items, material_movements, finished_movements, product_units, settings, staff_roles.
-- `audit_log`, `cash_movements`, `cash_advances`, `payments`: **no UPDATE/DELETE** via RLS (corrections by void/reversal only; status fields updated only through SECURITY DEFINER functions that also audit).
+- `audit_log`, `cash_movements`, `cash_advances`, `payments`: **no UPDATE/DELETE** in app data paths (corrections by void/reversal only; status fields updated only through `SECURITY DEFINER` SQL functions that also audit).
 
 ### 13.3 Data protection
 - Tracking tokens ≥ 128-bit, URL-safe; OTP codes stored hashed; signed cookies for verified-email devices.
@@ -1046,7 +1043,7 @@ shoppinher/
 
 | Phase | Dates | Scope (FR IDs) | Exit criteria |
 |---|---|---|---|
-| **0 — Foundations** | Dec 21 – Jan 3 | Repo, Next.js, Supabase (dev+prod), Vercel Hobby (previews from feature branches, production from `main`), CI, staff auth & roles, branches, working-branch picker, settings, audit triggers, counters/`next_code`, seed data, storefront `coming_soon` landing (FR-SET-01/03, FR-WEB-01) | Staff can log in, choose a branch; landing page live |
+| **0 — Foundations** | Dec 21 – Jan 3 | Repo, Next.js, local PostgreSQL on Linux VM, HTTPS reverse proxy, CI, app-owned staff auth & roles, branches, working-branch picker, settings, audit triggers, counters/`next_code`, seed data, storefront `coming_soon` landing (FR-SET-01/03, FR-WEB-01) | Staff can log in, choose a branch; landing page live |
 | **1A — Core operations** | Jan 4 – Jan 24 | Catalog + SKU + QR + labels (FR-CAT-01..09, 11), materials core + opening stock + consumption + wastage + low stock (FR-INV-01..03, 05, 07, 08, 10), orders (FR-ORD-01..08, 10..13, 15, 16), desktop POS + mobile sale with SKU scan (FR-POS-01..05), payments & QR methods & verification (FR-PAY-01..06), delivery fee + balance request (FR-DLV-02/03), scanning (FR-SCN-*), printing: tags, receipt, order form, SKU labels, storefront `catalog_only` (FR-WEB-01, 06), audit viewer | Encode 50 test orders end-to-end on phone & PC; print & scan tags |
 | **1B — Peak readiness** | Jan 25 – Feb 7 | Display units & unit labels & fulfill-from-unit (FR-INV-06, FR-ORD-14, FR-POS-02 units), purchases & transfers & forecast (FR-INV-04, 09, 11), riders, dispatch, delivery form + stub, rider payouts (FR-DLV-01, 04..09, 11 staff side), slot capacity (FR-ORD-09), duplicate hint, cash sessions, quick expenses, cash advances with acknowledgement (FR-FIN-01..06), staff portal & checklists (FR-STF-*), dashboard & daily reports (FR-RPT-01..03) | **Valentine's rehearsal**: 200 seeded orders across 2 branches & 4 batches; bulk print; dispatch; pay riders both ways; transfer units to POP1; close both cash sessions with 0 unexplained variance |
 | **Go-live & peak** | Feb 8 – Feb 15 | Staff training, POP1 setup, Peak Mode, hypercare | Valentine's handled in system |
@@ -1061,7 +1058,7 @@ shoppinher/
 
 ### 16.1 Rules
 1. Paste the relevant sections of this doc into the AI context; cite FR IDs and table names exactly.
-2. **Schema first**: migration (tables + RLS + triggers) → regenerate types → domain functions + tests → server actions → UI.
+2. **Schema first**: migration in `db/migrations/` (tables + triggers + functions) → `npm run db:migrate` → domain functions + tests → server actions → UI.
 3. Pure business logic lives in `src/lib/domain/*` with Vitest tests: `codes.ts`, `pricing.ts`, `costing.ts`, `paymentRules.ts`, `statusGates.ts`, `shelf.ts`.
 4. Atomic operations are **SQL functions** called via RPC: `next_code`, `confirm_order`, `set_order_status`, `record_payment`, `verify_payment`, `produce_units`, `complete_sale`, `pay_riders`, `record_cash_advance`, `void_entry`.
 5. Never trust client totals; recompute server-side.
@@ -1069,7 +1066,7 @@ shoppinher/
 7. Keep names from the [Glossary](#appendix-c--glossary).
 
 ### 16.2 Build order (each step = one vibe-coding session)
-1. Project scaffold, Supabase dev & prod projects, Vercel Hobby (previews on feature branches, production on `main`, env vars scoped per environment), CI (lint, typecheck, test).
+1. Project scaffold, local PostgreSQL service + migrations, Linux VM requirements (Node, systemd, Caddy/Nginx, backups), CI (lint, typecheck, test).
 2. Auth, `staff_profiles/roles/branches`, working-branch picker, route guard, base layouts (admin desktop, staff mobile).
 3. `settings`, `counters` + `next_code`, `audit_log` triggers, audit viewer.
 4. Catalog tables + admin CRUD + recipe editor with live cost/margin + SKU generation + QR + SKU label print.
@@ -1087,7 +1084,7 @@ shoppinher/
 16. Valentine's rehearsal seed script + fixes.
 
 ### 16.3 Example prompt
-> "Read docs/DESIGN.md §9.1, §11.2 (Platform: `counters`) and FR-ORD-02. Create a Supabase migration with `counters` and a SECURITY DEFINER function `next_code(scope text, key text, prefix text, width int)` that atomically increments and returns e.g. `SH-270210-042` using Asia/Manila dates. Add `src/lib/domain/codes.ts` with format/parse/regex helpers for all identifier formats in §9.1 and Vitest tests."
+> "Read docs/DESIGN.md §9.1, §11.2 (Platform: `counters`) and FR-ORD-02. Create a SQL migration in `db/migrations/` with `counters` and a SECURITY DEFINER function `next_code(scope text, key text, prefix text, width int)` that atomically increments and returns e.g. `SH-270210-042` using Asia/Manila dates. Add `src/lib/domain/codes.ts` with format/parse/regex helpers for all identifier formats in §9.1 and Vitest tests."
 
 ---
 
@@ -1096,7 +1093,7 @@ shoppinher/
 | ID | Decision | Source |
 |---|---|---|
 | D-01 | One Next.js app for storefront, staff portal and back office | Notes + review |
-| D-02 | Supabase Free (Postgres/Auth/Storage/pg_cron). Hosting: **Vercel Hobby for previews and production** (owner accepts ToS risk) until upgrade to **Vercel Pro** (recommended before Feb 8, 2027); Netlify Free as standby; host-agnostic code; Vercel Production branch is `main` (feature branches → Preview; `release` retired); see §12.1.1 and §12.6 | Owner: prefer free tiers (Q-12); owner hosting decisions (2026-12-20; `main` production confirmed 2026-12-20) |
+| D-02 | **Local Linux VM hosting**: locally installed PostgreSQL + Next.js behind Caddy/Nginx, systemd; no Supabase/Vercel; app-owned staff auth/sessions; local files (optional MinIO later); off-machine `pg_dump` backups; see §12.1.1 and §12.6 | Owner: prefer free tiers (Q-12); owner hosting decision 2026-12-20 (local VM) |
 | D-03 | Order No. `SH-YYMMDD-NNN`; **no batch in the ID**; batch color + shelf code on the tag | Owner question on batch |
 | D-04 | No customer accounts; token tracking links + OTP "Find my orders" | Notes |
 | D-05 | Manual QR payment verification; gateway in Phase 5 | Notes |
@@ -1126,7 +1123,7 @@ shoppinher/
 | D-29 | Revenue on completion date; cash on payment date | Review |
 | D-30 | Gmail SMTP (App Password) with outbox, retries, fallback account | Notes + limits |
 | D-31 | Gate overrides allowed for Owner and Cashier with mandatory reason, shown on owner dashboard | Review (peak practicality) |
-| D-32 | Scheduled jobs on Supabase pg_cron (host-independent) | Free-tier design |
+| D-32 | Scheduled jobs via systemd timers/cron calling secured app endpoints or local SQL | Local VM design |
 
 ---
 
@@ -1136,7 +1133,7 @@ shoppinher/
 
 | # | Input | Needed by | Placeholder until then |
 |---|---|---|---|
-| I-01 | Domain name | Phase 2 | `shoppinher.vercel.app` (or assigned Vercel URL) |
+| I-01 | Domain name | Phase 2 | `http://<vm-host>` / VM hostname |
 | I-02 | Gmail account + App Password (+ optional fallback account) | Phase 1A (FB emails) | Emails queued, not sent |
 | I-03 | GCash, Maribank, BDO QR images, account names, masked numbers | Phase 1A | Methods inactive online |
 | I-04 | Staff list: names, emails, roles, branches | Phase 0 | Owner account only |
@@ -1163,6 +1160,7 @@ shoppinher/
 | 0.4 | 2026-12-20 | Owner decision: Vercel Hobby for previews **and** production until upgrading to Vercel Pro (recommended before Feb 8, 2027); Netlify Free demoted to standby; rewrote §12.1.1 (env-scoped Supabase projects, accepted risk & mitigations, upgrade triggers); updated §1, G17, D-02, §12.3, §12.6, Phase 0, build step 1; I-01 placeholder domain now `*.vercel.app` |
 | 0.5 | 2026-12-20 | Phase 0 started: single Supabase project as dev until prod is created before go-live (§12.1.1); code regex generalized to "minimum width, grows" (§9.1) |
 | 0.6 | 2026-12-20 | Owner decision after Vercel deployment check: `main` is the Vercel Production branch; `release` retired; feature branches/PRs deploy Preview; updated D-02, §12.1.1, §15 Phase 0 and §16.2 build step 1 |
+| 0.7 | 2026-12-20 | Owner decision: remove Supabase and Vercel; run on local Linux VM with locally installed PostgreSQL and app-owned staff auth/sessions/invites; local files + systemd/cron + off-machine pg_dump backups; updated overview, G17, §11, §12.1–12.7, §13, §15, §16, D-02, D-32, I-01 |
 
 ---
 

@@ -3,8 +3,9 @@ import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/db/server";
+import { query } from "@/lib/db/server";
 import { STAFF_ROLES, type StaffRole } from "@/lib/domain/roles";
+import { STAFF_SESSION_COOKIE, hashOpaqueToken } from "@/lib/auth/session-token";
 
 export const WORKING_BRANCH_COOKIE = "shx_branch";
 
@@ -22,50 +23,65 @@ export type StaffContext = {
   branches: Branch[];
 };
 
+function isStaffRole(value: string): value is StaffRole {
+  return (STAFF_ROLES as readonly string[]).includes(value);
+}
+
 /** The signed-in staff member, or null when signed out. Deduplicated per request. */
 export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
-  const supabase = await createClient();
-  const { data: claimsData } = await supabase.auth.getClaims();
-  const claims = claimsData?.claims;
-  if (!claims?.sub) return null;
+  const token = (await cookies()).get(STAFF_SESSION_COOKIE)?.value;
+  if (!token) return null;
 
-  const userId = claims.sub;
-  const [profileRes, rolesRes] = await Promise.all([
-    supabase.from("staff_profiles").select("full_name, is_active").eq("user_id", userId).maybeSingle(),
-    supabase.from("staff_roles").select("role").eq("user_id", userId),
-  ]);
+  const sessionResult = await query<{
+    user_id: string;
+    email: string;
+    full_name: string;
+    is_active: boolean;
+  }>(
+    `select p.user_id, p.email, p.full_name, p.is_active
+     from public.staff_sessions s
+     join public.staff_profiles p on p.user_id = s.user_id
+     where s.token_hash = $1
+       and s.expires_at > now()`,
+    [hashOpaqueToken(token)],
+  );
+  const profile = sessionResult.rows[0];
+  if (!profile || !profile.is_active) return null;
 
-  const profile = profileRes.data;
-  const roles = profile?.is_active
-    ? (rolesRes.data ?? []).map((r) => r.role).filter((r): r is StaffRole => STAFF_ROLES.includes(r))
-    : [];
+  const rolesResult = await query<{ role: string }>(
+    "select role from public.staff_roles where user_id = $1",
+    [profile.user_id],
+  );
+  const roles = rolesResult.rows.map((row) => row.role).filter(isStaffRole);
 
   let branches: Branch[] = [];
   if (roles.length > 0) {
     if (roles.includes("owner")) {
-      const { data } = await supabase
-        .from("branches")
-        .select("id, code, name")
-        .eq("is_active", true)
-        .order("code");
-      branches = data ?? [];
+      const branchResult = await query<Branch>(
+        `select id, code, name
+         from public.branches
+         where is_active
+         order by code`,
+      );
+      branches = branchResult.rows;
     } else {
-      const { data } = await supabase
-        .from("staff_branches")
-        .select("branch:branches!inner(id, code, name, is_active)")
-        .eq("user_id", userId);
-      branches = (data ?? [])
-        .map((row) => row.branch)
-        .filter((b) => b.is_active)
-        .map(({ id, code, name }) => ({ id, code, name }))
-        .sort((a, b) => a.code.localeCompare(b.code));
+      const branchResult = await query<Branch>(
+        `select b.id, b.code, b.name
+         from public.staff_branches sb
+         join public.branches b on b.id = sb.branch_id
+         where sb.user_id = $1
+           and b.is_active
+         order by b.code`,
+        [profile.user_id],
+      );
+      branches = branchResult.rows;
     }
   }
 
   return {
-    userId,
-    email: typeof claims.email === "string" ? claims.email : "",
-    fullName: profile?.full_name ?? "",
+    userId: profile.user_id,
+    email: profile.email,
+    fullName: profile.full_name,
     roles,
     branches,
   };
