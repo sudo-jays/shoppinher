@@ -4,7 +4,7 @@
 |---|---|
 | **Product** | Shoppinher Storefront + Shop Management System (Orders, POS, Inventory, Delivery, Finance, Staff Portal) |
 | **Business** | Shoppinher — floral crafts & personalized gifts, Roxas City, Capiz, PH |
-| **Document status** | **v0.8 — Baseline for build.** All design questions resolved (see [Decision Log](#17-decision-log)). |
+| **Document status** | **v0.9 — Baseline for build.** All design questions resolved (see [Decision Log](#17-decision-log)). |
 | **Last updated** | 2026-12-20 |
 | **Source inputs** | `notes.txt`, owner answers (2026-12-20), `References/Shoppinher_OrderingSys.accdb` (legacy MS Access), `References/Dec. 2026_Shoppinher_Sales Monitoring Report.xlsx` (Excel tracker) |
 
@@ -877,11 +877,11 @@ One Linux VM hosts PostgreSQL, Nginx, the Next.js app (`next start`) and the Clo
 | Layer | Choice |
 |---|---|
 | Framework | **Next.js (latest stable), App Router, TypeScript** — Server Components, Server Actions, Route Handlers |
-| UI | Tailwind CSS + shadcn/ui + lucide icons; mobile-first staff screens |
-| Forms/validation | React Hook Form + Zod (shared client/server schemas) |
+| UI | Tailwind CSS v4 + shadcn/ui (`base-nova` style on Base UI primitives, not Radix) + lucide icons; light-first brand system in [docs/UI.md](UI.md); mobile-first staff screens |
+| Forms/validation | Zod v4 for all schemas (client + server where used); React Hook Form for complex/dynamic forms; native forms + Server Actions for simple ones |
 | Tables | TanStack Table (desktop only) |
 | DB | Local PostgreSQL service via `pg`; SQL migrations in `db/migrations/`; business logic in SQL functions where atomicity matters (numbering, totals, status transitions) |
-| Auth | App-owned staff email + password (Node `scrypt`), opaque session cookies stored hashed in `staff_sessions`, invite tokens; roles from `staff_roles` |
+| Auth | **App-owned, no Auth.js/NextAuth.** Staff email + password (Node `scrypt`), opaque session cookie (`shx_session`) stored hashed in `staff_sessions`, single-use invite tokens, roles from `staff_roles`; no public signup, no OAuth, no customer accounts |
 | Storage | Local filesystem on the VM (e.g. `/var/lib/shoppinher/files`), with an S3-compatible/MinIO option later for proofs, references and receipts |
 | Images | Client-side compression to WebP (`browser-image-compression`): full ≤ 1200 px, thumb 400 px; `next/image` with `unoptimized` |
 | QR generation | `qrcode` (SVG) |
@@ -975,9 +975,12 @@ Each job is a systemd timer (or cron entry) on the VM calling a secured `/api/cr
 ```
 shoppinher/
 ├─ docs/
-│  ├─ DESIGN.md              ← source of truth
+│  ├─ DESIGN.md              ← source of truth (what to build + decisions)
+│  ├─ STACK.md               ← frameworks/libraries, installed vs planned, why
+│  ├─ UI.md                  ← brand palette from the logo, typography, UI patterns
+│  ├─ MVP.md                 ← minimum MVP scope and milestone order
 │  ├─ DEPLOYMENT.md          ← VM, Nginx, Cloudflare Tunnel, backups runbook
-│  └─ AI_HANDOFF.md          ← current status and next session
+│  └─ AI_HANDOFF.md          ← current status, next task, session log
 ├─ db/
 │  └─ migrations/            ← schema, functions, triggers (YYYYMMDDHHMMSS_name.sql)
 ├─ deploy/
@@ -1005,10 +1008,12 @@ shoppinher/
 │  │  ├─ email/              ← templates, outbox, smtp
 │  │  └─ validation/         ← zod schemas
 │  └─ proxy.ts               ← route guard (/admin, /staff) — named middleware.ts on older Next.js
+├─ public/brand/             ← committed logo images (source logo stays in ignored References/)
 ├─ tests/
 ├─ .github/workflows/ci.yml
 ├─ .env.example
-└─ AGENTS.md
+├─ AGENTS.md                 ← canonical rules for AI agents (docs map + workflow)
+└─ .editorconfig
 ```
 
 `.env.example`: `DATABASE_URL`, `NEXT_PUBLIC_SITE_URL`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_FALLBACK_USER`, `SMTP_FALLBACK_PASS`, `CRON_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `SENTRY_DSN`, `TRACKING_TOKEN_BYTES=24`, `FILES_DIR=/var/lib/shoppinher/files`, `BACKUP_DIR=/var/backups/shoppinher`.
@@ -1076,31 +1081,37 @@ shoppinher/
 ## 16. Vibe-Coding Playbook & Build Order
 
 ### 16.1 Rules
-1. Paste the relevant sections of this doc into the AI context; cite FR IDs and table names exactly.
+1. Start every session with [docs/AI_HANDOFF.md](AI_HANDOFF.md) and [AGENTS.md](../AGENTS.md); then read the relevant FR IDs and table names here and only the docs you need ([STACK.md](STACK.md), [UI.md](UI.md), [MVP.md](MVP.md)). Cite FR IDs and table names exactly in prompts.
 2. **Schema first**: migration in `db/migrations/` (tables + triggers + functions) → `npm run db:migrate` → domain functions + tests → server actions → UI.
 3. Pure business logic lives in `src/lib/domain/*` with Vitest tests: `codes.ts`, `pricing.ts`, `costing.ts`, `paymentRules.ts`, `statusGates.ts`, `shelf.ts`.
 4. Atomic operations are **SQL functions** called from server-only code (`select * from fn(...)`): `next_code`, `confirm_order`, `set_order_status`, `record_payment`, `verify_payment`, `produce_units`, `complete_sale`, `pay_riders`, `record_cash_advance`, `void_entry`.
 5. Never trust client totals; recompute server-side.
 6. One module per session; finish with tests + a manual check on a phone.
 7. Keep names from the [Glossary](#appendix-c--glossary).
+8. UI follows [docs/UI.md](UI.md) (brand palette from the logo, minimalist ecommerce, mobile-first staff screens) and is built with shadcn/ui components on Base UI — never add Radix or another component library without updating the design.
+9. Follow the session workflow and Definition of Done in [AGENTS.md](../AGENTS.md); end every session by updating [docs/AI_HANDOFF.md](AI_HANDOFF.md).
 
 ### 16.2 Build order (each step = one vibe-coding session)
-1. Project scaffold + VM deployment tooling (pre-provisioned by the reset): verify local PostgreSQL and `npm run db:migrate`, Nginx + Cloudflare Tunnel + systemd on the VM, and CI (lint, typecheck, test); write the first migration (`branches`, `staff_profiles/roles/branches`, `settings`, `counters`, `audit_log`, `staff_sessions`, `staff_invites`).
-2. Auth, `staff_profiles/roles/branches`, working-branch picker, route guard, base layouts (admin desktop, staff mobile).
-3. `settings`, `counters` + `next_code`, `audit_log` triggers, audit viewer.
-4. Catalog tables + admin CRUD + recipe editor with live cost/margin + SKU generation + QR + SKU label print.
-5. Materials + material ledger + opening stock + low stock.
-6. Customers + orders + items + totals function + order form (desktop) + order list/detail.
-7. Payment methods (QR upload) + payments + verification queue + payment rules.
-8. Status gates + production queue + consumption on Ready + shelf codes + tag printing + receipt + order form print.
-9. `/q/[code]` resolver + Scan screen + order quick view + mobile sale (SKU).
-10. Delivery fee presets + set fee + request balance + Copy Messenger message.
-11. Display units + unit labels + fulfill from unit + mobile sale (units) + transfers.
-12. Riders + dispatch board + delivery form/stub + rider payouts (spot & EOD).
-13. Cash sessions + quick expenses + cash advances (acknowledge/dispute/void).
-14. Checklists (templates, runs, auto rules) + staff home + owner board.
-15. Dashboard + daily sales + cash session report + materials forecast + capacity + purchases.
-16. Valentine's rehearsal seed script + fixes.
+1. Project scaffold + VM deployment tooling *(pre-provisioned by the reset)*: verify local PostgreSQL and `npm run db:migrate`, Nginx + Cloudflare Tunnel + systemd on the VM, and CI (lint, typecheck, test).
+2. **Brand tokens + storefront `coming_soon` landing page** (FR-WEB-01): apply the [UI guide](UI.md) palette/typography in `globals.css`, use `public/brand/` logo, mobile-first minimalist landing at `/`. *(MVP-0 — start here)*
+3. Phase 0 foundation migration: `branches`, `staff_profiles` (with `password_hash`), `staff_roles`, `staff_branches`, `staff_sessions`, `staff_invites`, `settings`, `counters`, `audit_log`; functions `next_code`/`next_counter`, `audit_trigger`, `updated_at`, last-active-owner guards; seed `MAIN` + settings.
+4. App-owned auth (`src/lib/auth/*`), `scripts/create-owner.mjs`, working-branch picker, route guard (`src/proxy.ts`), base layouts (admin desktop, staff mobile).
+5. `settings`, `counters` + `next_code`, `audit_log` triggers, audit viewer.
+6. Catalog tables + admin CRUD + recipe editor with live cost/margin + SKU generation + QR + SKU label print.
+7. Materials + material ledger + opening stock + low stock.
+8. Customers + orders + items + totals function + order form (desktop) + order list/detail.
+9. Payment methods (QR upload) + payments + verification queue + payment rules.
+10. Status gates + production queue + consumption on Ready + shelf codes + tag printing + receipt + order form print.
+11. `/q/[code]` resolver + Scan screen + order quick view + mobile sale (SKU).
+12. Delivery fee presets + set fee + request balance + Copy Messenger message.
+13. Display units + unit labels + fulfill from unit + mobile sale (units) + transfers.
+14. Riders + dispatch board + delivery form/stub + rider payouts (spot & EOD).
+15. Cash sessions + quick expenses + cash advances (acknowledge/dispute/void).
+16. Checklists (templates, runs, auto rules) + staff home + owner board.
+17. Dashboard + daily sales + cash session report + materials forecast + capacity + purchases.
+18. Valentine's rehearsal seed script + fixes.
+
+See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 
 ### 16.3 Example prompt
 > "Read docs/DESIGN.md §9.1, §11.2 (Platform: `counters`) and FR-ORD-02. Create a SQL migration in `db/migrations/` with `counters` and a SECURITY DEFINER function `next_code(scope text, key text, prefix text, width int)` that atomically increments and returns e.g. `SH-270210-042` using Asia/Manila dates. Add `src/lib/domain/codes.ts` with format/parse/regex helpers for all identifier formats in §9.1 and Vitest tests."
@@ -1146,6 +1157,8 @@ shoppinher/
 | D-33 | **Cloudflare edge + Tunnel + Nginx**: domain `shoppinher.app` on Cloudflare DNS, published through Cloudflare Tunnel (`cloudflared`) outbound to Nginx on the VM, which proxies to Next.js; no inbound ports or static IP needed | Owner decision 2026-12-20 |
 | D-34 | **Scripted deployment**: `scripts/deploy.sh` runs pull → `npm ci` → `db:migrate` → `build` → systemd restart → health check; `scripts/backup.sh` + systemd timer for nightly `pg_dump`; runbook in `docs/DEPLOYMENT.md` | Owner requirement 2026-12-20 |
 | D-35 | **Fresh start**: the Vercel/Supabase build is archived (`archive/vercel-supabase-2026-12-20` branch/tag) and `main` restarts from docs + minimal scaffold + deployment tooling | Owner decision 2026-12-20 |
+| D-36 | **Auth is app-owned — no Auth.js/NextAuth, no OAuth, no public signup**: Node `scrypt` password hashes, opaque `shx_session` cookie stored SHA-256-hashed in `staff_sessions`, single-use invite tokens, roles/branches in SQL; customers never log in (tracking links + OTP only) | Owner planning session 2026-12-20 |
+| D-37 | **UI/UX direction**: modern minimalist e-commerce, light-first white/soft-neutral surfaces with the logo's magenta–purple gradient as the restrained accent (`#D81B7F` primary, `#E8127E`/`#B8349A` gradient, `#9B2C8F` text accent); Tailwind v4 + shadcn/ui on Base UI; full palette and usage rules in [docs/UI.md](UI.md) | Owner planning session 2026-12-20 (logo in `References/`) |
 
 ---
 
@@ -1184,6 +1197,7 @@ shoppinher/
 | 0.6 | 2026-12-20 | Owner decision after Vercel deployment check: `main` is the Vercel Production branch; `release` retired; feature branches/PRs deploy Preview; updated D-02, §12.1.1, §15 Phase 0 and §16.2 build step 1 |
 | 0.7 | 2026-12-20 | Owner decision: remove Supabase and Vercel; run on local Linux VM with locally installed PostgreSQL and app-owned staff auth/sessions/invites; local files + systemd/cron + off-machine pg_dump backups; updated overview, G17, §11, §12.1–12.7, §13, §15, §16, D-02, D-32, I-01 |
 | 0.8 | 2026-12-20 | Fresh start after archiving the Vercel/Supabase build (archive branch/tag `archive-vercel-supabase-2026-12-20`): hosting fixed to local Linux VM (PostgreSQL + Nginx + Next.js under systemd) published at `shoppinher.app` through Cloudflare Tunnel (outbound-only, no open ports); scheduling via systemd timers (no `pg_cron`/`pg_net`); files on local disk (no buckets/signed URLs); deploy/backup scripts and VM runbook added; repo reset to docs + minimal scaffold + tooling; updated §1, §12.1–12.7, §13.3, §15, §16, D-02, D-33–D-35, I-01 |
+| 0.9 | 2026-12-20 | Vibe-coding docs finalized before build: added [STACK.md](STACK.md) (frameworks, installed vs planned, no Auth.js), [UI.md](UI.md) (palette from logo, minimalist ecommerce direction), [MVP.md](MVP.md) (MVP-0 landing → MVP-3 peak readiness); clarified stack rows (Base UI/shadcn, Zod + RHF, app-owned auth), added D-36 (app-owned auth, no Auth.js/NextAuth) and D-37 (UI direction), inserted landing page as build order step 2 and renumbered, added docs map/session workflow to AGENTS.md |
 
 ---
 

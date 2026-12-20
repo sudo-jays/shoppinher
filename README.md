@@ -2,17 +2,24 @@
 
 Storefront and shop management system (orders, POS, inventory, delivery, finance, staff portal) for Shoppinher, a floral crafts shop in Roxas City, Capiz.
 
-- **Design & requirements:** [docs/DESIGN.md](docs/DESIGN.md) — the source of truth
-- **Deployment runbook (Linux VM, Nginx, Cloudflare Tunnel):** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
-- **Rules for AI coding agents:** [AGENTS.md](AGENTS.md)
-- **AI session handoff:** [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md) — current status, next task, and session log
-- Original notes: [notes.txt](notes.txt)
+## Documentation
+
+| Doc | What it covers |
+|---|---|
+| [docs/DESIGN.md](docs/DESIGN.md) | **Source of truth** — requirements (FR IDs), data model, workflows, decisions, roadmap |
+| [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md) | **Start here for AI sessions** — current status, the next task, session log |
+| [AGENTS.md](AGENTS.md) | Rules for AI coding agents — docs map, session workflow, Definition of Done, conventions |
+| [docs/MVP.md](docs/MVP.md) | Minimum MVP scope (MVP-0 landing → MVP-3 peak readiness) and what's post-MVP |
+| [docs/STACK.md](docs/STACK.md) | Frameworks/libraries, installed vs planned, why (no Auth.js) |
+| [docs/UI.md](docs/UI.md) | Brand palette from the logo, typography, minimalist e-commerce direction |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Linux VM, Nginx, Cloudflare Tunnel, systemd, backups/restore runbook |
+| [notes.txt](notes.txt) | Original business notes |
 
 > **Fresh start (2026-12-20):** the earlier Vercel + Supabase implementation (and a local-PostgreSQL rewrite) is archived on branch `archive/vercel-supabase-2026-12-20` / tag `archive-vercel-supabase-2026-12-20`. `main` starts from docs, a minimal Next.js scaffold and deployment tooling.
 
-## Stack
+## Stack (short version)
 
-Next.js 16 (App Router, TypeScript) · local PostgreSQL service (`pg`) · Nginx reverse proxy · Cloudflare Tunnel (`shoppinher.app`) · app-owned staff auth · Nodemailer SMTP · Tailwind CSS + shadcn/ui · systemd on a Linux VM
+Next.js 16 (App Router, TypeScript) · Tailwind CSS v4 + shadcn/ui (Base UI) · **app-owned staff auth (no Auth.js)** · local PostgreSQL (`pg`, no ORM) · Nginx reverse proxy · Cloudflare Tunnel (`shoppinher.app`) · Nodemailer SMTP · systemd on a Linux VM. Details in [docs/STACK.md](docs/STACK.md).
 
 ```
 Cloudflare edge (shoppinher.app) → cloudflared tunnel → Nginx 127.0.0.1:80 → Next.js 127.0.0.1:3000 → PostgreSQL 127.0.0.1:5432
@@ -58,10 +65,25 @@ Nightly backups run via `shoppinher-backup.timer` (`scripts/backup.sh`).
 
 ## Repository layout
 
-- `docs/` — design, deployment runbook, AI handoff
+- `docs/` — design, stack, UI, MVP, deployment runbook, AI handoff
 - `db/migrations/` — SQL migrations (applied by `scripts/db-migrate.mjs`)
 - `deploy/` — Nginx, Cloudflare Tunnel and systemd configs
 - `scripts/` — migration, deploy and backup scripts
 - `src/` — Next.js app (`app/`, `components/`, `lib/`)
+- `public/brand/` — committed logo (`shoppinher-logo.jpg`)
+
+### Root files — tracked vs generated
+
+| Path | Needed? | Notes |
+|---|---|---|
+| `src/`, `db/`, `deploy/`, `scripts/`, `docs/`, `public/` | ✅ Tracked | App code, migrations, infra configs, docs, brand assets |
+| `package.json`, `package-lock.json` | ✅ Tracked | Dependencies + scripts |
+| `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `vitest.config.mts`, `components.json`, `.editorconfig` | ✅ Tracked | Tool configs |
+| `.env.example` | ✅ Tracked | Template for env vars (names only) |
+| `.gitignore`, `.gitattributes`, `.github/workflows/ci.yml` | ✅ Tracked | Git hygiene + CI |
+| `AGENTS.md`, `README.md`, `notes.txt` | ✅ Tracked | Agent rules, this file, original business notes |
+| `.env.local` | ⚠️ Local only (ignored) | Your secrets — do not delete or commit |
+| `.next/`, `node_modules/`, `next-env.d.ts`, `tsconfig.tsbuildinfo` | 🚫 Generated (ignored) | Safe to delete; recreated by `npm install` / `npm run dev` / `npm run build` |
+| `References/` | 📁 Owner's local files (ignored) | Sales report, legacy Access DB, original logo — not runtime; logo copy is committed in `public/brand/` |
 
 See [docs/DESIGN.md §12.7](docs/DESIGN.md#127-repository-structure) for the planned full structure.

@@ -1,0 +1,87 @@
+# Shoppinher — UI & Brand Guide
+
+How Shoppinher should look and feel. Decisions here are implemented as Tailwind v4 tokens in `src/app/globals.css` and components in `src/components/ui` (shadcn/ui on Base UI). If a change alters the visual direction, update this file and [DESIGN.md](DESIGN.md) (D-37, Change Log).
+
+## 1. Brand identity
+
+Source logo: `References/278646060_2421843301291116_3226540412024512668_n.jpg` (owner's file, gitignored). The committed copy for the app is **`public/brand/shoppinher-logo.jpg`**.
+
+The logo is a white circular badge with a serif "S" in a hot-pink → magenta-purple gradient and a matching gradient rim. We keep the logo as-is (no recoloring) and borrow its gradient colors as the **accent** on a clean, modern-minimalist e-commerce canvas.
+
+### Color palette (from the logo)
+
+| Token | Hex | Where it comes from | Use |
+|---|---|---|---|
+| `--brand-pink` | `#E8127E` | logo hot pink | Decorative accents, gradient start, small flourishes; **not** for body text on white |
+| `--brand` (primary) | `#D81B7F` | logo mid-tone | Primary buttons/CTAs, active states, links-as-buttons. White text passes WCAG AA (4.79:1) |
+| `--brand-deep` | `#B8349A` | logo lower stroke | Gradient end, secondary decorative accents. White text passes AA (5.26:1) |
+| `--brand-plum` | `#9B2C8F` | deeper logo tone | Text links, eyebrow labels, icons on white (6.67:1) |
+| `--brand-plum-strong` | `#7A1F6E` | hover/deep | Link hover, pressed states (9.34:1) |
+| `--brand-gradient` | `linear-gradient(135deg, #EC0D68 0%, #E8127E 40%, #B8349A 100%)` | logo rim/glyph | Logo badge, thin accent bars, hero flourishes — **≤ 10% of any surface**, never gradient body text |
+| `--background` | `#FFFFFF` | — | Page background (light-first) |
+| `--surface` | `#FAF7F8` | blush-tinted neutral | Alternate sections, cards on white |
+| `--surface-strong` | `#F4EEF1` | — | Hover rows, subtle panels |
+| `--border` | `#EADFE4` | warm neutral | 1px borders/dividers |
+| `--ink` | `#1A1418` | plum-black | Headings and body text |
+| `--muted-foreground` | `#6B5B63` | warm gray | Secondary text, captions |
+| success | `#15803D` | — | Paid/verified/ready states |
+| warning | `#B45309` | — | Pending/attention |
+| destructive | `#B91C1C` | — | Errors, voids, cancel |
+| info | `#1D4ED8` | — | Neutral info |
+
+**Implementation mapping (shadcn tokens in `globals.css`):** `--primary: #D81B7F`, `--primary-foreground: #FFFFFF`, `--ring: #D81B7F`, `--foreground: #1A1418`, `--background: #FFFFFF`, `--card: #FFFFFF`, `--muted: #FAF7F8`, `--muted-foreground: #6B5B63`, `--border: #EADFE4`, `--input: #EADFE4`, `--secondary: #F4EEF1`, `--accent: #F4EEF1`, `--accent-foreground: #1A1418`. Keep the `.dark` block in place for shadcn compatibility, but **dark mode is not a requirement** — ship light-first.
+
+**Contrast rules:** body text uses `--ink`/`--muted-foreground` on white; never put small pink text on white (use `--brand-plum`); white text is allowed on `--brand` and deeper only; focus rings always visible (2px `--brand` offset white).
+
+## 2. Direction: modern minimalist e-commerce
+
+- **Whitespace over decoration.** Generous spacing, soft blush neutrals, white cards, thin warm borders, restrained shadows (`shadow-sm` / `shadow-md` at most). No heavy gradients on large surfaces, no busy patterns.
+- **Magenta is the accent, not the theme.** Roughly 90% neutral, 10% brand color (logo, primary CTA, active nav underline, small badges, gradient hairline).
+- **Product photos lead.** On the storefront, large, clean imagery in rounded (`rounded-2xl`) cards with name, price, and one clear action. Cards, never dense tables, on customer and staff mobile screens.
+- **Typography:** Geist Sans (headings tight tracking, `text-balance` on hero), Geist Mono for codes/SKUs/order numbers (`SH-…`, `PU-…`). Sizes: hero `text-4xl/5xl` mobile→desktop; section title `text-2xl/3xl`; body `text-base`; captions `text-sm`. Minimum 16px inputs on mobile to prevent iOS zoom.
+- **Radius & spacing:** base radius `0.625rem` (Tailwind `rounded-lg`/`rounded-xl`/`rounded-2xl`); section padding `py-16` desktop / `py-10` mobile; container `max-w-6xl mx-auto px-4 sm:px-6`.
+- **Motion:** subtle 150–200ms transitions on hover/active; respect `prefers-reduced-motion`. No auto-playing carousels.
+
+## 3. Surfaces and patterns
+
+### Storefront (public, phone-first)
+- **MVP-0 (`coming_soon`, FR-WEB-01):** centered hero with logo badge, brand name, short tagline ("Floral crafts & personalized gifts — Roxas City, Capiz"), a clean "Online ordering is coming soon" note + Facebook CTA, and a quiet "Staff login" link in the footer (or hidden until auth exists).
+- **Later catalog:** sticky minimal header (logo left, search/categories, cart), hero, category tiles, product grid (2 cols phone / 3–4 desktop), product detail with large image, price, size/variant picker, one primary CTA. Footer: contact, location, policies, staff login.
+- Buttons: primary = magenta pill/rounded-lg with white text; secondary = white with border; ghost = text only.
+
+### Staff mobile portal (`/staff`)
+- Big tap targets (**≥ 48 px**), one primary action per screen, cards not tables, plain short labels, bottom-friendly actions; scan button prominent. Use the brand accent for the single primary action only.
+
+### Back office (`/admin`, desktop/tablet)
+- Left sidebar navigation, top bar with working branch + user menu, compact tables (TanStack Table later), status badges using semantic colors, filters in a single toolbar. Keep data dense but readable; brand accent for active nav item and primary action.
+
+### Printouts
+- Half-letter (5.5×8.5 in) per DESIGN §9; black-first for legibility, logo optional; never rely on background colors that waste ink.
+
+## 4. Components
+
+- Use **shadcn/ui** components only (`src/components/ui/`) — add via `npx shadcn@latest add <name>` (Base UI primitives, `base-nova` style). Don't introduce Radix or another kit.
+- Shared variants via `cva`; use `cn()` from `src/lib/utils.ts`.
+- Icons: **lucide-react**, 16–20px inline, `aria-hidden` when decorative.
+- Empty/error/loading states are designed, not afterthoughts: short explanation + one action. Use skeletons for loading, inline validation messages in plain language.
+
+## 5. Accessibility & content
+
+- WCAG 2.1 AA basics (NFR-09): contrast, keyboard reachable, visible focus, labels tied to inputs, alt text on images, semantic landmarks.
+- Tap targets ≥ 48 px on staff mobile; body ≥ 16 px there.
+- Plain, warm, short copy — no internal jargon on customer/staff screens (say "Order" not "order record"). Prices in `₱` with 2 decimals (`numeric(12,2)`, PHP).
+- Business dates displayed in `Asia/Manila`; codes in `Geist Mono`.
+
+## 6. Logo usage
+
+- Committed asset: `public/brand/shoppinher-logo.jpg` (square, white background). Use `<Image src="/brand/shoppinher-logo.jpg" ... unoptimized />` or a circular `overflow-hidden rounded-full` badge; minimum clear space equal to the badge's inner margin; never stretch, recolor, or place on a dark/busy background.
+- If a transparent PNG/SVG becomes available from the owner, replace the asset and update this section.
+
+## 7. Checklist for any UI change
+
+- [ ] Uses palette tokens from this guide (no ad-hoc hex values in components).
+- [ ] Mobile-first; checked at 375 px width and desktop.
+- [ ] Tap targets ≥ 48 px on staff/customer mobile; focus states visible.
+- [ ] Loading, empty, and error states exist.
+- [ ] Text is plain and short; codes use Geist Mono; prices formatted as PHP.
+- [ ] Uses shadcn/ui components; no new UI/CSS libraries without updating `docs/STACK.md`.

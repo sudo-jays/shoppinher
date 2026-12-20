@@ -18,36 +18,71 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 # Shoppinher — project rules for AI coding agents
 
-**Source of truth:** `docs/DESIGN.md`. Reference requirement IDs (e.g. `FR-ORD-03`) and table names exactly as written there. If a change alters the design, update `docs/DESIGN.md` (Decision Log + Change Log) in the same change.
+This file is the **canonical instruction file** for every AI session (any agent/tool). It is short on purpose — details live in the docs map below.
 
-**Fresh start:** `main` was reset on 2026-12-20. The previous Vercel/Supabase implementation and its local-PostgreSQL rewrite are archived on branch/tag `archive-vercel-supabase-2026-12-20`. Build from `docs/DESIGN.md` (order in §16.2); consult the archive only for reference. Do not restore Supabase, Vercel, Docker or hosted-platform assumptions.
+## Docs map — read what you need
 
-**Session continuity:** Read [the AI handoff](docs/AI_HANDOFF.md) before working on the repo. At the end of each project session, update its status, remaining work, blockers, and verification evidence, even if no code shipped. Keep credentials and customer data out of it.
+| Doc | Answers | Who updates it |
+|---|---|---|
+| **[docs/AI_HANDOFF.md](docs/AI_HANDOFF.md)** | Where are we? What is the ONE next task? What was verified? | **Every session**, at the end |
+| **[docs/DESIGN.md](docs/DESIGN.md)** | What to build: FR IDs, tables, workflows, rules, decisions | When the design changes (Decision Log + Change Log in the same edit) |
+| **[docs/MVP.md](docs/MVP.md)** | What is in the minimum MVP and what to ignore until later | When MVP scope changes |
+| **[docs/STACK.md](docs/STACK.md)** | Frameworks/libraries, installed vs planned, **no Auth.js** | When adding/changing a library |
+| **[docs/UI.md](docs/UI.md)** | Brand palette from the logo, typography, UI patterns | When visual conventions change |
+| **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** | Linux VM, Nginx, Cloudflare Tunnel, systemd, backups, restore | When infrastructure changes |
+| **[README.md](README.md)** | Local setup, commands, repo layout | When setup/commands change |
 
-## Stack
-- Next.js 16 App Router + TypeScript, **Cache Components enabled** (`next.config.ts`). Route guard lives in `src/proxy.ts` (not `middleware.ts`).
-- PostgreSQL is a local service (Linux VM in production; direct server-side `pg` connection). Auth is app-owned staff email/password; customers never log in.
-- Hosting: single Linux VM — PostgreSQL (`localhost:5432`), Next.js (`127.0.0.1:3000`), Nginx reverse proxy (`127.0.0.1:80`), Cloudflare Tunnel (`cloudflared`) for `https://shoppinher.app`. No Supabase, Vercel, Docker stack, or hosted database CLI.
-- Tailwind v4 + shadcn/ui (`base-nova` style, Base UI primitives). Add components with `npx shadcn@latest add <name>`.
-- Zod v4 for validation. Vitest for unit tests (`npm test`).
-- Deployment/backup: `bash scripts/deploy.sh`, `bash scripts/backup.sh` + systemd timers; configs in `deploy/`; runbook in `docs/DEPLOYMENT.md`.
+**Fresh start:** `main` was reset on 2026-12-20. The previous Vercel/Supabase implementation and its local-PostgreSQL rewrite are archived on branch/tag `archive/vercel-supabase-2026-12-20`. Build from `docs/DESIGN.md` (order in §16.2); consult the archive only for reference. Never restore Supabase, Vercel, Docker, ORM or hosted-platform assumptions.
+
+## Session workflow (follow every time)
+
+1. **Start:** read `docs/AI_HANDOFF.md` and this file. Check `git status` / branch / latest commit. Open only the DESIGN sections needed for the active task in the handoff. If the handoff looks stale, follow its "If this looks stale" steps before trusting it.
+2. **Plan the slice:** state in one or two lines the expected outcome, the FR IDs/tables involved, and how it will be verified. Take **one small task/module per session**; do not start the next milestone just because this one is blocked.
+3. **Build in order:** schema migration (`db/migrations/`) → apply with `npm run db:migrate` → pure domain logic in `src/lib/domain/*` + Vitest tests → server actions/data → UI. UI changes use [docs/UI.md](docs/UI.md) + shadcn/ui. Read the relevant `node_modules/next/dist/docs/` guide before using Next.js APIs.
+4. **Verify (Definition of Done):**
+   - [ ] `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` all pass.
+   - [ ] Business rules have pure-function Vitest tests (or SQL function tests); totals recomputed server-side.
+   - [ ] UI checked at 375 px phone width and desktop; tap targets ≥ 48 px on staff/customer mobile; loading/empty/error states exist.
+   - [ ] No secrets, `.env.local` values, or customer data in code/docs/commits/logs.
+   - [ ] No leftover debug code, TODOs without a handoff note, or unused dependencies.
+5. **End:** update `docs/AI_HANDOFF.md` (date, status table, resume queue with the single next task, checks actually run + what was NOT run, one session-log row). Update DESIGN/STACK/UI/MVP if the change affected them. Commit with a focused message. Never leave uncommitted work without noting it in the handoff.
+
+## Stack (see docs/STACK.md for the full list)
+
+- **Next.js 16 App Router + TypeScript** with Cache Components (`next.config.ts`). Route guard lives in `src/proxy.ts` (not `middleware.ts`).
+- **UI:** Tailwind CSS v4 + shadcn/ui (`base-nova` style, **Base UI primitives — not Radix**) + lucide-react. Styling tokens live in `src/app/globals.css`. Brand: magenta/purple accent from the logo on minimalist white/neutral surfaces ([docs/UI.md](docs/UI.md)). Add components with `npx shadcn@latest add <name>`.
+- **Auth:** **app-owned staff auth, NOT Auth.js/NextAuth** — email/password with Node `scrypt`, opaque `shx_session` cookie stored hashed in `staff_sessions`, single-use invite tokens, no public signup, no OAuth, customers never log in. Implemented in `src/lib/auth/*`.
+- **Database:** local PostgreSQL (Linux VM in production; direct server-side `pg` connection, no ORM). Migrations in `db/migrations/` applied with `npm run db:migrate`.
+- **Validation:** Zod v4. **Tests:** Vitest (`npm test`).
+- **Hosting:** single Linux VM — PostgreSQL (`localhost:5432`), Next.js (`127.0.0.1:3000`), Nginx (`127.0.0.1:80`), Cloudflare Tunnel (`cloudflared`) for `https://shoppinher.app`. No Supabase, Vercel, Docker, or hosted DB CLI. Deploy/backup via `scripts/deploy.sh` / `scripts/backup.sh` + systemd; runbook in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Conventions
+
+- **Source of truth:** `docs/DESIGN.md`. Reference requirement IDs (e.g. `FR-ORD-03`) and table names exactly as written there. If a change alters the design, update `docs/DESIGN.md` (Decision Log + Change Log) in the same change.
 - **Auth-gated routes** (`/admin`, `/staff`, `/select-branch`, `/print`): layouts call `requireWorkingBranch()` / `requireStaff()` from `src/lib/auth/session.ts` and export `export const instant = false`. Any other component that reads cookies/session must sit inside `<Suspense>` or in a segment with `instant = false`.
-- **Database access**: use `src/lib/db/server.ts` (`pg` pool, `query`, `withTransaction`) only from server components, server actions, route handlers and server-only modules. Never expose `DATABASE_URL` or import DB code into client components. Authorization is enforced in server data/actions and SQL functions (no RLS).
+- **Database access:** use `src/lib/db/server.ts` (`pg` pool, `query`, `withTransaction`) only from server components, server actions, route handlers and server-only modules. Never expose `DATABASE_URL` or import DB code into client components. Authorization is enforced in server data/actions and SQL functions (no RLS).
 - **Business logic** that must be correct (pricing, totals, costing, codes, status gates, payment rules) lives in pure functions in `src/lib/domain/*` with Vitest tests, or in SQL functions when atomicity matters. UI never re-implements it.
-- **Never trust client totals**: recompute on the server/DB.
-- **Database changes only via migrations** in `db/migrations/` (`YYYYMMDDHHMMSS_name.sql`), applied with `npm run db:migrate` against `DATABASE_URL`. New tables get an audit trigger `audit_trigger('<pk>')` for business tables, `updated_at` trigger where applicable, and FKs. Transactional rows are never deleted (void/reverse instead).
+- **Never trust client totals:** recompute on the server/DB.
+- **Database changes only via migrations** in `db/migrations/` (`YYYYMMDDHHMMSS_name.sql`). New business tables get an audit trigger `audit_trigger('<pk>')`, `updated_at` trigger where applicable, and FKs. Transactional rows are never deleted (void/reverse instead).
 - **Local PostgreSQL only.** Keep PostgreSQL bound to `localhost` on the VM and the app behind Nginx + Cloudflare Tunnel.
-- **Files**: uploads live under `FILES_DIR` (default `/var/lib/shoppinher/files`), never in public directories; serve them only through authenticated server/route handlers.
-- **Scheduled jobs**: systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints (secret header) or `psql`. No `pg_cron`/`pg_net`.
+- **Files:** uploads live under `FILES_DIR` (default `/var/lib/shoppinher/files`), never in public directories; serve them only through authenticated server/route handlers.
+- **Corporate assets:** logo lives at `public/brand/shoppinher-logo.jpg` (source in ignored `References/`). Business/sales reference files in `References/` stay out of git.
+- **Scheduled jobs:** systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints (secret header) or `psql`. No `pg_cron`/`pg_net`.
 - **Codes** (`SH-…`, `PU-…`, SKUs) are issued only by the SQL `next_code()` / `next_counter()` functions; `src/lib/domain/codes.ts` formats and parses them.
-- **Dates**: business dates use `Asia/Manila`. Money is `numeric(12,2)` PHP.
-- **Staff mobile screens**: big tap targets (≥ 48 px), one primary action per screen, cards not tables, plain short labels.
-- **Text encoding**: save files as UTF-8 (PowerShell 5 `Set-Content` defaults to ANSI — avoid it for source files).
+- **Dates:** business dates use `Asia/Manila`. Money is `numeric(12,2)` PHP.
+- **Staff mobile screens:** big tap targets (≥ 48 px), one primary action per screen, cards not tables, plain short labels.
+- **No new libraries** without checking `docs/STACK.md`; don't add a second library for the same job (no Radix, no ORM, no Auth.js, no CSS-in-JS).
+- **Text encoding:** files are UTF-8, LF, 2-space indent (`.editorconfig`). PowerShell 5 `Set-Content` defaults to ANSI — avoid it for source files.
 
 ## Commands
+
 - `npm run dev` · `npm run lint` · `npm run typecheck` · `npm test` · `npm run build` · `npm run start`
-- `npm run db:migrate` (apply pending `db/migrations/` SQL files)
+- `npm run db:migrate` (apply pending `db/migrations/` SQL files against `DATABASE_URL`)
 - `bash scripts/deploy.sh` (VM: pull → `npm ci` → migrate → build → restart → health check; `--no-pull`, `--no-migrate`)
 - `bash scripts/backup.sh` (VM: `pg_dump` + retention + optional GPG/rclone)
+
+## Root files — what's tracked vs generated
+
+Tracked and needed: source (`src/`), migrations (`db/`), deploy configs (`deploy/`), scripts (`scripts/`), docs, `public/brand/`, config (`package.json`, `package-lock.json`, `next.config.ts`, `tsconfig.json`, `eslint.config.mjs`, `vitest.config.mts`, `components.json`, `.editorconfig`, `.gitignore`, `.gitattributes`, `.env.example`, `.github/`, `AGENTS.md`, `README.md`, `notes.txt`).
+
+Generated / local only (gitignored — safe to delete, recreated automatically): `.next/`, `node_modules/`, `next-env.d.ts`, `tsconfig.tsbuildinfo`, `.env.local` (local secrets — **do not delete or commit**), `References/` (owner's business files; logo copy committed in `public/brand/`).
