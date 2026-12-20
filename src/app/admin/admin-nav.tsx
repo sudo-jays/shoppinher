@@ -1,0 +1,49 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { LayoutDashboard, ScrollText, Smartphone, Store, Users } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+
+export function AdminNav({ isOwner }: { isOwner: boolean }) {
+  const pathname = usePathname();
+
+  const items = [
+    { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+    ...(isOwner
+      ? [
+          { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false },
+          { href: "/admin/audit", label: "Audit log", icon: ScrollText, exact: false },
+        ]
+      : []),
+    { href: "/staff", label: "Staff portal", icon: Smartphone, exact: false },
+    { href: "/", label: "Storefront", icon: Store, exact: true },
+  ];
+
+  return (
+    <nav aria-label="Back office" className="flex flex-1 flex-col gap-1 px-3 py-4">
+      {items.map((item) => {
+        const active = item.exact
+          ? pathname === item.href
+          : pathname === item.href || pathname.startsWith(`${item.href}/`);
+        const Icon = item.icon;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            className={cn(
+              "flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+              active
+                ? "bg-primary/10 text-brand-plum-strong"
+                : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+            )}
+          >
+            <Icon className="size-4" aria-hidden="true" />
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

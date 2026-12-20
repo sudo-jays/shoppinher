@@ -1,4 +1,5 @@
 import Image from "next/image";
+import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -72,7 +73,12 @@ export default function HomePage() {
       <footer className="border-t border-border bg-muted/60">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:px-6">
           <p>© Shoppinher</p>
-          <p>Roxas City, Capiz</p>
+          <div className="flex items-center gap-4">
+            <p>Roxas City, Capiz</p>
+            <Link href="/login" className="text-brand-plum underline-offset-4 hover:underline">
+              Staff login
+            </Link>
+          </div>
         </div>
       </footer>
     </main>
