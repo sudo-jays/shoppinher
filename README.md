@@ -4,6 +4,7 @@ Storefront and shop management system (orders, POS, inventory, delivery, finance
 
 - **Design & requirements:** [docs/DESIGN.md](docs/DESIGN.md) — the source of truth
 - **Rules for AI coding agents:** [AGENTS.md](AGENTS.md)
+- **AI session handoff:** [docs/AI_HANDOFF.md](docs/AI_HANDOFF.md) — current status, next task, and session log
 - Original notes: [notes.txt](notes.txt)
 
 ## Stack

@@ -282,6 +282,17 @@ export type Database = {
         Args: { p_key: string; p_scope: string }
         Returns: number
       }
+      set_staff_access: {
+        Args: {
+          p_branch_ids: string[]
+          p_full_name: string
+          p_is_active: boolean
+          p_mobile: string
+          p_roles: Database["public"]["Enums"]["staff_role"][]
+          p_user_id: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       staff_role: "owner" | "cashier" | "florist"

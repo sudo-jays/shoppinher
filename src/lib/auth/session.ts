@@ -79,6 +79,13 @@ export async function requireStaff(): Promise<StaffContext> {
   return ctx;
 }
 
+/** Owner-only pages and actions; redirects non-owners to the staff portal. */
+export async function requireOwner(): Promise<StaffContext> {
+  const ctx = await requireStaff();
+  if (!ctx.roles.includes("owner")) redirect("/staff");
+  return ctx;
+}
+
 /** Staff context plus the branch chosen on this device; redirects to the picker if unset. */
 export async function requireWorkingBranch(): Promise<StaffContext & { branch: Branch }> {
   const ctx = await requireStaff();

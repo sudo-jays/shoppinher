@@ -19,6 +19,11 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
           </Link>
           <Badge variant="secondary">📍 {ctx.branch.code} – {ctx.branch.name}</Badge>
           <nav className="ml-auto flex items-center gap-1 text-sm">
+            {ctx.roles.includes("owner") ? (
+              <Link href="/admin/staff" className="rounded-md px-3 py-1.5 hover:bg-muted">
+                Staff
+              </Link>
+            ) : null}
             <Link href="/staff" className="rounded-md px-3 py-1.5 hover:bg-muted">
               Staff view
             </Link>

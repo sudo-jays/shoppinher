@@ -20,6 +20,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 **Source of truth:** `docs/DESIGN.md`. Reference requirement IDs (e.g. `FR-ORD-03`) and table names exactly as written there. If a change alters the design, update `docs/DESIGN.md` (Decision Log + Change Log) in the same change.
 
+**Session continuity:** Read [the AI handoff](docs/AI_HANDOFF.md) before working on the repo. At the end of each project session, update its status, remaining work, blockers, and verification evidence, even if no code shipped. Keep credentials and customer data out of it.
+
 ## Stack
 - Next.js 16 App Router + TypeScript, **Cache Components enabled** (`next.config.ts`). Route guard lives in `src/proxy.ts` (not `middleware.ts`).
 - Supabase (Postgres + Auth + Storage). Auth is for **staff only**; customers never log in.
