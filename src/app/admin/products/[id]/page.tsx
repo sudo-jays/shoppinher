@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -7,10 +8,12 @@ import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireOwner } from "@/lib/auth/session";
 import {
   addVariantAction,
+  deleteProductImageAction,
   deleteVariantAction,
   updateLeadTimeAction,
   updateProductAction,
   updateVariantAction,
+  uploadProductImageAction,
 } from "@/lib/catalog/actions";
 import { query } from "@/lib/db/server";
 import { RecipeEditor } from "./recipe-editor";
@@ -72,7 +75,13 @@ export default async function ProductDetailPage({
   const product = productResult.rows[0];
   if (!product) notFound();
 
-  const [variantsResult, materialsResult, recipesResult, settingsResult] = await Promise.all([
+  const [imagesResult, variantsResult, materialsResult, recipesResult, settingsResult] =
+    await Promise.all([
+    query<{ id: string; path_full: string; alt: string | null; is_primary: boolean }>(
+      `select id, path_full, alt, is_primary from product_images
+       where product_id = $1 order by is_primary desc, sort_order, created_at`,
+      [id],
+    ),
     query<VariantRow>(
       `select id, variant_no, sku, name, price, price_max, misc_cost, manual_unit_cost,
               sort_order, is_active
@@ -95,6 +104,7 @@ export default async function ProductDetailPage({
   ]);
 
   const variants = variantsResult.rows;
+  const images = imagesResult.rows;
   const materials = materialsResult.rows.map((m) => ({
     id: m.id,
     name: m.name,
@@ -308,6 +318,87 @@ export default async function ProductDetailPage({
                 className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
               >
                 Save product
+              </button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Images ({images.length})</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {images.length > 0 ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {images.map((image) => (
+                <div key={image.id} className="flex flex-col gap-2 rounded-xl border border-border p-2">
+                  <Image
+                    src={`/api/files/${image.path_full}`}
+                    alt={image.alt ?? product.name}
+                    width={240}
+                    height={240}
+                    unoptimized
+                    className="aspect-square w-full rounded-lg object-cover"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    {image.is_primary ? <Badge variant="secondary">Primary</Badge> : <span />}
+                    <form action={deleteProductImageAction}>
+                      <input type="hidden" name="image_id" value={image.id} />
+                      <input type="hidden" name="product_id" value={product.id} />
+                      <button
+                        type="submit"
+                        className="text-xs text-destructive underline-offset-4 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No images uploaded yet.</p>
+          )}
+          <form
+            action={uploadProductImageAction}
+            encType="multipart/form-data"
+            className="grid gap-3 rounded-xl border border-border bg-muted/40 p-3 sm:grid-cols-4"
+          >
+            <input type="hidden" name="product_id" value={product.id} />
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor="product-image" className="text-xs font-medium text-muted-foreground">
+                Upload image (JPG/PNG/WebP, ≤ 5 MB)
+              </label>
+              <input
+                id="product-image"
+                name="image"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                required
+                className="text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="product-image-alt" className="text-xs font-medium text-muted-foreground">
+                Alt text
+              </label>
+              <input
+                id="product-image-alt"
+                name="alt"
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-col justify-end gap-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="is_primary" className="size-4 accent-primary" />
+                Primary image
+              </label>
+              <button
+                type="submit"
+                className="h-9 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+              >
+                Upload image
               </button>
             </div>
           </form>

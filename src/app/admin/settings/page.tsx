@@ -4,7 +4,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireOwner } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
-import { updateSettingsAction, updateShopProfileAction } from "@/lib/settings/actions";
+import {
+  createDeliveryFeePresetAction,
+  deleteDeliveryFeePresetAction,
+  updateSettingsAction,
+  updateShopProfileAction,
+} from "@/lib/settings/actions";
 import { siteConfig } from "@/lib/site";
 
 export const instant = false;
@@ -27,9 +32,12 @@ export default async function SettingsPage({
 }) {
   await requireOwner();
   const params = await searchParams;
-  const { rows } = await query<{ key: string; value: unknown }>(
-    `select key, value from settings`,
-  );
+  const [{ rows }, presetsResult] = await Promise.all([
+    query<{ key: string; value: unknown }>(`select key, value from settings`),
+    query<{ id: string; name: string; customer_fee: string; rider_fee: string }>(
+      `select id, name, customer_fee, rider_fee from delivery_fee_presets order by sort_order, name`,
+    ),
+  ]);
   const settings = new Map(rows.map((row) => [row.key, row.value]));
   const storefrontMode = valueOf(settings, "storefront_mode") || "coming_soon";
 
@@ -193,6 +201,92 @@ export default async function SettingsPage({
                 className="h-9 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
               >
                 Save settings
+              </button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Delivery fee presets</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          {presetsResult.rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No presets yet. Staff can still enter a delivery fee manually on an order.
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {presetsResult.rows.map((preset) => (
+                <li
+                  key={preset.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2 text-sm"
+                >
+                  <span>
+                    {preset.name} · customer ₱{Number(preset.customer_fee).toFixed(2)} · rider ₱
+                    {Number(preset.rider_fee).toFixed(2)}
+                  </span>
+                  <form action={deleteDeliveryFeePresetAction}>
+                    <input type="hidden" name="id" value={preset.id} />
+                    <button
+                      type="submit"
+                      className="text-xs text-destructive underline-offset-4 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form action={createDeliveryFeePresetAction} className="grid gap-3 sm:grid-cols-4">
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor="preset-name" className="text-xs font-medium text-muted-foreground">
+                Name
+              </label>
+              <input
+                id="preset-name"
+                name="name"
+                required
+                placeholder="e.g. Within Roxas City"
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="preset-customer" className="text-xs font-medium text-muted-foreground">
+                Customer fee ₱
+              </label>
+              <input
+                id="preset-customer"
+                name="customer_fee"
+                type="number"
+                min={0}
+                step="0.01"
+                required
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="preset-rider" className="text-xs font-medium text-muted-foreground">
+                Rider fee ₱
+              </label>
+              <input
+                id="preset-rider"
+                name="rider_fee"
+                type="number"
+                min={0}
+                step="0.01"
+                defaultValue={0}
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              />
+            </div>
+            <div className="sm:col-span-4">
+              <button
+                type="submit"
+                className="h-9 rounded-lg border border-border px-4 text-sm font-medium hover:bg-muted"
+              >
+                Add preset
               </button>
             </div>
           </form>

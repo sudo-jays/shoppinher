@@ -8,6 +8,7 @@ import { formatSku, isReservedCategoryCode } from "@/lib/domain/codes";
 import { withTransaction } from "@/lib/db/server";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { getSession } from "@/lib/auth/session";
+import { saveUploadedImage } from "@/lib/files";
 
 function fail(path: string, message: string): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`);
@@ -521,4 +522,74 @@ export async function updateLeadTimeAction(formData: FormData): Promise<void> {
   }
   revalidatePath(back);
   done(back, "Lead time saved.");
+}
+
+export async function uploadProductImageAction(formData: FormData): Promise<void> {
+  const session = await requireCatalogManager();
+  const productId = str(formData, "product_id");
+  const back = `/admin/products/${productId}`;
+  if (!productId) fail("/admin/products", "Missing product.");
+  const file = formData.get("image");
+  if (!(file instanceof File) || file.size === 0) fail(back, "Choose an image file.");
+
+  try {
+    const storedPath = await saveUploadedImage(file, "products");
+    await withTransaction(async (client) => {
+      await setAuditContext(client, {
+        actorUserId: session.userId,
+        branchId: session.defaultBranchId,
+      });
+      const countResult = await client.query<{ count: string }>(
+        `select count(*)::text as count from product_images where product_id = $1`,
+        [productId],
+      );
+      const isFirst = Number(countResult.rows[0].count) === 0;
+      const wantPrimary = formData.get("is_primary") === "on" || isFirst;
+      if (wantPrimary) {
+        await client.query(
+          `update product_images set is_primary = false where product_id = $1`,
+          [productId],
+        );
+      }
+      await client.query(
+        `insert into product_images (product_id, path_full, path_thumb, alt, sort_order, is_primary, created_by)
+         values ($1, $2, $2, $3, $4, $5, $6)`,
+        [
+          productId,
+          storedPath,
+          str(formData, "alt") || null,
+          Number(str(formData, "sort_order") || "0") || 0,
+          wantPrimary,
+          session.userId,
+        ],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not upload the image."));
+  }
+  revalidatePath(back);
+  revalidatePath("/");
+  done(back, "Image uploaded.");
+}
+
+export async function deleteProductImageAction(formData: FormData): Promise<void> {
+  const session = await requireCatalogManager();
+  const imageId = str(formData, "image_id");
+  const productId = str(formData, "product_id");
+  const back = `/admin/products/${productId}`;
+  if (!imageId || !productId) fail("/admin/products", "Missing image.");
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      await client.query(`delete from product_images where id = $1 and product_id = $2`, [
+        imageId,
+        productId,
+      ]);
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not remove the image."));
+  }
+  revalidatePath(back);
+  revalidatePath("/");
+  done(back, "Image removed.");
 }

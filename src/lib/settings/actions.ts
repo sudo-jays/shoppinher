@@ -184,3 +184,51 @@ export async function updateShopProfileAction(formData: FormData): Promise<void>
   revalidatePath(back);
   done(back, "Shop profile saved.");
 }
+
+export async function createDeliveryFeePresetAction(formData: FormData): Promise<void> {
+  const session = await requireOwner();
+  const back = "/admin/settings";
+  const name = str(formData, "name");
+  const customerFee = Number(str(formData, "customer_fee"));
+  const riderFee = Number(str(formData, "rider_fee") || "0");
+  if (!name) fail(back, "Preset name is required.");
+  if (!Number.isFinite(customerFee) || customerFee < 0) fail(back, "Enter a valid customer fee.");
+  if (!Number.isFinite(riderFee) || riderFee < 0) fail(back, "Enter a valid rider fee.");
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      await client.query(
+        `insert into delivery_fee_presets (name, customer_fee, rider_fee, sort_order, created_by)
+         values ($1, $2, $3, $4, $5)`,
+        [
+          name,
+          customerFee,
+          riderFee,
+          Number(str(formData, "sort_order") || "0") || 0,
+          session.userId,
+        ],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not create the delivery fee preset."));
+  }
+  revalidatePath(back);
+  done(back, "Delivery fee preset added.");
+}
+
+export async function deleteDeliveryFeePresetAction(formData: FormData): Promise<void> {
+  const session = await requireOwner();
+  const back = "/admin/settings";
+  const id = str(formData, "id");
+  if (!id) fail(back, "Missing preset.");
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      await client.query(`delete from delivery_fee_presets where id = $1`, [id]);
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not remove the preset."));
+  }
+  revalidatePath(back);
+  done(back, "Delivery fee preset removed.");
+}
