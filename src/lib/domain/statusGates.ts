@@ -1,0 +1,143 @@
+/** Pure order status/gate rules mirrored from SQL `set_order_status` (DESIGN §10). */
+
+import type { StaffRole } from "./access";
+
+export type OrderStatus =
+  | "quote_pending"
+  | "quoted"
+  | "awaiting_payment"
+  | "confirmed"
+  | "in_production"
+  | "ready"
+  | "out_for_delivery"
+  | "completed"
+  | "cancelled"
+  | "expired";
+
+export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  quote_pending: "Quote pending",
+  quoted: "Quoted",
+  awaiting_payment: "Awaiting payment",
+  confirmed: "Confirmed",
+  in_production: "In production",
+  ready: "Ready",
+  out_for_delivery: "Out for delivery",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  expired: "Expired",
+};
+
+export const STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  quote_pending: ["quoted", "cancelled"],
+  quoted: ["quote_pending", "awaiting_payment", "cancelled"],
+  awaiting_payment: ["confirmed", "expired", "cancelled"],
+  confirmed: ["in_production", "ready", "completed", "cancelled"],
+  in_production: ["ready", "cancelled"],
+  ready: ["out_for_delivery", "completed", "cancelled"],
+  out_for_delivery: ["completed", "ready"],
+  completed: [],
+  cancelled: [],
+  expired: ["awaiting_payment", "cancelled"],
+};
+
+export interface StatusActionContext {
+  status: OrderStatus;
+  roles: readonly StaffRole[];
+  fulfillmentType: "pickup" | "delivery";
+  deliveryFeeStatus: "not_applicable" | "pending" | "set";
+  balance: number;
+  minPaymentRequired: number;
+  amountPaid: number;
+  hasCarrier: boolean;
+  hasVerifiedPayments: boolean;
+}
+
+export interface StatusAction {
+  to: OrderStatus;
+  label: string;
+  variant: "default" | "outline" | "destructive";
+  /** Whether an Owner/Cashier gate override with reason is allowed for this action. */
+  canOverride: boolean;
+  blockedBy?: string;
+}
+
+function roleAllowed(to: OrderStatus, roles: readonly StaffRole[]): boolean {
+  const owner = roles.includes("owner");
+  const cashier = roles.includes("cashier");
+  const florist = roles.includes("florist");
+  if (to === "in_production" || to === "ready") return owner || cashier || florist;
+  if (["confirmed", "out_for_delivery", "completed", "cancelled"].includes(to)) {
+    return owner || cashier;
+  }
+  return false;
+}
+
+/** Gate failure message for a transition, or null when the transition is allowed. */
+export function gateBlockReason(context: StatusActionContext, to: OrderStatus): string | null {
+  if (to === "confirmed" && context.minPaymentRequired > 0) {
+    const paid = context.amountPaid;
+    if (paid < context.minPaymentRequired) {
+      return "Minimum payment has not been verified yet";
+    }
+  }
+  if (to === "out_for_delivery") {
+    if (context.deliveryFeeStatus !== "set") return "Delivery fee must be set before dispatch";
+    if (context.balance !== 0) return "Balance must be zero before dispatch";
+    if (!context.hasCarrier) return "Assign a rider or courier before dispatch";
+  }
+  if (to === "completed" && context.status === "ready" && context.balance !== 0) {
+    return "Balance must be zero before completing a pickup";
+  }
+  return null;
+}
+
+/** Actions the current staff member can attempt from the current status. */
+export function availableStatusActions(context: StatusActionContext): StatusAction[] {
+  const next = STATUS_TRANSITIONS[context.status] ?? [];
+  const actions: StatusAction[] = [];
+  for (const to of next) {
+    if (!roleAllowed(to, context.roles)) continue;
+    const blocked = gateBlockReason(context, to);
+    const ownerOrCashier = context.roles.includes("owner") || context.roles.includes("cashier");
+    if (to === "cancelled" && context.hasVerifiedPayments && !context.roles.includes("owner")) {
+      continue;
+    }
+    const label: Record<OrderStatus, string> = {
+      quote_pending: "Request changes",
+      quoted: "Send quote",
+      awaiting_payment: "Awaiting payment",
+      confirmed: "Confirm",
+      in_production: "Start production",
+      ready: "Mark Ready",
+      out_for_delivery: "Out for delivery",
+      completed: context.status === "ready" ? "Complete pickup" : "Mark delivered",
+      cancelled: "Cancel order",
+      expired: "Expired",
+    };
+    actions.push({
+      to,
+      label: label[to],
+      variant: to === "cancelled" ? "destructive" : to === "completed" ? "default" : "outline",
+      canOverride: Boolean(blocked) && ownerOrCashier && to !== "cancelled",
+      ...(blocked ? { blockedBy: blocked } : {}),
+    });
+  }
+  return actions;
+}
+
+export function statusClasses(status: string): string {
+  switch (status) {
+    case "completed":
+      return "bg-success/10 text-success border-success/30";
+    case "ready":
+      return "bg-info/10 text-info border-info/30";
+    case "in_production":
+    case "confirmed":
+      return "bg-warning/10 text-warning border-warning/30";
+    case "cancelled":
+    case "expired":
+      return "bg-destructive/10 text-destructive border-destructive/30";
+    default:
+      return "bg-secondary text-secondary-foreground border-border";
+  }
+}

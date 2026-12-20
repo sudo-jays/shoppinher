@@ -7,6 +7,8 @@ import {
   PlusCircle,
   ScanLine,
   ScrollText,
+  Settings,
+  ShoppingBag,
   Tags,
   Users,
   Wallet,
@@ -51,9 +53,16 @@ export default async function StaffHomePage() {
     ...(isOrders
       ? [
           {
-            href: "/admin/orders",
-            label: "Orders",
-            description: "Find, filter & update orders",
+            href: "/staff/sale",
+            label: "New sale",
+            description: "Scan & sell take-away",
+            icon: ShoppingBag,
+            accent: true,
+          },
+          {
+            href: "/staff/orders",
+            label: "Today's orders",
+            description: "Pickups, deliveries & production",
             icon: ClipboardList,
           },
           {
@@ -71,6 +80,16 @@ export default async function StaffHomePage() {
         ]
       : []),
     ...(isOrders
+      ? [
+          {
+            href: "/admin/pos",
+            label: "Desktop POS",
+            description: "Full-screen point of sale",
+            icon: ShoppingBag,
+          },
+        ]
+      : []),
+    ...(isOrders || isCatalog
       ? [
           {
             href: "/admin/products/sku-labels",
@@ -114,10 +133,16 @@ export default async function StaffHomePage() {
             description: "Recent tracked changes",
             icon: ScrollText,
           },
+          {
+            href: "/admin/settings",
+            label: "Settings",
+            description: "Storefront, rules & payment QRs",
+            icon: Settings,
+          },
         ]
       : []),
     {
-      href: null,
+      href: "/staff/production",
       label: "Production",
       description: "Batches, start & mark Ready",
       icon: Package,

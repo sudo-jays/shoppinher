@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  availableStatusActions,
+  gateBlockReason,
+  STATUS_TRANSITIONS,
+  type StatusActionContext,
+} from "./statusGates";
+
+const base: StatusActionContext = {
+  status: "confirmed",
+  roles: ["owner"],
+  fulfillmentType: "pickup",
+  deliveryFeeStatus: "not_applicable",
+  balance: 0,
+  minPaymentRequired: 0,
+  amountPaid: 0,
+  hasCarrier: false,
+  hasVerifiedPayments: false,
+};
+
+describe("status gates", () => {
+  it("allows florist to start and mark Ready but not dispatch/complete/cancel", () => {
+    const ops = availableStatusActions({ ...base, roles: ["florist"] });
+    expect(ops.map((a) => a.to)).toEqual(["in_production", "ready"]);
+    const ready = availableStatusActions({ ...base, status: "ready", roles: ["florist"] });
+    expect(ready.map((a) => a.to)).toEqual([]);
+  });
+
+  it("blocks dispatch until fee, balance and carrier are satisfied", () => {
+    const ctx: StatusActionContext = { ...base, status: "ready", fulfillmentType: "delivery" };
+    expect(gateBlockReason(ctx, "out_for_delivery")).toMatch(/Delivery fee/);
+    expect(
+      gateBlockReason({ ...ctx, deliveryFeeStatus: "set", balance: 100 }, "out_for_delivery"),
+    ).toMatch(/Balance/);
+    expect(
+      gateBlockReason({ ...ctx, deliveryFeeStatus: "set", balance: 100 }, "out_for_delivery"),
+    ).toMatch(/Balance/);
+    expect(
+      gateBlockReason(
+        { ...ctx, deliveryFeeStatus: "set", balance: 0 },
+        "out_for_delivery",
+      ),
+    ).toMatch(/rider or courier/);
+    expect(
+      gateBlockReason(
+        { ...ctx, deliveryFeeStatus: "set", balance: 0, hasCarrier: true },
+        "out_for_delivery",
+      ),
+    ).toBeNull();
+  });
+
+  it("blocks completing pickup with balance and marks override availability", () => {
+    const ctx: StatusActionContext = {
+      ...base,
+      status: "ready",
+      balance: 50,
+    };
+    expect(gateBlockReason(ctx, "completed")).toMatch(/Balance/);
+    const actions = availableStatusActions(ctx);
+    const complete = actions.find((a) => a.to === "completed");
+    expect(complete?.blockedBy).toMatch(/Balance/);
+    expect(complete?.canOverride).toBe(true);
+  });
+
+  it("enforces payment minimum on website confirmation", () => {
+    const ctx: StatusActionContext = {
+      ...base,
+      status: "awaiting_payment",
+      minPaymentRequired: 500,
+      amountPaid: 200,
+    };
+    expect(gateBlockReason(ctx, "confirmed")).toMatch(/Minimum payment/);
+    expect(gateBlockReason({ ...ctx, amountPaid: 500 }, "confirmed")).toBeNull();
+  });
+
+  it("only owners see cancel when payments are verified", () => {
+    const ctx: StatusActionContext = {
+      ...base,
+      roles: ["cashier"],
+      hasVerifiedPayments: true,
+    };
+    expect(availableStatusActions(ctx).some((a) => a.to === "cancelled")).toBe(false);
+    expect(
+      availableStatusActions({ ...ctx, roles: ["owner"] }).some((a) => a.to === "cancelled"),
+    ).toBe(true);
+  });
+
+  it("has no transitions from terminal statuses", () => {
+    expect(STATUS_TRANSITIONS.completed).toHaveLength(0);
+    expect(STATUS_TRANSITIONS.cancelled).toHaveLength(0);
+  });
+});

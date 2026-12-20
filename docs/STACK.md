@@ -39,7 +39,7 @@
 | File storage | Local disk under `FILES_DIR` (`/var/lib/shoppinher/files`), served only via authenticated handlers | 🟡 🔒 | No S3/MinIO for MVP; never a public directory. |
 | Email | Nodemailer + Gmail SMTP App Password; `email_outbox` with retries, Peak minimal emails, fallback SMTP | 🟡 | Add `nodemailer` + `@types/nodemailer` when email work starts. |
 | QR generation | `qrcode` (SVG) + `@types/qrcode` | ✅ | Installed for SKU labels (FR-CAT-06); tags/order QR follow in Phase 1A. |
-| QR scanning | `@yudiel/react-qr-scanner` (camera, HTTPS) + keyboard-wedge handler | 🟡 | Phase 1A. |
+| QR scanning | `@yudiel/react-qr-scanner` (camera, HTTPS) + keyboard-wedge handler | ✅ | Installed; camera scanning + `extractScanCode()` URL/wedge parsing (D-42). |
 | Images (uploads) | `browser-image-compression` → WebP (full ≤ 1200 px, thumb 400 px); `next/image` with `unoptimized` | 🟡 | Phase 1A catalog admin. |
 | Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution), Google Maps deep links for riders | 🟡 | Phase 2 checkout/delivery. |
 | Charts / export | Recharts, `exceljs` | 🟡 | Phase 1B/4 reports. |

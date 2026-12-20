@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ScanLine } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
-import { requireWorkingBranch } from "@/lib/auth/session";
+import { getSession, requireWorkingBranch } from "@/lib/auth/session";
 import { assignSkuLabelAction, voidSkuLabelAction } from "@/lib/catalog/label-actions";
 import { query } from "@/lib/db/server";
 import { canViewAudit } from "@/lib/domain/access";
@@ -29,6 +30,34 @@ interface LabelRow {
   unit_status: string | null;
 }
 
+async function resolvePublicProductSlug(code: string): Promise<string | null> {
+  const byVariant = await query<{ slug: string }>(
+    `select p.slug from product_variants v join products p on p.id = v.product_id
+     where v.sku = $1 and v.is_active and p.status = 'active' and p.is_visible_online`,
+    [code],
+  );
+  if (byVariant.rows[0]) return byVariant.rows[0].slug;
+
+  const byUnit = await query<{ slug: string }>(
+    `select p.slug from product_units pu
+     join product_variants v on v.id = pu.variant_id
+     join products p on p.id = v.product_id
+     where pu.unit_code = $1 and p.status = 'active' and p.is_visible_online`,
+    [code],
+  );
+  if (byUnit.rows[0]) return byUnit.rows[0].slug;
+
+  const byLabel = await query<{ slug: string }>(
+    `select p.slug from sku_labels sl
+     join product_variants v on v.id = sl.variant_id
+     join products p on p.id = v.product_id
+     where sl.code = $1 and sl.status = 'assigned'
+       and p.status = 'active' and p.is_visible_online`,
+    [code],
+  );
+  return byLabel.rows[0]?.slug ?? null;
+}
+
 export default async function QrResolverPage({
   params,
   searchParams,
@@ -36,11 +65,45 @@ export default async function QrResolverPage({
   params: Promise<{ code: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { staff, branch } = await requireWorkingBranch();
   const rawCode = (await params).code;
   const code = decodeURIComponent(rawCode).trim().toUpperCase();
   const queryParams = await searchParams;
+
+  // Public scanning (FR-SCN-02): product SKU/unit labels go to the product page;
+  // order/delivery/payment codes show a neutral store-use page without data.
+  const session = await getSession();
+  if (!session) {
+    const slug = await resolvePublicProductSlug(code);
+    if (slug) redirect(`/p/${slug}`);
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-surface px-4 py-10">
+        <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
+          <p className="font-heading text-xl font-semibold">Shoppinher</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            This code is for store use. Please ask our staff for help.
+          </p>
+          <div className="mt-4 flex flex-col gap-2">
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground"
+            >
+              Visit our shop
+            </Link>
+            <Link
+              href="/login"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border px-4 text-sm font-medium"
+            >
+              Staff sign in
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  const { staff, branch } = await requireWorkingBranch();
   const isOwner = canViewAudit(staff.roles);
+  const canSell = staff.roles.includes("owner") || staff.roles.includes("cashier");
 
   const labelResult = await query<LabelRow>(
     `select sl.id, sl.code, sl.status, sl.batch_id, sl.variant_id, sl.branch_id,
@@ -85,12 +148,20 @@ export default async function QrResolverPage({
               <p className="font-mono font-semibold">{variant.sku}</p>
               <p>{formatPeso(Number(variant.price))}</p>
               <div className="mt-2 flex flex-wrap gap-2">
-                {isOwner || staff.roles.includes("cashier") ? (
+                {canSell ? (
                   <Link
-                    href={`/admin/orders/new?variant=${variant.id}`}
+                    href={`/staff/sale?scan=${encodeURIComponent(code)}`}
                     className="inline-flex min-h-12 items-center rounded-lg bg-primary px-4 text-base font-medium text-primary-foreground"
                   >
-                    Start an order with this item
+                    Sell this item
+                  </Link>
+                ) : null}
+                {canSell ? (
+                  <Link
+                    href={`/admin/orders/new?variant=${variant.id}`}
+                    className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
+                  >
+                    Start an order
                   </Link>
                 ) : null}
                 <Link
@@ -136,11 +207,85 @@ export default async function QrResolverPage({
               <p>Balance {formatPeso(Number(order.balance))}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link
-                  href={`/admin/orders/${order.id}`}
+                  href={`/staff/orders/${order.id}`}
                   className="inline-flex min-h-12 items-center rounded-lg bg-primary px-4 text-base font-medium text-primary-foreground"
                 >
-                  Open order
+                  Open quick view
                 </Link>
+                <Link
+                  href="/staff/scan"
+                  className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
+                >
+                  Scan another
+                </Link>
+              </div>
+            </CardContent>
+          </Card>
+        </main>
+      );
+    }
+
+    const unitResult = await query<{
+      id: string;
+      unit_code: string;
+      status: string;
+      unit_cost: string;
+      variant_id: string;
+      sku: string;
+      variant_name: string;
+      product_name: string;
+      price: string;
+      branch_code: string;
+    }>(
+      `select pu.id, pu.unit_code, pu.status, pu.unit_cost, v.id as variant_id,
+              v.sku, v.name as variant_name, p.name as product_name, v.price,
+              b.code as branch_code
+       from product_units pu
+       join product_variants v on v.id = pu.variant_id
+       join products p on p.id = v.product_id
+       join branches b on b.id = pu.branch_id
+       where pu.unit_code = $1`,
+      [code],
+    );
+    const unit = unitResult.rows[0];
+    if (unit) {
+      return (
+        <main className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-6">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <ScanLine className="size-4" aria-hidden="true" />
+            Serialized display unit
+          </div>
+          <h1 className="font-heading text-2xl font-semibold">
+            {unit.product_name} — {unit.variant_name}
+          </h1>
+          <Card>
+            <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="secondary">{unit.unit_code}</Badge>
+                <Badge variant="outline">{unit.status}</Badge>
+                <Badge variant="outline">{unit.branch_code}</Badge>
+              </div>
+              <p className="font-mono text-xs text-muted-foreground">SKU {unit.sku}</p>
+              {canSell ? (
+                <p className="font-medium">{formatPeso(Number(unit.price))}</p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {canSell && unit.status === "in_stock" ? (
+                  <Link
+                    href={`/staff/sale?scan=${encodeURIComponent(code)}`}
+                    className="inline-flex min-h-12 items-center rounded-lg bg-primary px-4 text-base font-medium text-primary-foreground"
+                  >
+                    Sell this unit
+                  </Link>
+                ) : null}
+                {canSell ? (
+                  <Link
+                    href={`/admin/orders/new?variant=${unit.variant_id}`}
+                    className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
+                  >
+                    Start an order
+                  </Link>
+                ) : null}
                 <Link
                   href="/staff/scan"
                   className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
@@ -210,12 +355,20 @@ export default async function QrResolverPage({
                 : "—"}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {staff.roles.includes("owner") || staff.roles.includes("cashier") ? (
+              {canSell ? (
                 <Link
-                  href={`/admin/orders/new?variant=${label.variant_id}`}
+                  href={`/staff/sale?scan=${encodeURIComponent(label.code)}`}
                   className="inline-flex min-h-12 items-center rounded-lg bg-primary px-4 text-base font-medium text-primary-foreground"
                 >
-                  Start an order with this item
+                  Sell this item
+                </Link>
+              ) : null}
+              {canSell ? (
+                <Link
+                  href={`/admin/orders/new?variant=${label.variant_id}`}
+                  className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
+                >
+                  Start an order
                 </Link>
               ) : null}
               <Link

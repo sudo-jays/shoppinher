@@ -7,6 +7,9 @@ import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { serverEnv } from "@/lib/env";
 import { PrintButton } from "./print-button";
+import { OrderFormPrint } from "./order-form-print";
+import { ReceiptPrint } from "./receipt-print";
+import { TagsPrint } from "./tags-print";
 
 export const instant = false;
 
@@ -59,10 +62,15 @@ export default async function PrintDocPage({
   params: Promise<{ doc: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { branch } = await requireWorkingBranch();
+  const { staff, branch } = await requireWorkingBranch();
   const { doc } = await params;
   const sp = await searchParams;
 
+  if (doc === "tags") return <TagsPrint staff={staff} branch={branch} searchParams={sp} />;
+  if (doc === "receipt") return <ReceiptPrint staff={staff} searchParams={sp} />;
+  if (doc === "order-form") {
+    return <OrderFormPrint staff={staff} searchParams={sp} />;
+  }
   if (doc !== "sku-labels") notFound();
 
   const paperKeyRaw = typeof sp.paper === "string" ? sp.paper : "letter";

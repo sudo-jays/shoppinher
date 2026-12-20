@@ -35,6 +35,8 @@ The logo is a white circular badge with a serif "S" in a hot-pink → magenta-pu
 
 **Implemented in `src/app/globals.css` (MVP-0, 2026-12-20):** the palette lives as `--brand-*`, `--surface*` and shadcn semantic tokens in `:root`; Tailwind utilities are exposed through `@theme inline` (`bg-brand`, `text-brand-plum`, `bg-surface`, `text-success`, etc.) plus the `bg-brand-gradient` utility. `--primary-hover` maps to `--brand-deep` so the primary button hover keeps AA contrast. The default `Button` focus ring is 2px `--ring` with a 2px offset. Static storefront copy and the Facebook page URL live in `src/lib/site.ts`; the `coming_soon` landing is `src/app/(shop)/page.tsx`.
 
+**Confirmed preferred style (D-41, 2026-12-21):** the owner confirmed the minimalist card-based mobile-first look as the preferred style for the whole project — keep it consistent everywhere. The staff portal and back office share one shell: same header (logo, subtle branch chip/user, sign out), same cards/typography/colors and same bottom tab bar on phones; desktop adds the back-office sidebar for POS, materials and administrative work. Opening an admin module from the staff portal must feel seamless, not like a separate basic website.
+
 ## 2. Direction: modern minimalist e-commerce
 
 - **Whitespace over decoration.** Generous spacing, soft blush neutrals, white cards, thin warm borders, restrained shadows (`shadow-sm` / `shadow-md` at most). No heavy gradients on large surfaces, no busy patterns.

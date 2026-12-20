@@ -420,3 +420,273 @@ export async function rejectPaymentAction(formData: FormData): Promise<void> {
   revalidatePath("/admin/payments");
   done("/admin/payments", "Payment rejected.");
 }
+
+function safeReturn(value: string, fallback: string): string {
+  return value.startsWith("/") && !value.startsWith("//") ? value : fallback;
+}
+
+function roleFlags(roles: readonly string[]) {
+  return {
+    owner: roles.includes("owner"),
+    cashier: roles.includes("cashier"),
+    florist: roles.includes("florist"),
+  };
+}
+
+export async function setOrderStatusAction(formData: FormData): Promise<void> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+  const orderId = str(formData, "order_id");
+  const to = str(formData, "to");
+  const reason = str(formData, "reason") || null;
+  const override = formData.get("override") === "true";
+  const back = safeReturn(str(formData, "return_to"), orderId ? `/staff/orders/${orderId}` : "/staff/orders");
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, {
+        actorUserId: session.userId,
+        branchId: session.defaultBranchId,
+        reason,
+      });
+      const orderBranch = await client.query<{ branch_id: string }>(
+        `select branch_id from orders where id = $1`,
+        [orderId],
+      );
+      const branchId = orderBranch.rows[0]?.branch_id;
+      if (!branchId) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      const flags = roleFlags(session.roles);
+      await client.query(
+        `select public.set_order_status($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [orderId, to, session.userId, flags.owner, flags.cashier, flags.florist, reason, override],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not update the order status."));
+  }
+  revalidatePath(back);
+  revalidatePath(`/staff/orders/${orderId}`);
+  revalidatePath(`/admin/orders/${orderId}`);
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/production");
+  revalidatePath("/admin/orders");
+  done(back, `Status updated to ${to.replaceAll("_", " ")}.`);
+}
+
+export async function reassignOrderScheduleAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const date = str(formData, "fulfillment_date");
+  const slotId = str(formData, "slot_id");
+  const back = `/admin/orders/${orderId}`;
+  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  if (!DATE_RE.test(date)) fail(back, "Choose a fulfillment date.");
+  if (!UUID_RE.test(slotId)) fail(back, "Choose a time slot.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      const orderResult = await client.query<{
+        branch_id: string;
+        fulfillment_date: string;
+        slot_id: string | null;
+        status: string;
+        shelf_no: string | null;
+      }>(
+        `select branch_id, to_char(fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
+                slot_id, status, shelf_no
+         from orders where id = $1 for update`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (["completed", "cancelled", "expired"].includes(order.status)) {
+        throw new Error("Completed or cancelled orders cannot be rescheduled.");
+      }
+      const slot = await client.query<{ id: string }>(
+        `select id from time_slots where id = $1 and is_active`,
+        [slotId],
+      );
+      if (!slot.rows[0]) throw new Error("Time slot not found or inactive.");
+
+      const changed = order.fulfillment_date !== date || order.slot_id !== slotId;
+      if (!changed) return;
+      if (order.shelf_no) {
+        await client.query(`update orders set shelf_no = null, tag_outdated = true where id = $1`, [
+          orderId,
+        ]);
+      }
+      await client.query(
+        `update orders set fulfillment_date = $2, slot_id = $3 where id = $1`,
+        [orderId, date, slotId],
+      );
+      const newShelf = await client.query<{ shelf: string }>(
+        `select public.assign_shelf_code($1) as shelf`,
+        [orderId],
+      );
+      await client.query(
+        `insert into order_events (order_id, type, from_value, to_value, note, actor_kind, actor_user_id)
+         values ($1, 'rescheduled', $2, $3, $4, 'staff', $5)`,
+        [
+          orderId,
+          `${order.fulfillment_date}`,
+          `${date} · shelf ${newShelf.rows[0]?.shelf ?? "—"}`,
+          order.shelf_no ? "Shelf code reassigned; tag outdated" : null,
+          session.userId,
+        ],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not reschedule the order."));
+  }
+  revalidatePath(back);
+  done(back, "Schedule saved and shelf code updated.");
+}
+
+export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const back = `/admin/orders/${orderId}`;
+  const customerFee = Number(str(formData, "delivery_fee"));
+  const riderFee = Number(str(formData, "rider_fee") || "0");
+  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  if (!Number.isFinite(customerFee) || customerFee < 0) fail(back, "Enter a valid delivery fee.");
+  if (!Number.isFinite(riderFee) || riderFee < 0) fail(back, "Enter a valid rider fee.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      const orderResult = await client.query<{
+        fulfillment_type: string;
+        status: string;
+      }>(`select fulfillment_type, status from orders where id = $1 for update`, [orderId]);
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (order.fulfillment_type !== "delivery") {
+        throw new Error("Only delivery orders have a delivery fee.");
+      }
+      await client.query(
+        `update orders set delivery_fee = $2, delivery_fee_status = 'set' where id = $1`,
+        [orderId, roundMoney(customerFee)],
+      );
+      await client.query(
+        `insert into deliveries (order_id, status) values ($1, 'pending')
+         on conflict (order_id) do nothing`,
+        [orderId],
+      );
+      await client.query(`update deliveries set rider_fee = $2 where order_id = $1`, [
+        orderId,
+        roundMoney(riderFee),
+      ]);
+      const recalc = await client.query<{ total: string; amount_paid: string }>(
+        `select total, amount_paid from public.recalc_order_totals($1)`,
+        [orderId],
+      );
+      if (Number(recalc.rows[0]?.amount_paid ?? 0) > Number(recalc.rows[0]?.total ?? 0)) {
+        await client.query(`update orders set refund_due = true where id = $1`, [orderId]);
+      }
+      await client.query(
+        `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
+         values ($1, 'delivery_fee_set', $2, $3, 'staff', $4)`,
+        [orderId, String(roundMoney(customerFee)), `Rider fee ₱${roundMoney(riderFee).toFixed(2)}`, session.userId],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not set the delivery fee."));
+  }
+  revalidatePath(back);
+  done(back, "Delivery fee set and totals recalculated.");
+}
+
+export async function setDeliveryCarrierAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const back = `/admin/orders/${orderId}`;
+  const carrierType = str(formData, "carrier_type");
+  const courierName = str(formData, "courier_name") || null;
+  const courierRef = str(formData, "courier_ref") || null;
+  const riderId = str(formData, "rider_id");
+  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  if (!["rider", "courier"].includes(carrierType)) fail(back, "Choose rider or courier.");
+  if (carrierType === "courier" && !courierName) fail(back, "Enter the courier name.");
+  if (carrierType === "rider" && !UUID_RE.test(riderId)) fail(back, "Choose a rider.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      await client.query(
+        `insert into deliveries (order_id, status) values ($1, 'pending')
+         on conflict (order_id) do nothing`,
+        [orderId],
+      );
+      const current = await client.query<{ control_no: string | null }>(
+        `select control_no from deliveries where order_id = $1 for update`,
+        [orderId],
+      );
+      let controlNo = current.rows[0]?.control_no ?? null;
+      if (!controlNo) {
+        const issued = await client.query<{ code: string }>(
+          `select next_code('DL', null, 'DL', 3) as code`,
+        );
+        controlNo = issued.rows[0].code;
+      }
+      await client.query(
+        `update deliveries set carrier_type = $2, rider_id = $3, courier_name = $4,
+           courier_ref = $5, control_no = $6, status = case when status = 'pending' then 'assigned' else status end
+         where order_id = $1`,
+        [
+          orderId,
+          carrierType,
+          carrierType === "rider" ? riderId : null,
+          courierName,
+          courierRef,
+          controlNo,
+        ],
+      );
+      await client.query(
+        `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
+         values ($1, 'carrier_assigned', $2, $3, 'staff', $4)`,
+        [
+          orderId,
+          carrierType,
+          `${carrierType === "rider" ? `Rider ${riderId}` : courierName} · ${controlNo}`,
+          session.userId,
+        ],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not assign the carrier."));
+  }
+  revalidatePath(back);
+  done(back, "Carrier assigned.");
+}
+
+export async function requestBalanceAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const back = `/admin/orders/${orderId}`;
+  if (!UUID_RE.test(orderId)) fail("/admin/orders", "Missing order.");
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      const result = await client.query<{ balance: string }>(
+        `update orders set balance_requested_at = now() where id = $1 returning balance`,
+        [orderId],
+      );
+      if (!result.rows[0]) throw new Error("Order not found.");
+      await client.query(
+        `insert into order_events (order_id, type, note, actor_kind, actor_user_id)
+         values ($1, 'balance_requested', $2, 'staff', $3)`,
+        [orderId, `Balance due ₱${Number(result.rows[0].balance).toFixed(2)}`, session.userId],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not request the balance payment."));
+  }
+  revalidatePath(back);
+  done(back, "Balance request logged. Copy the Messenger message to send it.");
+}

@@ -4,6 +4,7 @@ import {
   TRANSACTION_CODE_FORMATS,
   formatCode,
   formatCodeAt,
+  extractScanCode,
   formatSku,
   isDateKey,
   isReservedCategoryCode,
@@ -98,6 +99,29 @@ describe("formatCode / parseCode", () => {
     expect(() => formatCode("SH", "270210", 1.5)).toThrow();
     expect(() => formatCode("SH", "27021", 1)).toThrow();
     expect(() => formatCode("XX" as never, "270210", 1)).toThrow();
+  });
+});
+
+describe("extractScanCode", () => {
+  it("accepts raw codes from keyboard-wedge scanners", () => {
+    expect(extractScanCode("sl-261221-0001")).toBe("SL-261221-0001");
+    expect(extractScanCode("  SH-261221-001 ")).toBe("SH-261221-001");
+    expect(extractScanCode("FF-0001-01")).toBe("FF-0001-01");
+    expect(extractScanCode("B-17")).toBe("B-17");
+  });
+
+  it("extracts the code from full QR URLs", () => {
+    expect(extractScanCode("https://shoppinher.app/q/SL-261221-0001")).toBe("SL-261221-0001");
+    expect(extractScanCode("https://shoppinher.app/q/PU-261221-0001?src=tag")).toBe(
+      "PU-261221-0001",
+    );
+    expect(extractScanCode("https://shoppinher.app/q/FF-0001-01#top")).toBe("FF-0001-01");
+  });
+
+  it("rejects non-Shoppinher or malformed input", () => {
+    expect(extractScanCode("")).toBeNull();
+    expect(extractScanCode("https://example.com/hello")).toBeNull();
+    expect(extractScanCode("not a code")).toBeNull();
   });
 });
 

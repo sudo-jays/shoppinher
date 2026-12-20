@@ -8,6 +8,8 @@ import {
   LayoutDashboard,
   Package,
   ScrollText,
+  Settings,
+  ShoppingBag,
   Smartphone,
   Store,
   Users,
@@ -34,7 +36,10 @@ export function AdminNav({ roles }: { roles: StaffRole[] }) {
     { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
     ...(isOrderStaff
       ? [
+          { href: "/staff/sale", label: "New sale", icon: ShoppingBag, exact: false },
+          { href: "/admin/pos", label: "POS", icon: ShoppingBag, exact: false },
           { href: "/admin/orders", label: "Orders", icon: ClipboardList, exact: false },
+          { href: "/staff/production", label: "Production", icon: Package, exact: false },
           { href: "/admin/payments", label: "Payments", icon: Wallet, exact: false },
         ]
       : []),
@@ -48,6 +53,7 @@ export function AdminNav({ roles }: { roles: StaffRole[] }) {
       ? [
           { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false },
           { href: "/admin/audit", label: "Audit log", icon: ScrollText, exact: false },
+          { href: "/admin/settings", label: "Settings", icon: Settings, exact: false },
         ]
       : []),
     { href: "/staff", label: "Staff portal", icon: Smartphone, exact: false },

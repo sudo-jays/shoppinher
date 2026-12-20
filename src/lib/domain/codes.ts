@@ -192,3 +192,31 @@ export function parseSku(sku: string): ParsedSku | null {
 export function isValidSku(sku: string): boolean {
   return parseSku(sku) !== null;
 }
+
+/**
+ * Extract a Shoppinher code from scanner input. Handles both raw codes typed by
+ * a keyboard-wedge scanner and full QR URLs like
+ * `https://shoppinher.app/q/SL-261221-0001` scanned by a phone camera.
+ */
+export function extractScanCode(input: string): string | null {
+  const raw = input.trim();
+  if (!raw) return null;
+
+  let candidate = raw;
+  if (/^https?:\/\//i.test(raw) || raw.includes("/q/")) {
+    const pathMatch = /\/q\/([^/?#\s]+)/i.exec(raw);
+    if (!pathMatch) return null;
+    try {
+      candidate = decodeURIComponent(pathMatch[1]);
+    } catch {
+      candidate = pathMatch[1];
+    }
+  }
+
+  const normalized = candidate.trim().toUpperCase();
+  if (parseCode(normalized) !== null) return normalized;
+  if (parseSku(normalized) !== null) return normalized;
+  // Shelf codes (B-17) and other short internal codes are accepted as-is.
+  if (/^[A-Z]-\d+$/.test(normalized)) return normalized;
+  return null;
+}
