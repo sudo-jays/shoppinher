@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly Shoppinher backup (02:00 Asia/Manila)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 Asia/Manila
+Persistent=true
+Unit=shoppinher-backup.service
+
+[Install]
+WantedBy=timers.target

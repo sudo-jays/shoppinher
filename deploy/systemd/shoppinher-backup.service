@@ -1,0 +1,12 @@
+[Unit]
+Description=Shoppinher nightly database backup
+Wants=postgresql.service
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=shoppinher
+Group=shoppinher
+WorkingDirectory=/opt/shoppinher
+EnvironmentFile=/opt/shoppinher/.env.local
+ExecStart=/usr/bin/env bash /opt/shoppinher/scripts/backup.sh

@@ -1,0 +1,16 @@
+# Cloudflare Tunnel configuration for Shoppinher (docs/DEPLOYMENT.md).
+# Installed at /etc/cloudflared/config.yml after:
+#   cloudflared tunnel login
+#   cloudflared tunnel create shoppinher
+#
+# Replace <TUNNEL-ID> with the ID printed by `cloudflared tunnel list`
+# and copy the generated credentials JSON to the path below.
+tunnel: <TUNNEL-ID>
+credentials-file: /etc/cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: shoppinher.app
+    service: http://127.0.0.1:80
+  - hostname: www.shoppinher.app
+    service: http://127.0.0.1:80
+  - service: http_status:404

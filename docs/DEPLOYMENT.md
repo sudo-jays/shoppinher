@@ -1,0 +1,203 @@
+# Deploying Shoppinher on the Linux VM
+
+Shoppinher runs on one Linux VM at the shop: PostgreSQL + Nginx + Next.js (`next start`) + Cloudflare Tunnel (`cloudflared`). There is no Docker, no Supabase and no Vercel.
+
+```
+Browser → Cloudflare edge (https://shoppinher.app)
+        → cloudflared tunnel (outbound from VM)
+        → Nginx 127.0.0.1:80
+        → Next.js 127.0.0.1:3000
+        → PostgreSQL 127.0.0.1:5432
+```
+
+The VM needs **no inbound firewall ports, no static public IP and no port forwarding** — only outbound HTTPS (443) for the tunnel and normal package updates. See [DESIGN.md §12.1.1](DESIGN.md#1211-environments--hosting).
+
+## 1. Prerequisites
+
+- Ubuntu/Debian Linux VM with a UPS (see DESIGN §12.6) and outbound internet.
+- Domain `shoppinher.app` added to a Cloudflare account (nameservers pointed at Cloudflare).
+- Git access to the `shoppinher` repository (deploy key or HTTPS token).
+- Packages: `git`, `curl`, `postgresql`, `nginx`, `cloudflared`, Node.js 22.12+ (CI uses 24).
+
+```bash
+# Node.js (NodeSource example; adjust for your distro)
+curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt-get install -y nodejs git curl postgresql nginx
+
+# cloudflared (Cloudflare apt repo)
+sudo mkdir -p --mode=0755 /usr/share/keyrings
+curl -fsSL https://pkg.cloudflare.com/cloudflare-public-v2.gpg | sudo tee /usr/share/keyrings/cloudflare-public-v2.gpg >/dev/null
+echo 'deb [signed-by=/usr/share/keyrings/cloudflare-public-v2.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo tee /etc/apt/sources.list.d/cloudflared.list
+sudo apt-get update && sudo apt-get install -y cloudflared
+```
+
+## 2. App user, directories, repository
+
+```bash
+sudo useradd --system --create-home --shell /bin/bash shoppinher
+sudo mkdir -p /opt/shoppinher /var/lib/shoppinher/files /var/backups/shoppinher
+sudo chown -R shoppinher:shoppinher /opt/shoppinher /var/lib/shoppinher /var/backups/shoppinher
+
+sudo -iu shoppinher
+git clone https://github.com/sudo-jays/shoppinher.git /opt/shoppinher
+cd /opt/shoppinher
+```
+
+## 3. PostgreSQL
+
+```bash
+sudo -u postgres psql <<'SQL'
+CREATE USER shoppinher WITH PASSWORD 'choose-a-strong-password';
+CREATE DATABASE shoppinher OWNER shoppinher;
+SQL
+```
+
+Keep PostgreSQL bound to `localhost` (the default on Debian/Ubuntu). Do **not** open port 5432 in the firewall.
+
+## 4. Environment file
+
+```bash
+cd /opt/shoppinher
+cp .env.example .env.local
+nano .env.local   # set DATABASE_URL, NEXT_PUBLIC_SITE_URL=https://shoppinher.app, SMTP_*, FILES_DIR, BACKUP_*
+chmod 600 .env.local
+```
+
+Never commit `.env.local`.
+
+## 5. Nginx reverse proxy
+
+Nginx listens only on loopback; the tunnel is the only way in.
+
+```bash
+sudo cp /opt/shoppinher/deploy/nginx/shoppinher.app.conf /etc/nginx/sites-available/shoppinher.app.conf
+sudo ln -sf /etc/nginx/sites-available/shoppinher.app.conf /etc/nginx/sites-enabled/shoppinher.app.conf
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+## 6. Cloudflare Tunnel
+
+Run these once as the `shoppinher` user (or any user on the VM):
+
+```bash
+cloudflared tunnel login                                  # opens browser to authorize the shoppinher.app zone
+cloudflared tunnel create shoppinher                      # prints the TUNNEL-ID
+cloudflared tunnel route dns shoppinher shoppinher.app
+cloudflared tunnel route dns shoppinher www.shoppinher.app
+```
+
+Install the tunnel config and credentials:
+
+```bash
+sudo mkdir -p /etc/cloudflared
+sudo cp /opt/shoppinher/deploy/cloudflared/config.yml /etc/cloudflared/config.yml
+sudo nano /etc/cloudflared/config.yml                     # replace <TUNNEL-ID> in both places
+sudo cp ~/.cloudflared/<TUNNEL-ID>.json /etc/cloudflared/<TUNNEL-ID>.json
+sudo chown -R root:root /etc/cloudflared
+sudo chmod 600 /etc/cloudflared/<TUNNEL-ID>.json
+
+sudo cloudflared service install
+sudo systemctl enable --now cloudflared
+sudo systemctl status cloudflared
+```
+
+Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app → <TUNNEL-ID>.cfargotunnel.com`, proxied) and that `https://shoppinher.app` reaches Nginx.
+
+## 7. systemd services
+
+```bash
+sudo cp /opt/shoppinher/deploy/systemd/shoppinher.service /etc/systemd/system/
+sudo cp /opt/shoppinher/deploy/systemd/shoppinher-backup.service /etc/systemd/system/
+sudo cp /opt/shoppinher/deploy/systemd/shoppinher-backup.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now shoppinher.service
+sudo systemctl enable --now shoppinher-backup.timer
+```
+
+Allow the deploy user to restart the app without a password:
+
+```bash
+echo 'shoppinher ALL=(root) NOPASSWD: /usr/bin/systemctl restart shoppinher' | sudo tee /etc/sudoers.d/shoppinher-deploy
+sudo chmod 440 /etc/sudoers.d/shoppinher-deploy
+```
+
+## 8. First deploy
+
+```bash
+cd /opt/shoppinher
+bash scripts/deploy.sh
+curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health
+curl -fsS https://shoppinher.app/api/health
+```
+
+`scripts/deploy.sh` runs: `git fetch/checkout/pull origin main` → `npm ci` → `npm run db:migrate` → `npm run build` → `sudo systemctl restart shoppinher` → waits for `/api/health`. Options: `--no-pull`, `--no-migrate`.
+
+## 9. Everyday deploys and rollback
+
+```bash
+# On the VM, after merging to main:
+sudo -iu shoppinher
+cd /opt/shoppinher && bash scripts/deploy.sh
+```
+
+Rollback (migrations are forward-only — restore a backup if the rollback is schema-incompatible):
+
+```bash
+cd /opt/shoppinher
+git log --oneline -5
+git checkout <good-commit>
+bash scripts/deploy.sh --no-pull --no-migrate
+# return to main when ready:
+git checkout main && bash scripts/deploy.sh --no-pull
+```
+
+## 10. Backups and restore
+
+`shoppinher-backup.timer` runs `scripts/backup.sh` nightly at 02:00 Asia/Manila: `pg_dump --format=custom` into `BACKUP_DIR`, optional GPG encryption (`BACKUP_GPG_RECIPIENT`), optional off-machine copy (`BACKUP_RCLONE_REMOTE` e.g. `remote:shoppinher-backups`), then prunes files older than `BACKUP_RETENTION_DAYS` (default 30).
+
+Manual run:
+
+```bash
+cd /opt/shoppinher && bash scripts/backup.sh
+```
+
+Restore (test this before go-live, per NFR-06):
+
+```bash
+sudo systemctl stop shoppinher
+cd /opt/shoppinher
+# plain custom-format dump:
+pg_restore --clean --if-exists --no-owner --no-privileges --dbname="$DATABASE_URL" /var/backups/shoppinher/shoppinher-YYYYMMDD-HHMMSS.dump
+# encrypted dump:
+gpg --decrypt /var/backups/shoppinher/shoppinher-YYYYMMDD-HHMMSS.dump.gpg | pg_restore --clean --if-exists --no-owner --no-privileges --dbname="$DATABASE_URL"
+sudo systemctl start shoppinher
+```
+
+Store an encrypted copy off the VM (e.g. `rclone` to cloud storage or a USB drive kept off-site).
+
+## 11. Scheduled jobs
+
+Scheduled jobs (DESIGN §12.4) are systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints with `CRON_SECRET`, or `psql` for pure SQL jobs. No `pg_cron`/`pg_net` extensions are used. Add a timer + service pair, copy them to `/etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now <name>.timer`.
+
+## 12. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| 502 from Cloudflare | `sudo systemctl status cloudflared nginx shoppinher`, `sudo nginx -t`, `journalctl -u shoppinher -n 100 --no-pager` |
+| App fails to start | `journalctl -u shoppinher -n 100 --no-pager`; confirm `.env.local` has `DATABASE_URL`; run `npm run db:migrate` |
+| Build fails on VM | Confirm Node version (`node -v`, 22.12+); `npm ci` must succeed |
+| Tunnel down | `sudo systemctl status cloudflared`, Cloudflare dashboard → Zero Trust → Tunnels |
+| Backup fails | Run `bash scripts/backup.sh` manually; check `BACKUP_DIR` permissions and `pg_dump` availability |
+| Database connection refused | `sudo systemctl status postgresql`; confirm `DATABASE_URL` host is `localhost` |
+
+## 13. Security checklist
+
+- [ ] Firewall default-deny inbound; no ports 80/443/5432/3000 exposed publicly (SSH restricted to trusted IPs/LAN).
+- [ ] PostgreSQL bound to `localhost` only.
+- [ ] Next.js bound to `127.0.0.1:3000`, Nginx bound to `127.0.0.1:80`.
+- [ ] `.env.local` and `/etc/cloudflared/*.json` are `chmod 600`, owned by the app/root respectively.
+- [ ] `https://shoppinher.app` serves TLS from Cloudflare; HTTP redirects to HTTPS (Cloudflare "Always Use HTTPS").
+- [ ] Nightly backup timer active and at least one restore tested.
+- [ ] System packages updated (`unattended-upgrades`).
