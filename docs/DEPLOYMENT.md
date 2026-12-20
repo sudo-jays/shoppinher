@@ -32,7 +32,7 @@ sudo bash /tmp/shoppinher/scripts/provision.sh
 - Nginx (removes the default site; binds loopback only), the `shoppinher` systemd unit, backup service/timer and the deploy sudoers rule;
 - `scripts/deploy.sh` (pull → `npm ci` → migrate → build → restart → health checks), a backup smoke test, and local health checks on `127.0.0.1:3000` and through Nginx on `127.0.0.1:80`.
 
-Options: `--no-deploy`, `--no-backup`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`. Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
+Options: `--no-deploy`, `--no-backup`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
 
 ## 1. Prerequisites
 
@@ -189,7 +189,7 @@ Manual run:
 cd /opt/shoppinher && bash scripts/backup.sh
 ```
 
-Restore (test this before go-live, per NFR-06):
+Restore (test this before go-live, per NFR-06). Run as the `shoppinher` user with `DATABASE_URL` exported (e.g. from `.env.local`) — the backup directory is `750 shoppinher:shoppinher`. If restoring as `postgres`, pipe the file (`sudo cat /var/backups/shoppinher/<file> | sudo -u postgres pg_restore ...`) because the postgres user cannot read the backup directory.
 
 ```bash
 sudo systemctl stop shoppinher
