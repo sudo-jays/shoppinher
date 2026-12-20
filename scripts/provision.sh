@@ -172,6 +172,11 @@ systemctl daemon-reload
 systemctl enable shoppinher.service
 systemctl enable --now shoppinher-backup.timer
 
+if [ -f "$APP_DIR/scripts/cloudflare-tunnel.sh" ]; then
+  echo "==> Configuring Cloudflare Tunnel (if configured in .env.local)"
+  bash "$APP_DIR/scripts/cloudflare-tunnel.sh"
+fi
+
 if [ "$DO_DEPLOY" -eq 1 ]; then
   echo "==> Running first deploy as $APP_USER"
   sudo -u "$APP_USER" -H bash -c "cd '$APP_DIR' && SUDO='sudo -n' bash scripts/deploy.sh"

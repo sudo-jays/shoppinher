@@ -127,20 +127,17 @@ cloudflared tunnel route dns shoppinher shoppinher.app
 cloudflared tunnel route dns shoppinher www.shoppinher.app
 ```
 
-Install the tunnel config and credentials:
+Install the tunnel config and enable the service (idempotent; the tunnel ID is saved in `/opt/shoppinher/.env.local` so later runs need no flags):
 
 ```bash
-sudo mkdir -p /etc/cloudflared
-sudo cp /opt/shoppinher/deploy/cloudflared/config.yml /etc/cloudflared/config.yml
-sudo nano /etc/cloudflared/config.yml                     # replace <TUNNEL-ID> in both places
-sudo cp ~/.cloudflared/<TUNNEL-ID>.json /etc/cloudflared/<TUNNEL-ID>.json
-sudo chown -R root:root /etc/cloudflared
-sudo chmod 600 /etc/cloudflared/<TUNNEL-ID>.json
-
-sudo cloudflared service install
-sudo systemctl enable --now cloudflared
+cd /opt/shoppinher
+sudo bash scripts/cloudflare-tunnel.sh \
+  --tunnel-id <TUNNEL-ID> \
+  --credentials ~/.cloudflared/<TUNNEL-ID>.json
 sudo systemctl status cloudflared
 ```
+
+The script renders `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml`, copies the credentials to `/etc/cloudflared/<TUNNEL-ID>.json` (root-only 600), validates ingress with `cloudflared tunnel --config … ingress validate`, installs/enables the systemd service, and restarts it only when config or credentials change. `scripts/provision.sh` calls it automatically on re-runs when `CLOUDFLARE_TUNNEL_ID` is set in `.env.local`; `scripts/deploy.sh` never touches the tunnel config.
 
 Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app → <TUNNEL-ID>.cfargotunnel.com`, proxied) and that `https://shoppinher.app` reaches Nginx.
 

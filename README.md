@@ -77,6 +77,7 @@ Nightly backups run via `shoppinher-backup.timer` (`scripts/backup.sh`).
 | `npm run lint` / `npm run typecheck` / `npm test` | Quality checks (also run in GitHub Actions) |
 | `npm run db:migrate` | Apply pending SQL migrations in `db/migrations/` |
 | `sudo bash scripts/provision.sh` | Fresh VM: install/configure everything (packages, Node, cloudflared, user, PostgreSQL, Nginx, systemd) and run the first deploy |
+| `sudo bash scripts/cloudflare-tunnel.sh` | Configure/refresh Cloudflare Tunnel from `CLOUDFLARE_TUNNEL_ID` in `.env.local` (idempotent) |
 | `bash scripts/deploy.sh` | VM deploy: pull, install, migrate, build, restart systemd, health check |
 | `bash scripts/backup.sh` | `pg_dump` backup with retention (+ optional GPG/rclone) |
 
