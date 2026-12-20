@@ -863,15 +863,15 @@ One Vercel project connected to the GitHub repo. Vercel environment variables ar
 | Environment | Host | Database | Git branch | Who uses it | Data |
 |---|---|---|---|---|---|
 | **Local** | developer PC (`next dev`) | `shoppinher-dev` | any | developer | seed/test only |
-| **Preview** | Vercel Hobby (auto-deploy on every push / PR) | `shoppinher-dev` | `main`, feature branches | developer, owner for UAT | seed/test only |
-| **Production** | Vercel Hobby → **Vercel Pro** when upgraded | `shoppinher-prod` | `release` (set as Vercel's production branch) | staff, customers | real |
-| **Standby** | Netlify Free (not connected until needed) | `shoppinher-prod` | `release` | — | — |
+| **Preview** | Vercel Hobby (auto-deploy on feature branch push / PR) | `shoppinher-dev` | feature branches / PRs | developer, owner for UAT | seed/test only |
+| **Production** | Vercel Hobby → **Vercel Pro** when upgraded | `shoppinher-prod` | `main` (set as Vercel's production branch) | staff, customers | real |
+| **Standby** | Netlify Free (not connected until needed) | `shoppinher-prod` | `main` | — | — |
 
 **Accepted risk (owner decision, 2026-12-20)**: expected usage (~10–15 storefront visitors/day + 3–4 staff all day ≈ 30–60k requests and < 2 GB transfer/month) is far below Hobby limits, but Vercel's Terms of Service (§4) limit Hobby to *"personal or non-commercial use"* and allow Vercel to *"disable or remove any Project… with or without notice."* Mitigations: host-agnostic code; Netlify Free documented as a ~1-hour fallback; nightly DB backups; the paper fallback order form.
 
 **Upgrade to Vercel Pro** (plan change on the same project, no code or DNS changes) — recommended **before Valentine's go-live (Feb 8, 2027)**, and in any case when: storefront ordering launches (Phase 2), Hobby usage alerts appear, or team members need access to the Vercel project.
 
-**Release flow**: work on feature branches / `main` → test on the Vercel preview URL → merge `main` → `release` when ready (any time; no deploy budget on Vercel) → production deploys automatically.
+**Release flow**: work on feature branches (or small direct changes on `main`) → test on the Vercel preview URL for feature branches → merge to `main` when ready (any time; no deploy budget on Vercel) → production deploys automatically. The `release` branch is retired.
 
 ### 12.2 Stack
 
@@ -1046,7 +1046,7 @@ shoppinher/
 
 | Phase | Dates | Scope (FR IDs) | Exit criteria |
 |---|---|---|---|
-| **0 — Foundations** | Dec 21 – Jan 3 | Repo, Next.js, Supabase (dev+prod), Vercel Hobby (previews from `main`, production from `release`), CI, staff auth & roles, branches, working-branch picker, settings, audit triggers, counters/`next_code`, seed data, storefront `coming_soon` landing (FR-SET-01/03, FR-WEB-01) | Staff can log in, choose a branch; landing page live |
+| **0 — Foundations** | Dec 21 – Jan 3 | Repo, Next.js, Supabase (dev+prod), Vercel Hobby (previews from feature branches, production from `main`), CI, staff auth & roles, branches, working-branch picker, settings, audit triggers, counters/`next_code`, seed data, storefront `coming_soon` landing (FR-SET-01/03, FR-WEB-01) | Staff can log in, choose a branch; landing page live |
 | **1A — Core operations** | Jan 4 – Jan 24 | Catalog + SKU + QR + labels (FR-CAT-01..09, 11), materials core + opening stock + consumption + wastage + low stock (FR-INV-01..03, 05, 07, 08, 10), orders (FR-ORD-01..08, 10..13, 15, 16), desktop POS + mobile sale with SKU scan (FR-POS-01..05), payments & QR methods & verification (FR-PAY-01..06), delivery fee + balance request (FR-DLV-02/03), scanning (FR-SCN-*), printing: tags, receipt, order form, SKU labels, storefront `catalog_only` (FR-WEB-01, 06), audit viewer | Encode 50 test orders end-to-end on phone & PC; print & scan tags |
 | **1B — Peak readiness** | Jan 25 – Feb 7 | Display units & unit labels & fulfill-from-unit (FR-INV-06, FR-ORD-14, FR-POS-02 units), purchases & transfers & forecast (FR-INV-04, 09, 11), riders, dispatch, delivery form + stub, rider payouts (FR-DLV-01, 04..09, 11 staff side), slot capacity (FR-ORD-09), duplicate hint, cash sessions, quick expenses, cash advances with acknowledgement (FR-FIN-01..06), staff portal & checklists (FR-STF-*), dashboard & daily reports (FR-RPT-01..03) | **Valentine's rehearsal**: 200 seeded orders across 2 branches & 4 batches; bulk print; dispatch; pay riders both ways; transfer units to POP1; close both cash sessions with 0 unexplained variance |
 | **Go-live & peak** | Feb 8 – Feb 15 | Staff training, POP1 setup, Peak Mode, hypercare | Valentine's handled in system |
@@ -1069,7 +1069,7 @@ shoppinher/
 7. Keep names from the [Glossary](#appendix-c--glossary).
 
 ### 16.2 Build order (each step = one vibe-coding session)
-1. Project scaffold, Supabase dev & prod projects, Vercel Hobby (previews on `main`, production on `release`, env vars scoped per environment), CI (lint, typecheck, test).
+1. Project scaffold, Supabase dev & prod projects, Vercel Hobby (previews on feature branches, production on `main`, env vars scoped per environment), CI (lint, typecheck, test).
 2. Auth, `staff_profiles/roles/branches`, working-branch picker, route guard, base layouts (admin desktop, staff mobile).
 3. `settings`, `counters` + `next_code`, `audit_log` triggers, audit viewer.
 4. Catalog tables + admin CRUD + recipe editor with live cost/margin + SKU generation + QR + SKU label print.
@@ -1096,7 +1096,7 @@ shoppinher/
 | ID | Decision | Source |
 |---|---|---|
 | D-01 | One Next.js app for storefront, staff portal and back office | Notes + review |
-| D-02 | Supabase Free (Postgres/Auth/Storage/pg_cron). Hosting: **Vercel Hobby for previews and production** (owner accepts ToS risk) until upgrade to **Vercel Pro** (recommended before Feb 8, 2027); Netlify Free as standby; host-agnostic code; see §12.1.1 and §12.6 | Owner: prefer free tiers (Q-12); owner hosting decisions (2026-12-20) |
+| D-02 | Supabase Free (Postgres/Auth/Storage/pg_cron). Hosting: **Vercel Hobby for previews and production** (owner accepts ToS risk) until upgrade to **Vercel Pro** (recommended before Feb 8, 2027); Netlify Free as standby; host-agnostic code; Vercel Production branch is `main` (feature branches → Preview; `release` retired); see §12.1.1 and §12.6 | Owner: prefer free tiers (Q-12); owner hosting decisions (2026-12-20; `main` production confirmed 2026-12-20) |
 | D-03 | Order No. `SH-YYMMDD-NNN`; **no batch in the ID**; batch color + shelf code on the tag | Owner question on batch |
 | D-04 | No customer accounts; token tracking links + OTP "Find my orders" | Notes |
 | D-05 | Manual QR payment verification; gateway in Phase 5 | Notes |
@@ -1162,6 +1162,7 @@ shoppinher/
 | 0.3 | 2026-12-20 | Hosting split: Vercel Hobby for dev/previews (`main`), Netlify Free for production (`release`), Vercel Pro as upgrade path; added §12.1.1 Environments & hosting with rationale, release flow and migration trigger; host-agnostic rule; updated D-02, §12.3, §12.6, Phase 0 and build step 1 |
 | 0.4 | 2026-12-20 | Owner decision: Vercel Hobby for previews **and** production until upgrading to Vercel Pro (recommended before Feb 8, 2027); Netlify Free demoted to standby; rewrote §12.1.1 (env-scoped Supabase projects, accepted risk & mitigations, upgrade triggers); updated §1, G17, D-02, §12.3, §12.6, Phase 0, build step 1; I-01 placeholder domain now `*.vercel.app` |
 | 0.5 | 2026-12-20 | Phase 0 started: single Supabase project as dev until prod is created before go-live (§12.1.1); code regex generalized to "minimum width, grows" (§9.1) |
+| 0.6 | 2026-12-20 | Owner decision after Vercel deployment check: `main` is the Vercel Production branch; `release` retired; feature branches/PRs deploy Preview; updated D-02, §12.1.1, §15 Phase 0 and §16.2 build step 1 |
 
 ---
 

@@ -41,7 +41,8 @@ Next.js 16 (App Router, TypeScript) · Supabase (Postgres, Auth, Storage) · Tai
 
 ## Branches & deployments
 
-- `main` and feature branches → Vercel **Preview** deployments
-- `release` → Vercel **Production**
+- `main` → Vercel **Production** (auto-deploys `https://shoppinher.vercel.app`)
+- Feature branches / PRs → Vercel **Preview** deployments
+- `release` is retired and is not used for deployments.
 
 See [docs/DESIGN.md §12.1.1](docs/DESIGN.md#1211-environments--hosting).
