@@ -144,8 +144,8 @@ rm -f /etc/nginx/sites-enabled/default
 install -m 0644 "$APP_DIR/deploy/nginx/shoppinher.app.conf" /etc/nginx/sites-available/shoppinher.app.conf
 ln -sfn /etc/nginx/sites-available/shoppinher.app.conf /etc/nginx/sites-enabled/shoppinher.app.conf
 nginx -t
-systemctl enable --now nginx
-systemctl reload nginx
+systemctl enable nginx
+systemctl restart nginx
 
 echo "==> Installing systemd units"
 install -m 0644 "$APP_DIR/deploy/systemd/shoppinher.service" /etc/systemd/system/shoppinher.service

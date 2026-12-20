@@ -98,8 +98,8 @@ sudo rm -f /etc/nginx/sites-enabled/default
 sudo cp /opt/shoppinher/deploy/nginx/shoppinher.app.conf /etc/nginx/sites-available/shoppinher.app.conf
 sudo ln -sf /etc/nginx/sites-available/shoppinher.app.conf /etc/nginx/sites-enabled/shoppinher.app.conf
 sudo nginx -t
-sudo systemctl enable --now nginx
-sudo systemctl reload nginx
+sudo systemctl enable nginx
+sudo systemctl restart nginx
 ```
 
 ## 6. Cloudflare Tunnel
