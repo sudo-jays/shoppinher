@@ -2,15 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, ScrollText, Smartphone, Store, Users } from "lucide-react";
+import {
+  Boxes,
+  LayoutDashboard,
+  Package,
+  ScrollText,
+  Smartphone,
+  Store,
+  Users,
+} from "lucide-react";
 
+import { canManageCatalog, canManageMaterials, canViewAudit, type StaffRole } from "@/lib/domain/access";
 import { cn } from "@/lib/utils";
 
-export function AdminNav({ isOwner }: { isOwner: boolean }) {
+export function AdminNav({ roles }: { roles: StaffRole[] }) {
   const pathname = usePathname();
+  const isOwner = canViewAudit(roles);
+  const isCatalog = canManageCatalog(roles);
+  const isMaterials = canManageMaterials(roles);
 
   const items = [
     { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+    ...(isCatalog
+      ? [{ href: "/admin/products", label: "Catalog", icon: Package, exact: false }]
+      : []),
+    ...(isMaterials
+      ? [{ href: "/admin/materials", label: "Materials", icon: Boxes, exact: false }]
+      : []),
     ...(isOwner
       ? [
           { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false },

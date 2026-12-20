@@ -4,7 +4,7 @@ import { MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { logoutAction } from "@/lib/auth/actions";
 import { requireAdminStaff, requireWorkingBranch } from "@/lib/auth/session";
-import { canViewAudit } from "@/lib/domain/access";
+import { canManageCatalog, canManageMaterials, canViewAudit } from "@/lib/domain/access";
 import { AdminNav } from "./admin-nav";
 
 export const instant = false;
@@ -13,6 +13,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const staff = await requireAdminStaff();
   const { branch } = await requireWorkingBranch();
   const isOwner = canViewAudit(staff.roles);
+  const isCatalog = canManageCatalog(staff.roles);
+  const isMaterials = canManageMaterials(staff.roles);
 
   return (
     <div className="flex min-h-screen flex-col bg-surface lg:flex-row">
@@ -24,7 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <p className="text-xs text-muted-foreground">Back office</p>
           </div>
         </div>
-        <AdminNav isOwner={isOwner} />
+        <AdminNav roles={staff.roles} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -59,6 +61,22 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             >
               Overview
             </Link>
+            {isCatalog ? (
+              <Link
+                href="/admin/products"
+                className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
+              >
+                Catalog
+              </Link>
+            ) : null}
+            {isMaterials ? (
+              <Link
+                href="/admin/materials"
+                className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
+              >
+                Materials
+              </Link>
+            ) : null}
             {isOwner ? (
               <>
                 <Link

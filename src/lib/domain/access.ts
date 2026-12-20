@@ -34,6 +34,19 @@ export function canViewAudit(roles: readonly StaffRole[]): boolean {
   return hasRole(roles, "owner");
 }
 
+/** Catalog pricing/recipes and materials CRUD are owner-only; cashiers can edit POS availability and sold-out. */
+export function canManageCatalog(roles: readonly StaffRole[]): boolean {
+  return hasRole(roles, "owner");
+}
+
+export function canToggleSoldOut(roles: readonly StaffRole[]): boolean {
+  return hasRole(roles, "owner") || hasRole(roles, "cashier");
+}
+
+export function canManageMaterials(roles: readonly StaffRole[]): boolean {
+  return hasRole(roles, "owner") || hasRole(roles, "cashier");
+}
+
 /** Landing route after choosing a working branch. */
 export function homePathForRoles(roles: readonly StaffRole[]): "/admin" | "/staff" {
   return hasAdminAccess(roles) ? "/admin" : "/staff";
