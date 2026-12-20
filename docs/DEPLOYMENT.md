@@ -118,10 +118,10 @@ sudo systemctl restart nginx
 
 ## 6. Cloudflare Tunnel
 
-Run these once as the `shoppinher` user (or any user on the VM):
+Run these once as the `shoppinher` user (or any user on the VM). `cloudflared tunnel login` works over SSH: it prints a URL you can open in a browser on another device and authorize the `shoppinher.app` zone.
 
 ```bash
-cloudflared tunnel login                                  # opens browser to authorize the shoppinher.app zone
+cloudflared tunnel login                                  # prints a URL; authorize the shoppinher.app zone in any browser
 cloudflared tunnel create shoppinher                      # prints the TUNNEL-ID
 cloudflared tunnel route dns shoppinher shoppinher.app
 cloudflared tunnel route dns shoppinher www.shoppinher.app
@@ -230,6 +230,7 @@ Scheduled jobs (DESIGN §12.4) are systemd timers in `deploy/systemd/` calling s
 | Build fails on VM | Confirm Node version (`node -v`, 22.12+); `npm ci` must succeed |
 | Tunnel down | `sudo systemctl status cloudflared`, Cloudflare dashboard → Zero Trust → Tunnels |
 | Backup fails | Run `bash scripts/backup.sh` manually; check `BACKUP_DIR` permissions and `pg_dump` availability |
+| Site unreachable right after tunnel/DNS setup | Check public DNS (`nslookup shoppinher.app 1.1.1.1`) — local resolvers may cache a prior NXDOMAIN; verify `sudo systemctl status cloudflared`, `cloudflared tunnel list`, and `sudo cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate` |
 | Database connection refused | `sudo systemctl status postgresql`; confirm `DATABASE_URL` host is `localhost` |
 
 ## 13. Security checklist
