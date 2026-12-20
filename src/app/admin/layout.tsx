@@ -61,6 +61,18 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             >
               Overview
             </Link>
+            <Link
+              href="/admin/orders"
+              className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
+            >
+              Orders
+            </Link>
+            <Link
+              href="/admin/payments"
+              className="rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary"
+            >
+              Payments
+            </Link>
             {isCatalog ? (
               <Link
                 href="/admin/products"

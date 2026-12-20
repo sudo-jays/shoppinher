@@ -4,15 +4,23 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Boxes,
+  ClipboardList,
   LayoutDashboard,
   Package,
   ScrollText,
   Smartphone,
   Store,
   Users,
+  Wallet,
 } from "lucide-react";
 
-import { canManageCatalog, canManageMaterials, canViewAudit, type StaffRole } from "@/lib/domain/access";
+import {
+  canManageCatalog,
+  canManageMaterials,
+  canViewAudit,
+  hasAdminAccess,
+  type StaffRole,
+} from "@/lib/domain/access";
 import { cn } from "@/lib/utils";
 
 export function AdminNav({ roles }: { roles: StaffRole[] }) {
@@ -20,9 +28,16 @@ export function AdminNav({ roles }: { roles: StaffRole[] }) {
   const isOwner = canViewAudit(roles);
   const isCatalog = canManageCatalog(roles);
   const isMaterials = canManageMaterials(roles);
+  const isOrderStaff = hasAdminAccess(roles);
 
   const items = [
     { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+    ...(isOrderStaff
+      ? [
+          { href: "/admin/orders", label: "Orders", icon: ClipboardList, exact: false },
+          { href: "/admin/payments", label: "Payments", icon: Wallet, exact: false },
+        ]
+      : []),
     ...(isCatalog
       ? [{ href: "/admin/products", label: "Catalog", icon: Package, exact: false }]
       : []),
