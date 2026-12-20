@@ -66,10 +66,16 @@ export default async function ProductsPage({
             Categories
           </Link>
           <Link
+            href="/admin/products/sku-labels"
+            className="inline-flex h-9 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
+          >
+            Generic SKU labels
+          </Link>
+          <Link
             href="/print/sku-labels"
             className="inline-flex h-9 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
           >
-            Print SKU labels
+            Print variant labels
           </Link>
           <Link
             href="/admin/products/new"

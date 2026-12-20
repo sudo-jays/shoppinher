@@ -35,15 +35,26 @@ export function NewOrderForm({
   variants,
   slots,
   today,
+  initialVariantId,
 }: {
   branchId: string;
   branchLabel: string;
   variants: VariantOption[];
   slots: SlotOption[];
   today: string;
+  initialVariantId?: string | null;
 }) {
+  const initialVariant =
+    variants.find((variant) => variant.id === initialVariantId) ?? variants[0];
   const [items, setItems] = useState<ItemRow[]>([
-    { key: 1, variantId: variants[0]?.id ?? "", qty: "1", unitPrice: String(variants[0]?.price ?? ""), overrideReason: "", overrideNote: "" },
+    {
+      key: 1,
+      variantId: initialVariant?.id ?? "",
+      qty: "1",
+      unitPrice: String(initialVariant?.price ?? ""),
+      overrideReason: "",
+      overrideNote: "",
+    },
   ]);
   const [nextKey, setNextKey] = useState(2);
   const [fulfillmentType, setFulfillmentType] = useState("pickup");

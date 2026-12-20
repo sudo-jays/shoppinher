@@ -43,6 +43,7 @@ describe("formatCode / parseCode", () => {
     expect(formatCode("PY", "270210", 108)).toBe("PY-270210-0108");
     expect(formatCode("CA", "270214", 3)).toBe("CA-270214-003");
     expect(formatCode("TR", "270213", 2)).toBe("TR-270213-002");
+    expect(formatCode("SL", "270210", 31)).toBe("SL-270210-0031");
   });
 
   it("grows the sequence beyond the minimum width without truncating", () => {

@@ -18,6 +18,10 @@ export default async function NewOrderPage({
   const { staff, branch } = await requireWorkingBranch();
   if (!hasAdminAccess(staff.roles)) redirect("/staff");
   const params = await searchParams;
+  const prefillVariant =
+    typeof params.variant === "string" && /^[0-9a-f-]{36}$/i.test(params.variant)
+      ? params.variant
+      : null;
 
   const [variantsResult, slotsResult, todayResult] = await Promise.all([
     query<{
@@ -95,6 +99,7 @@ export default async function NewOrderPage({
               variants={variants}
               slots={slots}
               today={today}
+              initialVariantId={prefillVariant}
             />
           )}
         </CardContent>

@@ -260,7 +260,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could. Phase shown in brackets.
 | FR-CAT-03 | Each product has ≥ 1 **variant** (size). Variant: auto **SKU** (see [§9.1](#91-identifier-formats)), name (e.g. "1 doz", "Small"), price, optional `price_max` (display "₱1,500–₱1,900"), `misc_cost`, active flag, sort order. A product without sizes has one variant named "Standard". [1A] | M |
 | FR-CAT-04 | **Recipe** per variant (**required unless the product is an add-on**): materials with quantity (fractional allowed, stock unit). Computed **unit cost** = Σ(qty × material cost) + `misc_cost`; editor shows cost, **margin %** and markup live while setting the price. [1A] | M |
 | FR-CAT-05 | Owner workflow: *Add product → category → variants → tick materials + quantities → see cost → set price → Save*. Active + visible products appear on the storefront and POS immediately. [1A] | M |
-| FR-CAT-06 | Every variant has a **QR code** (encodes its SKU URL). Owner/Cashier can print **SKU labels** (sheet of 18) for shelves, catalog binders, and counted add-ons. [1A] | M |
+| FR-CAT-06 | Every variant has a **QR code** (encodes its SKU URL). Owner/Cashier can print **variant SKU labels** and generate **generic tracked SKU labels** (`SL-…`): generic labels can be printed in batches before products exist, then a florist scans one and assigns the product/variant to add that unit to inventory; assigned labels are used for orders. Labels print tiled on selectable paper (half-letter 5.5×8.5, Letter 8.5×11, Folio 8.5×13, A4) with a dashed **cutout outline** around each QR code. [1A] | M |
 | FR-CAT-07 | Product **cards** (storefront & POS) show primary image, name, short description, price or range, badges ("Sold out", "Add-on", "Customizable", "Pre-order"). [1A] | M |
 | FR-CAT-08 | **Add-on products** (`is_addon`, e.g. cakes, stuffed toys, chocolates, balloons, cards — made in-house or bought) need **no recipe**; they use `manual_unit_cost` and **counted stock** per branch. Add-ons can be attached to a bouquet line or sold on their own. [1A] | M |
 | FR-CAT-09 | Owner/Cashier can toggle **Sold out** and edit **lead time** without editing anything else. [1A] | M |
@@ -536,9 +536,10 @@ Login → choose branch → checklist (Opening) → work via Scan/New Sale/Today
 | Payment | `PY-YYMMDD-NNNN` | `PY-270210-0108` | per day |
 | Cash advance | `CA-YYMMDD-NNN` | `CA-270214-003` | per day |
 | Transfer | `TR-YYMMDD-NNN` | `TR-270213-002` | per day |
+| Generic SKU label | `SL-YYMMDD-NNNN` | `SL-270210-0031` | per day |
 
 All counters come from a single Postgres function `next_code(scope, key)` using a row-locked `counters` table — no duplicates under load. Codes are uppercase, digits only after the prefix, recognized by regex:
-`^(SH|DL|PU|PY|CA|TR)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
+`^(SH|DL|PU|PY|CA|TR|SL)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR`, `SL` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
 
 **Why the batch is not in the Order No. (answer to "should we include a batch number?")**: the Order No. must never change, but an order's date/slot (its batch) can be rescheduled. Instead the **tag** carries the batch (color + letter) and a short **shelf code** (`B-17`) that is unique for that branch and day and is reassigned — with a "Tag outdated → reprint" flag — if the order is rescheduled.
 
@@ -560,6 +561,7 @@ All counters come from a single Postgres function `next_code(scope, key)` using 
 ### 9.3 Print media & approach
 
 - **All documents: half-letter 5.5 × 8.5 in, portrait.** Labels: half-letter **sticker paper**, printed as a grid. Any inkjet/laser printer that takes half-letter (color inkjet recommended for batch colors).
+- **Label paper exception (D-39):** SKU/unit label sheets may be printed on a user-selected standard paper size — half-letter 5.5×8.5 in, Letter 8.5×11 in, Folio 8.5×13 in, or A4 210×297 mm. The same fixed-size labels are **tiled** to fill the printable area of the chosen sheet. Every label has a dashed cut border and every QR code has a dashed **cutout outline** so labels/QRs can be trimmed cleanly.
 - Print from dedicated routes (`/print/...`) with CSS `@page { size: 5.5in 8.5in; margin: 0.25in }`; bulk print = one sheet after another. Label grids support **"start at position N"** to reuse partly used sticker sheets.
 - QR codes ≥ 0.8 in, error correction level M, with the code printed in text below.
 - Every print is logged (who, what, copies); reprints marked "REPRINT".
@@ -624,7 +626,10 @@ Shop logo, branch address & contact · **"ACKNOWLEDGEMENT RECEIPT — This is no
 Order No., shelf code, batch color band, fulfillment date/slot/type, items with variant, **recipe quantities**, customizations, reference image thumbnails, card message (full text, to be written/printed on the card), special instructions, florist sign-off. **No prices.**
 
 ### 9.8 Unit & SKU labels
-Unit label: QR (`/q/PU-…`), product + variant name, price, unit code, produced date. SKU label: QR (`/q/<SKU>`), product + variant name, price, SKU.
+- **Variant SKU label:** QR (`/q/<SKU>`), product + variant name, price, SKU. Printed from the catalog for shelves, binders and counted add-ons.
+- **Generic tracked SKU label:** QR (`/q/SL-…`) with the `SL-…` code only. Owner/Cashier generate a batch of labels (`SL-YYMMDD-NNNN`, tracked in `sku_labels` as `unassigned` → `assigned`/`void`) and print them in advance. When a florist finishes making a bouquet, they scan an unassigned label in the staff portal, pick the product/variant, and the system assigns that label, creates a serialized `product_units` entry (with a `PU-…` unit code, recipe-material consumption and a `finished_movements` `produced` row) in the working branch, and the label becomes the item's inventory QR. Scanning an assigned label can then add/identify that variant/unit when encoding orders (POS/mobile sale) or open its quick view.
+- **Unit label:** QR (`/q/PU-…`), product + variant name, price, unit code, produced date.
+- Label sheets are tiled on the selected paper size (half-letter, Letter, Folio or A4) with a dashed cut outline around each label and around each QR code (D-39).
 
 ---
 
@@ -732,6 +737,7 @@ erDiagram
 | `staff_invites` | id, user_id, token_hash (unique), expires_at, used_at, created_at, created_by |
 | `settings` | key (pk), value jsonb |
 | `counters` | scope, scope_key, last_value — PK (scope, scope_key) |
+| `sku_labels` | id, code (`SL-YYMMDD-NNNN`, unique), batch_id, status (`unassigned`/`assigned`/`void`), variant_id (nullable), product_unit_id (nullable), branch_id (nullable), assigned_at, assigned_by, created_at, created_by — generic pre-printed labels tracked from generation through assignment |
 | `audit_log` | id bigserial, at, actor_user_id, actor_kind (`staff`/`customer`/`system`), branch_id, table_name, row_id, action, old_data jsonb, new_data jsonb, reason — **insert-only** |
 | `print_log` | document, object_type, object_id, copies, is_reprint, printed_by, branch_id |
 | `scan_log` | code, context, result, user_id, branch_id |
@@ -1159,6 +1165,9 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | D-35 | **Fresh start**: the Vercel/Supabase build is archived (`archive/vercel-supabase-2026-12-20` branch/tag) and `main` restarts from docs + minimal scaffold + deployment tooling | Owner decision 2026-12-20 |
 | D-36 | **Auth is app-owned — no Auth.js/NextAuth, no OAuth, no public signup**: Node `scrypt` password hashes, opaque `shx_session` cookie stored SHA-256-hashed in `staff_sessions`, single-use invite tokens, roles/branches in SQL; customers never log in (tracking links + OTP only) | Owner planning session 2026-12-20 |
 | D-37 | **UI/UX direction**: modern minimalist e-commerce, light-first white/soft-neutral surfaces with the logo's magenta–purple gradient as the restrained accent (`#D81B7F` primary, `#E8127E`/`#B8349A` gradient, `#9B2C8F` text accent); Tailwind v4 + shadcn/ui on Base UI; full palette and usage rules in [docs/UI.md](UI.md) | Owner planning session 2026-12-20 (logo in `References/`) |
+| D-38 | **Generic tracked SKU labels (`SL-YYMMDD-NNNN`)**: labels are generated in batches (owner/cashier) and tracked in `sku_labels` before assignment; a florist scans an unassigned label, assigns product/variant and adds the unit to inventory (serialized unit + produced movement), and assigned labels are reused for orders/quick view. `SL` is reserved and handled by `next_code` like other transactional codes | Owner design change 2026-12-21 |
+| D-39 | **Label print paper exception**: SKU/unit label sheets print tiled on a user-selected paper size — half-letter 5.5×8.5 in, Letter 8.5×11 in, Folio 8.5×13 in, or A4 — overriding the half-letter-only default (D-11) for labels. Every label and every QR code gets a dashed cutout outline | Owner design change 2026-12-21 |
+| D-40 | **Staff portal first + permission-based modules + installable mobile app**: after login, cashier and florist land on the mobile staff portal (`/staff`) with modules filtered by their roles/permissions; the working branch is shown subtly in the top bar only (not a hero card). The app is installable to phone homescreen via web app manifest, icons and a minimal service worker (no offline mode in MVP) | Owner design change 2026-12-21 |
 
 ---
 
@@ -1200,6 +1209,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | 0.8 | 2026-12-20 | Fresh start after archiving the Vercel/Supabase build (archive branch/tag `archive-vercel-supabase-2026-12-20`): hosting fixed to local Linux VM (PostgreSQL + Nginx + Next.js under systemd) published at `shoppinher.app` through Cloudflare Tunnel (outbound-only, no open ports); scheduling via systemd timers (no `pg_cron`/`pg_net`); files on local disk (no buckets/signed URLs); deploy/backup scripts and VM runbook added; repo reset to docs + minimal scaffold + tooling; updated §1, §12.1–12.7, §13.3, §15, §16, D-02, D-33–D-35, I-01 |
 | 0.9 | 2026-12-20 | Vibe-coding docs finalized before build: added [STACK.md](STACK.md) (frameworks, installed vs planned, no Auth.js), [UI.md](UI.md) (palette from logo, minimalist ecommerce direction), [MVP.md](MVP.md) (MVP-0 landing → MVP-3 peak readiness); clarified stack rows (Base UI/shadcn, Zod + RHF, app-owned auth), added D-36 (app-owned auth, no Auth.js/NextAuth) and D-37 (UI direction), inserted landing page as build order step 2 and renumbered, added docs map/session workflow to AGENTS.md |
 | 0.10 | 2026-12-20 | MVP-0 implemented (FR-WEB-01 `coming_soon`): brand tokens in `globals.css`, minimalist landing at `/` with logo badge + Facebook CTA, site copy in `src/lib/site.ts`; added I-15 (official Facebook page URL) with a placeholder; documented the Docker evaluation (not adopted for MVP) in DEPLOYMENT.md and Debian 13 setup notes; Docker remains out of scope unless the owner overrides |
+| 0.11 | 2026-12-21 | Owner design change: added generic tracked SKU labels (`SL-YYMMDD-NNNN`, `sku_labels`, scan-to-assign to inventory, D-38), label print paper exception with Letter/Folio/A4 tiled sheets and QR/label cutout outlines (D-39), and staff portal landing/permission-filtered modules/subtle branch + installable homescreen app manifest/SW (D-40). Updated FR-CAT-06, §9.1, §9.3, §9.8, §11.2 |
 
 ---
 

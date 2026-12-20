@@ -1,70 +1,199 @@
-import { ClipboardCheck, Package, ScanLine, Wallet } from "lucide-react";
+import Link from "next/link";
+import {
+  Boxes,
+  ClipboardCheck,
+  ClipboardList,
+  Package,
+  PlusCircle,
+  ScanLine,
+  ScrollText,
+  Tags,
+  Users,
+  Wallet,
+} from "lucide-react";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
-import { ROLE_LABELS } from "@/lib/domain/access";
+import {
+  canManageCatalog,
+  canManageMaterials,
+  canViewAudit,
+  hasAdminAccess,
+  ROLE_LABELS,
+} from "@/lib/domain/access";
+import { cn } from "@/lib/utils";
 
 export const instant = false;
 
-const nextModules = [
-  {
-    title: "Scan & quick view",
-    description: "Scan order tags or unit codes",
-    icon: ScanLine,
-  },
-  {
-    title: "Production list",
-    description: "Today's orders by batch color",
-    icon: Package,
-  },
-  {
-    title: "Payments to verify",
-    description: "Check payment proofs and references",
-    icon: Wallet,
-  },
-  {
-    title: "Daily checklist",
-    description: "Opening, during and closing tasks",
-    icon: ClipboardCheck,
-  },
-];
+interface ModuleLink {
+  href: string | null;
+  label: string;
+  description: string;
+  icon: typeof ScanLine;
+  accent?: boolean;
+}
 
 export default async function StaffHomePage() {
-  const { staff, branch } = await requireWorkingBranch();
+  const { staff } = await requireWorkingBranch();
+  const isOwner = canViewAudit(staff.roles);
+  const isOrders = hasAdminAccess(staff.roles);
+  const isCatalog = canManageCatalog(staff.roles);
+  const isMaterials = canManageMaterials(staff.roles);
+
+  const modules: ModuleLink[] = [
+    {
+      href: "/staff/scan",
+      label: "Scan",
+      description: "Scan labels, SKUs & order QRs",
+      icon: ScanLine,
+      accent: true,
+    },
+    ...(isOrders
+      ? [
+          {
+            href: "/admin/orders",
+            label: "Orders",
+            description: "Find, filter & update orders",
+            icon: ClipboardList,
+          },
+          {
+            href: "/admin/orders/new",
+            label: "New order",
+            description: "Encode a Facebook/phone order",
+            icon: PlusCircle,
+          },
+          {
+            href: "/admin/payments",
+            label: "Payments",
+            description: "Verify & record payments",
+            icon: Wallet,
+          },
+        ]
+      : []),
+    ...(isOrders
+      ? [
+          {
+            href: "/admin/products/sku-labels",
+            label: "SKU labels",
+            description: "Generate generic label batches",
+            icon: Tags,
+          },
+        ]
+      : []),
+    ...(isMaterials
+      ? [
+          {
+            href: "/admin/materials",
+            label: "Materials",
+            description: "Stock, ledger & wastage",
+            icon: Boxes,
+          },
+        ]
+      : []),
+    ...(isCatalog
+      ? [
+          {
+            href: "/admin/products",
+            label: "Catalog",
+            description: "Products, variants & recipes",
+            icon: Package,
+          },
+        ]
+      : []),
+    ...(isOwner
+      ? [
+          {
+            href: "/admin/staff",
+            label: "Staff",
+            description: "Invites, roles & branches",
+            icon: Users,
+          },
+          {
+            href: "/admin/audit",
+            label: "Audit log",
+            description: "Recent tracked changes",
+            icon: ScrollText,
+          },
+        ]
+      : []),
+    {
+      href: null,
+      label: "Production",
+      description: "Batches, start & mark Ready",
+      icon: Package,
+    },
+    {
+      href: null,
+      label: "Checklist",
+      description: "Opening, during & closing tasks",
+      icon: ClipboardCheck,
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-2xl bg-brand-gradient p-[2px] shadow-sm">
-        <div className="rounded-[calc(1rem-2px)] bg-card px-5 py-4">
-          <p className="text-sm text-muted-foreground">Working branch</p>
-          <p className="mt-1 text-2xl font-semibold tracking-tight">{branch.code}</p>
-          <p className="text-sm text-muted-foreground">{branch.name}</p>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">
+            Hi, {staff.fullName.split(" ")[0]}
+          </h1>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {staff.roles.map((role) => (
+              <Badge key={role} variant="secondary">
+                {ROLE_LABELS[role]}
+              </Badge>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-card p-4 text-sm">
-        <p className="font-medium">{staff.fullName}</p>
-        <p className="mt-0.5 text-muted-foreground">
-          {staff.roles.map((role) => ROLE_LABELS[role]).join(" · ")}
-        </p>
-      </div>
-
       <div className="grid grid-cols-2 gap-3">
-        {nextModules.map((module) => {
+        {modules.map((module) => {
           const Icon = module.icon;
+          const content = (
+            <>
+              <span
+                className={cn(
+                  "flex size-11 items-center justify-center rounded-xl",
+                  module.accent
+                    ? "bg-brand-gradient text-white"
+                    : "bg-secondary text-brand-plum",
+                )}
+              >
+                <Icon className="size-5" aria-hidden="true" />
+              </span>
+              <span className="mt-3 block text-base font-semibold leading-tight">
+                {module.label}
+              </span>
+              <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                {module.description}
+              </span>
+            </>
+          );
+
+          if (!module.href) {
+            return (
+              <div
+                key={module.label}
+                aria-disabled="true"
+                className="min-h-[128px] rounded-2xl border border-border bg-card p-4 opacity-60"
+              >
+                {content}
+                <span className="mt-2 inline-block text-[11px] text-muted-foreground">
+                  Coming soon
+                </span>
+              </div>
+            );
+          }
+
           return (
-            <Card key={module.title} className="min-h-[128px] border border-border">
-              <CardHeader>
-                <CardTitle className="flex flex-col gap-2 text-base">
-                  <Icon className="size-6 text-brand-plum" aria-hidden="true" />
-                  {module.title}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground">{module.description}</p>
-                <p className="mt-2 text-xs text-muted-foreground">Coming soon</p>
-              </CardContent>
-            </Card>
+            <Link
+              key={module.label}
+              href={module.href}
+              className="min-h-[128px] rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors active:bg-secondary"
+            >
+              {content}
+            </Link>
           );
         })}
       </div>

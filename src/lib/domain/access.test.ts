@@ -39,9 +39,10 @@ describe("role helpers", () => {
 
   it("maps roles to a landing path", () => {
     expect(homePathForRoles(["owner"])).toBe("/admin");
-    expect(homePathForRoles(["cashier"])).toBe("/admin");
+    expect(homePathForRoles(["cashier"])).toBe("/staff");
     expect(homePathForRoles(["florist"])).toBe("/staff");
-    expect(homePathForRoles(["cashier", "florist"])).toBe("/admin");
+    expect(homePathForRoles(["cashier", "florist"])).toBe("/staff");
+    expect(homePathForRoles(["owner", "cashier"])).toBe("/admin");
   });
 
   it("normalizes email case and whitespace", () => {

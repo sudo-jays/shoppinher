@@ -47,9 +47,13 @@ export function canManageMaterials(roles: readonly StaffRole[]): boolean {
   return hasRole(roles, "owner") || hasRole(roles, "cashier");
 }
 
-/** Landing route after choosing a working branch. */
+/**
+ * Landing route after choosing a working branch (D-40):
+ * owners land on the desktop back office; cashiers and florists land on the
+ * mobile staff portal (their modules are permission-filtered there).
+ */
 export function homePathForRoles(roles: readonly StaffRole[]): "/admin" | "/staff" {
-  return hasAdminAccess(roles) ? "/admin" : "/staff";
+  return hasRole(roles, "owner") ? "/admin" : "/staff";
 }
 
 export interface BranchOption {

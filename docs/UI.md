@@ -52,13 +52,18 @@ The logo is a white circular badge with a serif "S" in a hot-pink → magenta-pu
 - Buttons: primary = magenta pill/rounded-lg with white text; secondary = white with border; ghost = text only.
 
 ### Staff mobile portal (`/staff`)
+- **Landing for cashiers and florists after login** (owners land on `/admin`); owners and cashiers can still open `/admin`.
 - Big tap targets (**≥ 48 px**), one primary action per screen, cards not tables, plain short labels, bottom-friendly actions; scan button prominent. Use the brand accent for the single primary action only.
+- **Modules are permission-filtered** by the staff member's roles (e.g. florist sees scan/assign labels, production, materials usage, checklists; cashier also sees orders, payments, materials; owner adds catalog, staff, audit). Don't show dead links for unavailable modules.
+- **Working branch is subtle**: show it as a small muted chip/label in the top bar (not a large hero card).
+- **Phone-friendly & installable**: responsive 375 px-first layout, `viewport` meta, web app manifest + icons + minimal service worker so staff can add Shoppinher to their homescreen (standalone display, no offline mode yet).
 
 ### Back office (`/admin`, desktop/tablet)
 - Left sidebar navigation, top bar with working branch + user menu, compact tables (TanStack Table later), status badges using semantic colors, filters in a single toolbar. Keep data dense but readable; brand accent for active nav item and primary action.
 
 ### Printouts
 - Half-letter (5.5×8.5 in) per DESIGN §9; black-first for legibility, logo optional; never rely on background colors that waste ink.
+- **Label sheets exception (D-39):** SKU/unit labels tile on the selected paper size (half-letter, Letter 8.5×11, Folio 8.5×13, A4). Each label has a dashed cut outline; each QR code has a dashed cutout outline for trimming.
 
 ## 4. Components
 
