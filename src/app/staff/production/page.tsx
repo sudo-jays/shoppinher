@@ -78,11 +78,19 @@ export default async function ProductionPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Production</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Confirmed orders for {branch.code} by date, batch color and shelf code.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">Production</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Confirmed orders for {branch.code} by date, batch color and shelf code.
+          </p>
+        </div>
+        <Link
+          href="/staff/display"
+          className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-4 text-sm font-medium"
+        >
+          Make display pieces
+        </Link>
       </div>
 
       {orders.length === 0 ? (
@@ -90,7 +98,8 @@ export default async function ProductionPage() {
           No confirmed orders waiting for production.
         </div>
       ) : (
-        orders.map((order) => {
+        <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start">
+        {orders.map((order) => {
           const items = itemsByOrder.get(order.id) ?? [];
           return (
             <div
@@ -184,7 +193,8 @@ export default async function ProductionPage() {
               ) : null}
             </div>
           );
-        })
+        })}
+        </div>
       )}
     </div>
   );

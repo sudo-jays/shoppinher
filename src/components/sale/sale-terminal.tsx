@@ -288,12 +288,7 @@ export function SaleTerminal({
   }
 
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-4",
-        layout === "desktop" && "lg:grid lg:grid-cols-[1fr_400px] lg:items-start",
-      )}
-    >
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[1fr_400px] lg:items-start lg:gap-6">
       {/* Left: scan + products */}
       <div className="flex flex-col gap-4">
         <div className="rounded-2xl border border-border bg-card p-4">
@@ -371,7 +366,7 @@ export function SaleTerminal({
             <div
               className={cn(
                 "mt-3 grid gap-2",
-                layout === "desktop" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1",
+                layout === "desktop" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1 sm:grid-cols-2",
               )}
             >
               {filteredVariants.slice(0, layout === "desktop" ? 60 : 20).map((variant) => (

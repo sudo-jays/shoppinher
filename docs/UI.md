@@ -59,6 +59,8 @@ The logo is a white circular badge with a serif "S" in a hot-pink → magenta-pu
 - **Modules are permission-filtered** by the staff member's roles (e.g. florist sees scan/assign labels, production, materials usage, checklists; cashier also sees orders, payments, materials; owner adds catalog, staff, audit). Don't show dead links for unavailable modules.
 - **Working branch is subtle**: show it as a small muted chip/label in the top bar (not a large hero card).
 - **Phone-friendly & installable**: responsive 375 px-first layout, `viewport` meta, web app manifest + icons + minimal service worker so staff can add Shoppinher to their homescreen (standalone display, no offline mode yet).
+- **Adaptive desktop (D-44):** on `lg` screens the staff portal switches to a wide container with a horizontal section nav, 4-column module cards, side-by-side sale terminal and multi-column order/production cards — not a stretched phone layout.
+- **Camera permission:** scanner checks the Permissions API first; if camera access is already granted it starts without prompting, otherwise the user taps *Start camera* once. Avoid auto-calling `getUserMedia` from an effect on every mount.
 
 ### Back office (`/admin`, desktop/tablet)
 - Left sidebar navigation, top bar with working branch + user menu, compact tables (TanStack Table later), status badges using semantic colors, filters in a single toolbar. Keep data dense but readable; brand accent for active nav item and primary action.

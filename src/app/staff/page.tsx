@@ -10,8 +10,10 @@ import {
   Settings,
   ShoppingBag,
   Tags,
+  Truck,
   Users,
   Wallet,
+  Wrench,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -148,6 +150,22 @@ export default async function StaffHomePage() {
       icon: Package,
     },
     {
+      href: "/staff/display",
+      label: "Make display",
+      description: "Produce & label display pieces",
+      icon: Wrench,
+    },
+    ...(isMaterials
+      ? [
+          {
+            href: "/staff/transfers",
+            label: "Transfers",
+            description: "Move stock between branches",
+            icon: Truck,
+          },
+        ]
+      : []),
+    {
       href: null,
       label: "Checklist",
       description: "Opening, during & closing tasks",
@@ -172,7 +190,7 @@ export default async function StaffHomePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {modules.map((module) => {
           const Icon = module.icon;
           const content = (
@@ -201,7 +219,7 @@ export default async function StaffHomePage() {
               <div
                 key={module.label}
                 aria-disabled="true"
-                className="min-h-[128px] rounded-2xl border border-border bg-card p-4 opacity-60"
+                className="min-h-[128px] rounded-2xl border border-border bg-card p-4 opacity-60 lg:min-h-[160px]"
               >
                 {content}
                 <span className="mt-2 inline-block text-[11px] text-muted-foreground">
@@ -215,7 +233,7 @@ export default async function StaffHomePage() {
             <Link
               key={module.label}
               href={module.href}
-              className="min-h-[128px] rounded-2xl border border-border bg-card p-4 shadow-sm transition-colors active:bg-secondary"
+              className="min-h-[128px] rounded-2xl border border-border bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md active:bg-secondary lg:min-h-[160px] lg:p-5"
             >
               {content}
             </Link>

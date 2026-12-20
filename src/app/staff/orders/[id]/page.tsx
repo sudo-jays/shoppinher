@@ -129,8 +129,8 @@ export default async function StaffOrderQuickView({
   });
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
+    <div className="flex flex-col gap-4 lg:mx-auto lg:max-w-5xl lg:grid lg:grid-cols-[1fr_340px] lg:items-start lg:gap-6">
+      <div className="lg:col-span-2">
         <Link
           href="/staff/orders"
           className="text-sm text-brand-plum underline-offset-4 hover:underline"
@@ -141,6 +141,7 @@ export default async function StaffOrderQuickView({
 
       <PageNotice notice={firstParam(queryParams.notice)} error={firstParam(queryParams.error)} />
 
+      <div className="flex flex-col gap-4">
       <div
         className="rounded-2xl border border-border bg-card p-4 shadow-sm"
         style={{ borderTopWidth: 6, borderTopColor: order.slot_color ?? "#D81B7F" }}
@@ -235,6 +236,9 @@ export default async function StaffOrderQuickView({
         </div>
       ) : null}
 
+      </div>
+
+      <div className="flex flex-col gap-4">
       <div className="rounded-2xl border border-border bg-card p-4">
         <h2 className="text-sm font-semibold">Update status</h2>
         <div className="mt-3">
@@ -242,7 +246,7 @@ export default async function StaffOrderQuickView({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 lg:flex-col">
         <Link
           href={`/print/order-form?order=${order.id}`}
           className="inline-flex min-h-12 items-center rounded-xl border border-border bg-background px-4 text-sm font-medium"
@@ -271,6 +275,7 @@ export default async function StaffOrderQuickView({
             </Link>
           </>
         ) : null}
+      </div>
       </div>
     </div>
   );

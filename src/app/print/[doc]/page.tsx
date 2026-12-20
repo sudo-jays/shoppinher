@@ -10,6 +10,7 @@ import { PrintButton } from "./print-button";
 import { OrderFormPrint } from "./order-form-print";
 import { ReceiptPrint } from "./receipt-print";
 import { TagsPrint } from "./tags-print";
+import { TransferSlipPrint } from "./transfer-slip-print";
 
 export const instant = false;
 
@@ -55,6 +56,15 @@ interface GenericLabelRow {
   status: string;
 }
 
+interface UnitLabelRow {
+  id: string;
+  unit_code: string;
+  produced_at: Date | string;
+  product_name: string;
+  variant_name: string;
+  price: string;
+}
+
 export default async function PrintDocPage({
   params,
   searchParams,
@@ -71,7 +81,11 @@ export default async function PrintDocPage({
   if (doc === "order-form") {
     return <OrderFormPrint staff={staff} searchParams={sp} />;
   }
-  if (doc !== "sku-labels") notFound();
+  if (doc === "transfer-slip") {
+    return <TransferSlipPrint staff={staff} searchParams={sp} />;
+  }
+  if (doc !== "sku-labels" && doc !== "unit-labels") notFound();
+  const isUnitLabels = doc === "unit-labels";
 
   const paperKeyRaw = typeof sp.paper === "string" ? sp.paper : "letter";
   const paperKey: PaperKey = paperKeyRaw in PAPERS ? (paperKeyRaw as PaperKey) : "letter";
@@ -83,13 +97,39 @@ export default async function PrintDocPage({
   const variantFilter =
     typeof sp.variant === "string" && UUID_RE.test(sp.variant) ? sp.variant : null;
   const batchFilter = typeof sp.batch === "string" && UUID_RE.test(sp.batch) ? sp.batch : null;
+  const unitFilter = typeof sp.unit === "string" && UUID_RE.test(sp.unit) ? sp.unit : null;
 
   const rawStart = Number(typeof sp.start === "string" ? sp.start : "1");
   const start =
     Number.isInteger(rawStart) && rawStart >= 1 && rawStart <= perSheet ? rawStart : 1;
 
   let labels: LabelItem[] = [];
-  if (batchFilter) {
+  if (isUnitLabels) {
+    const { rows: unitRows } = await query<UnitLabelRow>(
+      `select pu.id, pu.unit_code, pu.produced_at, p.name as product_name,
+              v.name as variant_name, v.price
+       from product_units pu
+       join product_variants v on v.id = pu.variant_id
+       join products p on p.id = v.product_id
+       where pu.branch_id = $1
+         and ($2::uuid is null or pu.production_batch_id = $2::uuid)
+         and ($3::uuid is null or pu.id = $3::uuid)
+       order by pu.unit_code`,
+      [branch.id, batchFilter, unitFilter],
+    );
+    labels = await Promise.all(
+      unitRows.map(async (unit) => ({
+        key: unit.id,
+        qrSvg: await QRCode.toString(
+          `${serverEnv.siteUrl.replace(/\/$/, "")}/q/${unit.unit_code}`,
+          { type: "svg", margin: 0, errorCorrectionLevel: "M" },
+        ),
+        title: unit.unit_code,
+        subtitle: `${unit.product_name} — ${unit.variant_name}`,
+        meta: `${formatPeso(Number(unit.price))} · ${new Date(unit.produced_at).toLocaleDateString("en-PH", { timeZone: "Asia/Manila" })}`,
+      })),
+    );
+  } else if (batchFilter) {
     const { rows: labelRows } = await query<GenericLabelRow>(
       `select id, code, status from sku_labels
        where batch_id = $1 and status <> 'void'
@@ -142,11 +182,15 @@ export default async function PrintDocPage({
   }
   if (sheets.length === 0) sheets.push([]);
 
-  const backHref = batchFilter
-    ? "/admin/products/sku-labels"
-    : productFilter
-      ? `/admin/products/${productFilter}`
-      : "/admin/products";
+  const backHref = isUnitLabels
+    ? batchFilter
+      ? "/staff/display"
+      : "/staff/production"
+    : batchFilter
+      ? "/admin/products/sku-labels"
+      : productFilter
+        ? `/admin/products/${productFilter}`
+        : "/admin/products";
 
   const pageCss = `
     @page { size: ${paper.width}in ${paper.height}in; margin: ${PAGE_MARGIN_IN}in; }
@@ -162,7 +206,11 @@ export default async function PrintDocPage({
       <div className="no-print mx-auto mb-4 flex max-w-4xl flex-wrap items-end gap-3 rounded-xl border border-border bg-background p-4 text-sm">
         <div>
           <h1 className="font-heading text-lg font-semibold">
-            {batchFilter ? "Generic SKU labels" : "Variant SKU labels"}
+            {isUnitLabels
+              ? "Unit labels (display pieces)"
+              : batchFilter
+                ? "Generic SKU labels"
+                : "Variant SKU labels"}
           </h1>
           <p className="text-muted-foreground">
             {paper.label} · {cols} × {rows} = {perSheet} per sheet · {labels.length} label(s) ·{" "}
@@ -173,6 +221,7 @@ export default async function PrintDocPage({
           {productFilter ? <input type="hidden" name="product" value={productFilter} /> : null}
           {variantFilter ? <input type="hidden" name="variant" value={variantFilter} /> : null}
           {batchFilter ? <input type="hidden" name="batch" value={batchFilter} /> : null}
+          {unitFilter ? <input type="hidden" name="unit" value={unitFilter} /> : null}
           <div className="flex flex-col gap-1">
             <label htmlFor="paper" className="text-xs text-muted-foreground">
               Paper size

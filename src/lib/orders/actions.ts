@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { hasAdminAccess, normalizeEmail } from "@/lib/domain/access";
+import { extractScanCode } from "@/lib/domain/codes";
 import { roundMoney, variantUnitCost, type RecipeLine } from "@/lib/domain/costing";
 import {
   lineTotal,
@@ -689,4 +690,123 @@ export async function requestBalanceAction(formData: FormData): Promise<void> {
   }
   revalidatePath(back);
   done(back, "Balance request logged. Copy the Messenger message to send it.");
+}
+
+export async function fulfillItemFromUnitAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const orderItemId = str(formData, "order_item_id");
+  const unitCodeRaw = str(formData, "unit_code");
+  const back = orderId ? `/admin/orders/${orderId}` : "/admin/orders";
+  if (!UUID_RE.test(orderId) || !UUID_RE.test(orderItemId)) fail(back, "Missing order item.");
+  const code = extractScanCode(unitCodeRaw);
+  if (!code) fail(back, "Scan a valid unit label QR (PU-… or assigned SL-…).");
+
+  try {
+    await withTransaction(async (client) => {
+      const orderResult = await client.query<{
+        id: string;
+        branch_id: string;
+        status: string;
+      }>(`select id, branch_id, status from orders where id = $1 for update`, [orderId]);
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      if (!["confirmed", "in_production"].includes(order.status)) {
+        throw new Error("Fulfill from stock before marking the order Ready.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
+
+      const itemResult = await client.query<{
+        id: string;
+        variant_id: string | null;
+        qty: string;
+        fulfillment_mode: string;
+      }>(
+        `select id, variant_id, qty, fulfillment_mode from order_items
+         where id = $1 and order_id = $2 for update`,
+        [orderItemId, orderId],
+      );
+      const item = itemResult.rows[0];
+      if (!item) throw new Error("Order item not found.");
+      if (item.fulfillment_mode === "from_unit") {
+        throw new Error("This line is already fulfilled by a unit.");
+      }
+      if (Number(item.qty) !== 1) {
+        throw new Error("Fulfill-from-unit works on lines with quantity 1.");
+      }
+
+      let unitId: string | null = null;
+      if (code.startsWith("SL-")) {
+        const label = await client.query<{ product_unit_id: string | null }>(
+          `select product_unit_id from sku_labels where code = $1 and status = 'assigned'`,
+          [code],
+        );
+        unitId = label.rows[0]?.product_unit_id ?? null;
+      } else {
+        const direct = await client.query<{ id: string }>(
+          `select id from product_units where unit_code = $1`,
+          [code],
+        );
+        unitId = direct.rows[0]?.id ?? null;
+      }
+      if (!unitId) throw new Error("Unit not found for that code.");
+
+      const unitResult = await client.query<{
+        id: string;
+        unit_code: string;
+        variant_id: string;
+        branch_id: string;
+        status: string;
+        unit_cost: string;
+      }>(
+        `select id, unit_code, variant_id, branch_id, status, unit_cost
+         from product_units where id = $1 for update`,
+        [unitId],
+      );
+      const unit = unitResult.rows[0];
+      if (!unit) throw new Error("Unit not found.");
+      if (unit.variant_id !== item.variant_id) {
+        throw new Error("That unit does not match this line's variant.");
+      }
+      if (unit.branch_id !== order.branch_id) {
+        throw new Error("That unit belongs to another branch.");
+      }
+      if (unit.status !== "in_stock") {
+        throw new Error(`Unit is not available (${unit.status}).`);
+      }
+
+      await client.query(
+        `update order_items set fulfillment_mode = 'from_unit', product_unit_id = $2,
+           unit_cost_snap = $3, item_status = 'ready' where id = $1`,
+        [orderItemId, unit.id, unit.unit_cost],
+      );
+      await client.query(
+        `delete from order_item_materials where order_item_id = $1`,
+        [orderItemId],
+      );
+      await client.query(
+        `update product_units set status = 'sold', sold_order_item_id = $2 where id = $1`,
+        [unit.id, orderItemId],
+      );
+      await client.query(
+        `insert into finished_movements (
+           branch_id, variant_id, product_unit_id, type, qty, unit_cost, ref_type, ref_id, created_by
+         ) values ($1,$2,$3,'sold',-1,$4,'order_item',$5,$6)`,
+        [order.branch_id, item.variant_id, unit.id, unit.unit_cost, orderItemId, session.userId],
+      );
+      await client.query(
+        `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
+         values ($1, 'fulfilled_from_unit', $2, $3, 'staff', $4)`,
+        [orderId, unit.unit_code, "Item fulfilled from display stock", session.userId],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not fulfill the item from stock."));
+  }
+  revalidatePath(back);
+  revalidatePath(`/staff/orders/${orderId}`);
+  done(back, "Item fulfilled from display unit.");
 }

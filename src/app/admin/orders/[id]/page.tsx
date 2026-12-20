@@ -19,6 +19,7 @@ import {
 } from "@/lib/domain/statusGates";
 import { serverEnv } from "@/lib/env";
 import {
+  fulfillItemFromUnitAction,
   recordPaymentAction,
   reassignOrderScheduleAction,
   requestBalanceAction,
@@ -121,10 +122,16 @@ export default async function OrderDetailPage({
         line_total: string;
         unit_cost_snap: string;
         item_status: string;
+        fulfillment_mode: string;
+        unit_code: string | null;
       }>(
-        `select id, product_name_snap, variant_name_snap, sku_snap, qty, catalog_price,
-                unit_price, override_reason, override_note, line_total, unit_cost_snap, item_status
-         from order_items where order_id = $1 order by created_at, id`,
+        `select oi.id, oi.product_name_snap, oi.variant_name_snap, oi.sku_snap, oi.qty,
+                oi.catalog_price, oi.unit_price, oi.override_reason, oi.override_note,
+                oi.line_total, oi.unit_cost_snap, oi.item_status, oi.fulfillment_mode,
+                pu.unit_code
+         from order_items oi
+         left join product_units pu on pu.id = oi.product_unit_id
+         where oi.order_id = $1 order by oi.created_at, oi.id`,
         [id],
       ),
       query<{
@@ -551,6 +558,34 @@ export default async function OrderDetailPage({
                           {item.override_note ? ` — ${item.override_note}` : ""} (catalog{" "}
                           {formatPeso(Number(item.catalog_price))})
                         </p>
+                      ) : null}
+                      <p className="text-xs text-muted-foreground">
+                        {item.fulfillment_mode}
+                        {item.unit_code ? ` · unit ${item.unit_code}` : ""}
+                      </p>
+                      {item.fulfillment_mode !== "from_unit" &&
+                      Number(item.qty) === 1 &&
+                      ["confirmed", "in_production"].includes(order.status) ? (
+                        <form
+                          action={fulfillItemFromUnitAction}
+                          className="mt-2 flex flex-wrap items-center gap-2"
+                        >
+                          <input type="hidden" name="order_id" value={order.id} />
+                          <input type="hidden" name="order_item_id" value={item.id} />
+                          <input
+                            name="unit_code"
+                            required
+                            placeholder="Scan PU-… / SL-…"
+                            aria-label={`Unit code for ${item.product_name_snap}`}
+                            className="h-9 w-44 rounded-lg border border-input bg-background px-2 font-mono text-xs"
+                          />
+                          <button
+                            type="submit"
+                            className="h-9 rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted"
+                          >
+                            Fulfill from unit
+                          </button>
+                        </form>
                       ) : null}
                     </td>
                     <td className="px-2 py-2.5">{Number(item.qty)}</td>
