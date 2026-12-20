@@ -60,7 +60,7 @@ git clone https://github.com/sudo-jays/shoppinher.git /tmp/shoppinher
 sudo bash /tmp/shoppinher/scripts/provision.sh
 ```
 
-After that, only the Cloudflare Tunnel browser login remains (see [docs/DEPLOYMENT.md §6](docs/DEPLOYMENT.md#6-cloudflare-tunnel)). Everyday deploys:
+For local network testing before Cloudflare has a domain, add `--lan` (Nginx also listens on the VM LAN IP; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#local-lan-testing-before-cloudflare)). After that, only the Cloudflare Tunnel browser login remains (see [docs/DEPLOYMENT.md §6](docs/DEPLOYMENT.md#6-cloudflare-tunnel)). Everyday deploys:
 
 ```bash
 bash scripts/deploy.sh

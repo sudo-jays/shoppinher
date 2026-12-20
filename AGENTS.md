@@ -79,7 +79,7 @@ This file is the **canonical instruction file** for every AI session (any agent/
 - `npm run dev` · `npm run lint` · `npm run typecheck` · `npm test` · `npm run build` · `npm run start`
 - `npm run db:migrate` (apply pending `db/migrations/` SQL files against `DATABASE_URL`)
 - `bash scripts/deploy.sh` (VM: pull → `npm ci` → migrate → build → restart → health check; `--no-pull`, `--no-migrate`)
-- `sudo bash scripts/provision.sh` (fresh Debian VM: install/configure packages, Node, cloudflared, app user, PostgreSQL, Nginx, systemd, first deploy + backup test; `--no-deploy`, `--no-backup`)
+- `sudo bash scripts/provision.sh` (fresh Debian VM: install/configure packages, Node, cloudflared, app user, PostgreSQL, Nginx, systemd, first deploy + backup test; `--no-deploy`, `--no-backup`, `--lan` for temporary local-network Nginx)
 - `bash scripts/backup.sh` (VM: `pg_dump` + retention + optional GPG/rclone)
 
 ## Root files — what's tracked vs generated

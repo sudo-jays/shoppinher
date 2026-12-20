@@ -10,6 +10,7 @@
 # Options:
 #   --no-deploy   install and configure only (skip first deploy + health checks)
 #   --no-backup   skip the backup smoke test
+#   --lan         also listen on the VM LAN IP (for local testing; default is loopback only)
 set -euo pipefail
 
 APP_USER="shoppinher"
@@ -24,10 +25,12 @@ DB_USER="shoppinher"
 
 DO_DEPLOY=1
 DO_BACKUP=1
+DO_LAN=0
 for arg in "$@"; do
   case "$arg" in
     --no-deploy) DO_DEPLOY=0 ;;
     --no-backup) DO_BACKUP=0 ;;
+    --lan) DO_LAN=1 ;;
     -h|--help)
       sed -n '2,13p' "$0"
       exit 0
@@ -143,6 +146,15 @@ echo "==> Configuring Nginx"
 rm -f /etc/nginx/sites-enabled/default
 install -m 0644 "$APP_DIR/deploy/nginx/shoppinher.app.conf" /etc/nginx/sites-available/shoppinher.app.conf
 ln -sfn /etc/nginx/sites-available/shoppinher.app.conf /etc/nginx/sites-enabled/shoppinher.app.conf
+if [ "$DO_LAN" -eq 1 ]; then
+  LAN_IP="${LAN_IP:-$(hostname -I | awk '{print $1}')}"
+  if [ -z "$LAN_IP" ]; then
+    echo "ERROR: could not detect the LAN IP; set LAN_IP=<address>." >&2
+    exit 1
+  fi
+  sed -i "s|^[[:space:]]*listen 127.0.0.1:80;|    listen 127.0.0.1:80;\n    listen ${LAN_IP}:80;|" /etc/nginx/sites-available/shoppinher.app.conf
+  echo "    LAN listener enabled on ${LAN_IP}:80 (temporary local testing)"
+fi
 nginx -t
 systemctl enable nginx
 systemctl restart nginx
@@ -168,6 +180,10 @@ if [ "$DO_DEPLOY" -eq 1 ]; then
   curl -fsS --max-time 5 http://127.0.0.1:3000/api/health >/dev/null
   curl -fsS --max-time 5 -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health >/dev/null
   echo "    app (127.0.0.1:3000) and nginx (127.0.0.1:80) health checks passed"
+  if [ "$DO_LAN" -eq 1 ]; then
+    curl -fsS --max-time 5 "http://${LAN_IP}/api/health" >/dev/null
+    echo "    LAN health check passed (http://${LAN_IP}/)"
+  fi
 fi
 
 if [ "$DO_BACKUP" -eq 1 ] && [ -d "$APP_DIR/node_modules" ]; then
@@ -190,3 +206,9 @@ Remaining one-time owner step: Cloudflare Tunnel (needs a browser login).
 Then verify from outside:
   curl -fsS https://shoppinher.app/api/health
 EOF
+
+if [ "$DO_LAN" -eq 1 ]; then
+  echo
+  echo "Local LAN testing enabled: http://${LAN_IP}/"
+  echo "Re-run without --lan (and restart nginx) to restore loopback-only production config."
+fi

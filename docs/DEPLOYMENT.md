@@ -32,7 +32,21 @@ sudo bash /tmp/shoppinher/scripts/provision.sh
 - Nginx (removes the default site; binds loopback only), the `shoppinher` systemd unit, backup service/timer and the deploy sudoers rule;
 - `scripts/deploy.sh` (pull → `npm ci` → migrate → build → restart → health checks), a backup smoke test, and local health checks on `127.0.0.1:3000` and through Nginx on `127.0.0.1:80`.
 
-Options: `--no-deploy`, `--no-backup`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
+Options: `--no-deploy`, `--no-backup`, `--lan`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
+
+### Local LAN testing (before Cloudflare)
+
+Until the domain/Tunnel is ready, expose Nginx on the VM's LAN IP for testing from the local network:
+
+```bash
+sudo bash /opt/shoppinher/scripts/provision.sh --lan --no-deploy --no-backup
+```
+
+(or pass `--lan` to the fresh-VM quick start). This adds `listen <LAN_IP>:80;` to the installed Nginx site; Next.js (`127.0.0.1:3000`) and PostgreSQL (`127.0.0.1:5432`) stay loopback-only. Open `http://<VM-LAN-IP>/` from a device on the same LAN. To restore the production loopback-only config, re-run without `--lan` (which reinstalls the repo config and restarts Nginx):
+
+```bash
+sudo bash /opt/shoppinher/scripts/provision.sh --no-deploy --no-backup
+```
 
 ## 1. Prerequisites
 
@@ -220,7 +234,7 @@ Scheduled jobs (DESIGN §12.4) are systemd timers in `deploy/systemd/` calling s
 
 ## 13. Security checklist
 
-- [ ] Firewall default-deny inbound; no ports 80/443/5432/3000 exposed publicly (SSH restricted to trusted IPs/LAN).
+- [ ] Firewall default-deny inbound; no ports 80/443/5432/3000 exposed publicly (SSH restricted to trusted IPs/LAN). During temporary `--lan` testing, port 80 answers only on the VM's LAN IP; remove the LAN listener (re-run provisioning without `--lan`) before go-live.
 - [ ] PostgreSQL bound to `localhost` only.
 - [ ] Next.js bound to `127.0.0.1:3000`, Nginx bound to `127.0.0.1:80`.
 - [ ] `.env.local` and `/etc/cloudflared/*.json` are `chmod 600`, owned by the app/root respectively.
