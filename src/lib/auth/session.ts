@@ -37,9 +37,7 @@ export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
 
   const profile = profileRes.data;
   const roles = profile?.is_active
-    ? (rolesRes.data ?? [])
-        .map((r) => r.role as StaffRole)
-        .filter((r): r is StaffRole => STAFF_ROLES.includes(r))
+    ? (rolesRes.data ?? []).map((r) => r.role).filter((r): r is StaffRole => STAFF_ROLES.includes(r))
     : [];
 
   let branches: Branch[] = [];
@@ -57,7 +55,7 @@ export const getStaffContext = cache(async (): Promise<StaffContext | null> => {
         .select("branch:branches!inner(id, code, name, is_active)")
         .eq("user_id", userId);
       branches = (data ?? [])
-        .map((row) => row.branch as unknown as Branch & { is_active: boolean })
+        .map((row) => row.branch)
         .filter((b) => b.is_active)
         .map(({ id, code, name }) => ({ id, code, name }))
         .sort((a, b) => a.code.localeCompare(b.code));

@@ -11,8 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:link": "supabase link --project-ref lflrxbadwqbxlnguygwm",
-    "db:push": "supabase db push",
-    "db:types": "supabase gen types typescript --linked --schema public > src/lib/db/database.types.ts"
+    "db:push": "supabase db push --remote",
+    "db:types": "supabase gen types typescript --remote --schema public > src/lib/db/database.types.ts",
+    "db:push:dry": "supabase db push --remote --dry-run"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

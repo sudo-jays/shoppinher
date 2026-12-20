@@ -31,7 +31,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **Supabase clients**: `src/lib/db/server.ts` (user session, RLS applies) for staff features; `src/lib/db/admin.ts` (secret key, bypasses RLS) only for trusted server code such as customer-facing handlers and cron after validating input. Never import either into client components; use `src/lib/db/client.ts` in the browser.
 - **Business logic** that must be correct (pricing, totals, costing, codes, status gates, payment rules) lives in pure functions in `src/lib/domain/*` with Vitest tests, or in SQL functions when atomicity matters. UI never re-implements it.
 - **Never trust client totals**: recompute on the server/DB.
-- **Database changes only via migrations** in `supabase/migrations/` (`YYYYMMDDHHMMSS_name.sql`). Every new table: RLS enabled, policies using `is_staff()`, `has_role()`, `is_owner()`, `in_branch()`; audit trigger `audit_trigger('<pk>')` for business tables; `updated_at` trigger where applicable. Transactional rows are never deleted (void/reverse instead).
+- **Database changes only via migrations** in `supabase/migrations/` (`YYYYMMDDHHMMSS_name.sql`). Every new table: RLS enabled, policies using `is_staff()`, `has_role()`, `is_owner()`, `in_branch()`; **explicit `grant ... to authenticated`** for the operations its policies allow (this project does not auto-grant; `service_role` is covered by default privileges, `anon` gets nothing unless a public view needs it); audit trigger `audit_trigger('<pk>')` for business tables; `updated_at` trigger where applicable. Transactional rows are never deleted (void/reverse instead).
+- **No local Supabase/Docker.** Supabase CLI v3 targets a local stack by default — always pass `--remote` (use the npm `db:*` scripts).
 - **Codes** (`SH-…`, `PU-…`, SKUs) are issued only by the SQL `next_code()` / `next_counter()` functions; `src/lib/domain/codes.ts` formats and parses them.
 - **Dates**: business dates use `Asia/Manila`. Money is `numeric(12,2)` PHP.
 - **Staff mobile screens**: big tap targets (≥ 48 px), one primary action per screen, cards not tables, plain short labels.
@@ -39,4 +40,4 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Commands
 - `npm run dev` · `npm run lint` · `npm run typecheck` · `npm test` · `npm run build`
-- `npm run db:push` (apply migrations to the linked Supabase project) · `npm run db:types` (regenerate `src/lib/db/database.types.ts`)
+- `npm run db:push:dry` / `npm run db:push` (preview/apply migrations on the hosted project) · `npm run db:types` (regenerate `src/lib/db/database.types.ts`)

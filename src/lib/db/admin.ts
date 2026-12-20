@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { publicEnv } from "@/lib/env";
+import type { Database } from "@/lib/db/database.types";
 
 /**
  * Supabase client with the SECRET key. Bypasses RLS.
@@ -13,7 +14,7 @@ export function createAdminClient() {
   if (!secretKey) {
     throw new Error("Missing environment variable SUPABASE_SECRET_KEY. See .env.example.");
   }
-  return createSupabaseClient(publicEnv.supabaseUrl, secretKey, {
+  return createSupabaseClient<Database>(publicEnv.supabaseUrl, secretKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

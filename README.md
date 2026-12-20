@@ -16,11 +16,12 @@ Next.js 16 (App Router, TypeScript) · Supabase (Postgres, Auth, Storage) · Tai
 2. `npm install`
 3. Copy `.env.example` to `.env.local` and fill in the Supabase URL, publishable key and secret key
    (Supabase Dashboard → Project Settings → API Keys).
-4. Link and migrate the database:
+4. Link and migrate the hosted database (no Docker/local database is used — all commands target the hosted project):
    ```bash
    npx supabase login          # opens a browser
-   npm run db:link             # asks for the database password
-   npm run db:push             # applies supabase/migrations
+   npm run db:link             # links project lflrxbadwqbxlnguygwm
+   npm run db:push:dry         # preview pending migrations
+   npm run db:push             # apply them (asks for confirmation)
    ```
 5. In Supabase Dashboard → Authentication:
    - **Sign In / Providers → Email**: turn **off** "Allow new users to sign up" (staff are added by the owner).
@@ -34,8 +35,8 @@ Next.js 16 (App Router, TypeScript) · Supabase (Postgres, Auth, Storage) · Tai
 | `npm run dev` | Start the dev server |
 | `npm run build` | Production build |
 | `npm run lint` / `npm run typecheck` / `npm test` | Quality checks (also run in GitHub Actions) |
-| `npm run db:push` | Apply new migrations to the linked Supabase project |
-| `npm run db:types` | Regenerate TypeScript types from the database |
+| `npm run db:push:dry` / `npm run db:push` | Preview / apply new migrations on the hosted Supabase project |
+| `npm run db:types` | Regenerate TypeScript types from the hosted database |
 
 ## Branches & deployments
 
