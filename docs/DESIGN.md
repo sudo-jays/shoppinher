@@ -1,0 +1,1327 @@
+# Shoppinher — System Design Document
+
+| | |
+|---|---|
+| **Product** | Shoppinher Storefront + Shop Management System (Orders, POS, Inventory, Delivery, Finance, Staff Portal) |
+| **Business** | Shoppinher — floral crafts & personalized gifts, Roxas City, Capiz, PH |
+| **Document status** | **v0.5 — Baseline for build.** All design questions resolved (see [Decision Log](#17-decision-log)). |
+| **Last updated** | 2026-12-20 |
+| **Source inputs** | `notes.txt`, owner answers (2026-12-20), `References/Shoppinher_OrderingSys.accdb` (legacy MS Access), `References/Dec. 2026_Shoppinher_Sales Monitoring Report.xlsx` (Excel tracker) |
+
+> **How to use this document.** This is the single source of truth for vibe coding. Every requirement has an ID (e.g. `FR-ORD-03`) — reference IDs in prompts ("implement FR-ORD-03 to FR-ORD-07 per §11.2"). When something changes: update the section, add/modify a row in the [Decision Log](#17-decision-log), and add a [Change Log](#19-change-log) entry. Items in [§18 Pre-Launch Inputs](#18-pre-launch-inputs-checklist) are *data to enter*, not design decisions — the system works with placeholders until they're provided.
+
+---
+
+## Table of Contents
+
+1. [Executive Summary](#1-executive-summary)
+2. [Review of the Notes & Legacy Systems](#2-review-of-the-notes--legacy-systems)
+3. [Goals, Non-Goals & Success Metrics](#3-goals-non-goals--success-metrics)
+4. [Users, Roles & Permissions](#4-users-roles--permissions)
+5. [Branches](#5-branches)
+6. [Scope & Module Map](#6-scope--module-map)
+7. [Functional Requirements](#7-functional-requirements)
+8. [Key Workflows](#8-key-workflows)
+9. [Identifiers, QR Codes, Tags & Printouts](#9-identifiers-qr-codes-tags--printouts)
+10. [Status Models & Gates](#10-status-models--gates)
+11. [Data Model](#11-data-model)
+12. [Architecture & Tech Stack](#12-architecture--tech-stack)
+13. [Security, Privacy & Compliance](#13-security-privacy--compliance)
+14. [Non-Functional Requirements](#14-non-functional-requirements)
+15. [Delivery Roadmap](#15-delivery-roadmap)
+16. [Vibe-Coding Playbook & Build Order](#16-vibe-coding-playbook--build-order)
+17. [Decision Log](#17-decision-log)
+18. [Pre-Launch Inputs Checklist](#18-pre-launch-inputs-checklist)
+19. [Change Log](#19-change-log)
+20. [Appendix A — Seed Data](#appendix-a--seed-data)
+21. [Appendix B — Legacy Field Mapping](#appendix-b--legacy-field-mapping)
+22. [Appendix C — Glossary](#appendix-c--glossary)
+
+---
+
+## 1. Executive Summary
+
+Shoppinher runs today on a Facebook page (orders via chat), handwritten in-store records, a legacy MS Access order form, and a 34-tab monthly Excel workbook. This breaks down in peak seasons (Valentine's, Mother's Day, graduations, All Souls', Christmas) when hundreds of orders arrive within days.
+
+We are building **one web application** with three faces:
+
+1. **Back Office (desktop/tablet)** — unified orders for **Website, Facebook and Walk-in**, POS, payment verification, product catalog with **SKUs & QR codes**, materials inventory with recipes, finished-goods stock with **per-piece QR labels**, delivery & rider payments with **claim stubs**, cash drawer with **audited cash advances**, printouts (half-letter), and reports.
+2. **Staff Mobile Portal (phone)** — big-button screens for non-technical staff: **scan QR** to open orders or sell products, record in-store sales, update order status, and a **daily workflow checklist**.
+3. **Storefront (public, phone-first)** — database-driven catalog, ordering (pre-made or custom-quoted), QR payments (GCash/Maribank/BDO) with reference submission, **email OTP** verification, **map pin** for delivery, and no-account **magic-link tracking**. *Provisioned now (landing + catalog-only mode), ordering goes live after Valentine's.*
+
+Platform (free tiers): **Next.js + Supabase Free** on **Vercel Hobby** (upgrade to **Vercel Pro** recommended before Valentine's go-live), Gmail SMTP, Leaflet/OpenStreetMap maps. **Multi-branch** from day one (a pop-up branch opens on Valentine's Day 2027).
+
+> ⏱ **Timeline:** Valentine's Day 2027 is ~8 weeks away. Phase 1 (internal operations, both branches, mobile scanning, tags, delivery forms) must be live and rehearsed by **Feb 7, 2027**. See [§15](#15-delivery-roadmap).
+
+---
+
+## 2. Review of the Notes & Legacy Systems
+
+### 2.1 Findings from the legacy MS Access system
+Single flat table (32 columns, 0 rows), `Order Form`, `Delivery Form`, and a `Delivery Query` hard-coded to `2/14/2021` / `PROCESSING`. It reveals practices the notes didn't mention: **downpayments & balances**, **reservations for future dates**, **card/dedication messages**, **recipient ≠ buyer**, **add-ons** ("Additional Order 1–3", e.g. Chocolate), **design numbers**, **production batches**, **couriers & delivery control numbers**. All are covered in this design (mapping in [Appendix B](#appendix-b--legacy-field-mapping)).
+
+### 2.2 Findings from the Excel tracker
+| Finding | Evidence | Resolution in this design |
+|---|---|---|
+| Sold prices ≠ catalog prices | `Dried - Small (500)` sold at ₱300/350/500/550; one price typed as `1` | Per-line price override with mandatory reason (FR-ORD-04) |
+| Products are size tiers / ranges; same-size items at different prices | `Assorted - Medium (1500-1900)`; Dried Small 500/650/850/1,000 | Product = **design**; variants = sizes; optional price range (FR-CAT-03) |
+| Materials usage not linked to sales; fractional usage | Mums `0.29`, floral foam `0.25` | Recipes with quantities; fractional quantities (FR-CAT-04) |
+| Negative stock (−71 roses, −₱16,704.50) | No beginning stock | Ledger with opening balances (FR-INV-04) |
+| `#VALUE!` breaks totals | Text `sss` in a qty cell | Typed, validated inputs everywhere |
+| Online = Website + FB; Walk-in assumed cash | Formulas | Channel and payment method tracked independently |
+| Fixed overhead ÷ 26 days; cash drawer; owner draws | Day tabs | FIN module (FR-FIN-*) |
+| Cakes, stuffed toys, balloons sold | Sales entry | Add-on products with counted stock (FR-CAT-08) |
+
+### 2.3 Gaps in the original notes → how they're resolved
+| # | Gap | Resolution |
+|---|---|---|
+| G1 | Downpayments | Pickup: min 50% downpayment; Delivery (website): 100% — [D-07](#17-decision-log) |
+| G2 | Recipient, card message, time slot | Checkout fields + time slots (batches) |
+| G3 | Add-ons | `is_addon` products, counted stock, no recipe |
+| G4 | Material quantities | Recipes with quantities |
+| G5 | Cost changes over time | Cost & price snapshots on order lines |
+| G6 | Perishables | Wastage movements (materials and finished pieces) |
+| G7 | Peak capacity | Slot capacity, batch colors, shelf codes, materials forecast, bulk printing |
+| G8 | Expenses, cash, advances | FIN module with append-only audit |
+| G9 | Static QR payment fraud | Exact amount + ref no. + screenshot + duplicate-ref check + manual verification |
+| G10 | Unpaid orders hogging capacity | Auto-expiry (24 h; 6 h in Peak Mode) |
+| G11 | Custom pricing | All custom orders are quoted by staff |
+| G12 | Gmail limits | Outbox + retry + minimal-email Peak Mode + fallback SMTP account |
+| G13 | Customer alias | Derived display name "First name + last initial" (no stored alias) |
+| G14 | Tracking security | ≥128-bit token links; OTP-based "Find my orders" |
+| G15 | BIR | Prints **Acknowledgement Receipts** only (shop is BIR-registered; official receipts issued separately) |
+| G16 | Data Privacy Act | Consent at checkout, private file storage, retention purge |
+| G17 | Free-tier limits & terms | Vercel Hobby (accepted ToS risk) → Vercel Pro; Netlify Free standby; Supabase Free; guardrails and upgrade triggers ([§12.6](#126-free-tier-plan-limits--guardrails)) |
+| G18 | Internet outage | Mobile hotspot backup + printable paper fallback form |
+| G19 | Customers live on Messenger | "Copy message" button produces Messenger-ready text with tracking link |
+| G20 | Delivery fee rules | Staff sets fee per order (presets for speed); customer pays balance after |
+
+---
+
+## 3. Goals, Non-Goals & Success Metrics
+
+### 3.1 Goals
+1. Every order — website, Facebook, walk-in, any branch — lives in **one system** with one Order No.
+2. Any order or product is found **in < 10 seconds** by scanning its QR or typing its code.
+3. Non-technical staff can run the day from a **phone** using a checklist.
+4. Customers can **browse, order, pay (QR), and track** without talking to staff (Phase 2).
+5. Owner sees **sales, COGS, profit, cash, stock and staff cash advances** without spreadsheets.
+
+### 3.2 Non-Goals (v1)
+- Customer accounts/passwords, loyalty points.
+- Automated payment gateway (Maya/PayMongo) — Phase 5.
+- Offline POS.
+- BIR-accredited invoicing (system prints acknowledgement receipts only).
+- Facebook Messenger API integration (FB orders are encoded by staff).
+- Per-branch pricing (prices are global).
+- Migration of historical Excel/Access/FB data (only master data is seeded).
+
+### 3.3 Success Metrics
+| Metric | Target |
+|---|---|
+| Orders captured in system (all channels, both branches) | 100% from Feb 1, 2027 |
+| Time to locate an order at pickup | < 10 s |
+| Daily checklist completion | ≥ 90% of items per staff per day |
+| Payment verification turnaround | < 2 h during store hours |
+| Website share of orders | ≥ 30% within 3 months of ordering go-live |
+| Excel tracker retired | End of Phase 4 |
+| Unacknowledged cash advances older than 24 h | 0 |
+
+---
+
+## 4. Users, Roles & Permissions
+
+A staff user can hold **multiple roles** (e.g., Cashier + Florist); permissions are the **union** of roles. Each staff user is assigned to one or more **branches**.
+
+| Role | Typical person | Purpose |
+|---|---|---|
+| **Owner** | Business owner | Everything: catalog & prices, costs & profit, settings, users, approvals, overrides, refunds |
+| **Cashier / Store Staff** | Counter staff | POS, orders, payment verification, delivery fees, dispatch, rider payments, cash drawer, expenses, cash-advance logging, printing |
+| **Florist** | Production | Production queue, set *In Production* / *Ready*, produce display pieces & print QR labels, log material usage & wastage |
+| **Customer** (no login) | Public | Storefront, checkout, tracker via magic link / email OTP |
+| **Rider** (no login) | Delivery riders | Registry record only; carries printed delivery form & claim stub |
+
+### 4.1 Permission matrix
+
+| Capability | Owner | Cashier | Florist |
+|---|:-:|:-:|:-:|
+| View orders & production queue | ✓ | ✓ | ✓ (no prices) |
+| Create/edit orders, POS sales (desktop & mobile) | ✓ | ✓ | – |
+| Price override on a line (with reason) | ✓ | ✓ | – |
+| Set status *In Production* / *Ready* | ✓ | ✓ | ✓ |
+| Set *Out for Delivery* / *Completed* | ✓ | ✓ | – |
+| Record & verify payments | ✓ | ✓ | – |
+| Set delivery fee, request balance payment | ✓ | ✓ | – |
+| Override payment gates (with reason) | ✓ | ✓ | – |
+| Cancel order **without** verified payments | ✓ | ✓ | – |
+| Cancel/refund order **with** verified payments | ✓ | – | – |
+| Assign riders, print delivery forms, pay riders | ✓ | ✓ | – |
+| Produce display pieces (unit QR), log wastage | ✓ | ✓ | ✓ |
+| Materials: restock, transfers, counts | ✓ | ✓ | view + usage/wastage |
+| Products: create/edit, set prices, recipes | ✓ | – | – |
+| Products: toggle sold-out, edit **lead time** | ✓ | ✓ | – |
+| See costs, margins, profit reports | ✓ | – | – |
+| Cash drawer open/close, expenses, cash-advance logging | ✓ | ✓ | – |
+| Acknowledge cash advances (as the counter-party) | ✓ | ✓ (own) | ✓ (own) |
+| Void a cash entry (with reason) | ✓ | – | – |
+| Settings, users, branches, payment QR codes | ✓ | – | – |
+| Audit log | ✓ | – | – |
+
+---
+
+## 5. Branches
+
+- `branches`: **MAIN** (Roxas City store) and pop-up branches (e.g., **POP1** for Valentine's Day) with `active_from`/`active_to`.
+- **Global**: products, prices, materials master, customers, riders, order numbering.
+- **Per branch**: orders (fulfilling branch), material stock, finished-goods stock & display pieces, cash sessions & cash movements, expenses, checklists, shelf codes, capacity.
+- **Working branch**: after login, staff choose the branch they're working at (default from profile, remembered on the device). Everything they create is stamped with that branch; header always shows it (e.g., "📍 POP1 – Robinsons").
+- **Stock transfers** (materials or finished pieces) move stock between branches with a transfer slip (e.g., MAIN prepares 80 bouquets → transfer to POP1; unit QR labels stay the same).
+- **Storefront**: customers choose a pickup branch among active branches with `accepts_online_pickup = true`; deliveries are fulfilled by MAIN unless staff reassigns.
+- Reports filter by branch or "All branches".
+
+---
+
+## 6. Scope & Module Map
+
+```mermaid
+flowchart LR
+  subgraph Public["Storefront (public)"]
+    CAT[Catalog] --> CART[Cart / Custom request]
+    CART --> CHK[Checkout + Email OTP + Map pin]
+    CHK --> PAY[QR Payment + Ref No.]
+    PAY --> TRK[Order Tracker]
+  end
+  subgraph Staff["Staff Mobile Portal"]
+    SCN[Scan QR]
+    MPOS[Mobile Sale]
+    CHKL[Daily Checklist]
+    PROD[Production]
+  end
+  subgraph Back["Back Office"]
+    ORD[Orders]
+    POS[POS]
+    PV[Payment Verification]
+    PRD[Products, SKUs, QR]
+    INV[Materials & Finished Stock]
+    DLV[Delivery & Rider Pay]
+    FIN[Cash Drawer, Expenses, Cash Advances]
+    RPT[Reports]
+    PRN[Printing]
+    SET[Settings, Branches, Users]
+  end
+  CHK --> ORD
+  PAY --> PV
+  POS --> ORD
+  MPOS --> ORD
+  SCN --> ORD
+  SCN --> INV
+  ORD --> PRN
+  ORD --> DLV
+  ORD --> INV
+  PRD --> CAT
+  INV --> PRD
+  ORD --> RPT
+  FIN --> RPT
+  ORD --> EMAIL[(Gmail SMTP)]
+  PV --> EMAIL
+```
+
+| Module | Code | Phase |
+|---|---|---|
+| Settings, Branches, Users, Audit | `SET` | 0–1A |
+| Catalog (Products, Variants, SKUs, QR, Add-ons) | `CAT` | 1A |
+| Materials & Finished-goods Inventory | `INV` | 1A (core) / 1B (units, transfers, forecast) / 4 (counts, valuation) |
+| Orders (unified) | `ORD` | 1A |
+| POS (desktop + mobile scan) | `POS` | 1A |
+| Payments (manual + QR methods) | `PAY` | 1A |
+| Printing | `PRN` | 1A |
+| QR Scanning | `SCN` | 1A |
+| Delivery & Rider Payments | `DLV` | 1B |
+| Staff Mobile Portal & Checklist | `STF` | 1B |
+| Cash Drawer, Expenses (quick), Cash Advances | `FIN` | 1B |
+| Reports (daily) | `RPT` | 1B (daily) / 4 (P&L, analytics) |
+| Storefront (landing + catalog-only) | `WEB` | 0 / 1A |
+| Storefront ordering, OTP, map pin, tracker, email | `WEB`/`TRK`/`EML` | 2 |
+| Custom orders & Quotes | `CUS` | 3 |
+| Payment gateway, SMS | — | 5 |
+
+---
+
+## 7. Functional Requirements
+
+Priority: **M** = Must, **S** = Should, **C** = Could. Phase shown in brackets.
+
+### 7.1 Catalog — `CAT`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-CAT-01 | Owner manages **categories**: 2-letter **code** (unique, e.g. `FF`, `DF`; codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR` are reserved), name, slug, description, image, sort order, `is_visible_online`. [1A] | M |
+| FR-CAT-02 | Owner manages **products** (= a design): category (**required**), name, slug, short & long description, images (one primary), tags (e.g. "Valentine's"), `is_visible_online`, `is_available_in_pos`, `is_customizable`, `is_addon`, `lead_time_hours`, availability window (`available_from`/`available_to`), status (`draft`/`active`/`archived`). [1A] | M |
+| FR-CAT-03 | Each product has ≥ 1 **variant** (size). Variant: auto **SKU** (see [§9.1](#91-identifier-formats)), name (e.g. "1 doz", "Small"), price, optional `price_max` (display "₱1,500–₱1,900"), `misc_cost`, active flag, sort order. A product without sizes has one variant named "Standard". [1A] | M |
+| FR-CAT-04 | **Recipe** per variant (**required unless the product is an add-on**): materials with quantity (fractional allowed, stock unit). Computed **unit cost** = Σ(qty × material cost) + `misc_cost`; editor shows cost, **margin %** and markup live while setting the price. [1A] | M |
+| FR-CAT-05 | Owner workflow: *Add product → category → variants → tick materials + quantities → see cost → set price → Save*. Active + visible products appear on the storefront and POS immediately. [1A] | M |
+| FR-CAT-06 | Every variant has a **QR code** (encodes its SKU URL). Owner/Cashier can print **SKU labels** (sheet of 18) for shelves, catalog binders, and counted add-ons. [1A] | M |
+| FR-CAT-07 | Product **cards** (storefront & POS) show primary image, name, short description, price or range, badges ("Sold out", "Add-on", "Customizable", "Pre-order"). [1A] | M |
+| FR-CAT-08 | **Add-on products** (`is_addon`, e.g. cakes, stuffed toys, chocolates, balloons, cards — made in-house or bought) need **no recipe**; they use `manual_unit_cost` and **counted stock** per branch. Add-ons can be attached to a bouquet line or sold on their own. [1A] | M |
+| FR-CAT-09 | Owner/Cashier can toggle **Sold out** and edit **lead time** without editing anything else. [1A] | M |
+| FR-CAT-10 | **Low-margin warning** when a variant's margin falls below `low_margin_threshold_pct` (default 40%) after material cost changes; list on owner dashboard. [4] | S |
+| FR-CAT-11 | Price changes are audited (old/new price, who, when). [1A] | M |
+
+### 7.2 Materials & Finished-Goods Inventory — `INV`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-INV-01 | Owner manages **material categories** and **materials**: name, category, stock unit (stem/pc/bunch/sheet/block/roll/meter), purchase unit + `units_per_purchase`, unit cost (moving average per stock unit), reorder level, `is_perishable`, supplier, active. [1A] | M |
+| FR-INV-02 | **Material ledger** per branch: `opening`, `purchase`, `consumption`, `wastage`, `adjustment`, `transfer_in`, `transfer_out`, `return`. On-hand = Σ movements. No direct editing of quantities. [1A] | M |
+| FR-INV-03 | **Opening stock** entry screen (one-time per branch, also usable at any physical count). [1A] | M |
+| FR-INV-04 | **Restock/purchase**: material lines (qty in purchase unit, line cost), supplier, branch, paid-from account → updates **moving-average cost**; cash-paid purchases post a cash-out to the open cash session. [1B] | M |
+| FR-INV-05 | **Consumption**: made-to-order items consume their recipe when set to *Ready*; the florist may adjust actual quantities first (pre-filled from recipe). [1A] | M |
+| FR-INV-06 | **Display pieces (serialized finished goods)**: florist chooses variant + qty → system consumes recipe materials ×qty, creates that many **product units** each with a unique **unit code & QR** (`PU-…`), and prints unit labels. Unit status: `in_stock` → `sold` / `wasted` / (`in_transit` during transfer). [1B] | M |
+| FR-INV-07 | **Counted stock (add-ons)**: receive/produce qty, sell, waste, adjust per branch; scanning the SKU QR sells one. [1A] | M |
+| FR-INV-08 | **Wastage**: materials (e.g. wilted roses) and display pieces (wilted bouquet) with reason; valued at cost. [1A] | M |
+| FR-INV-09 | **Transfers** between branches (materials, counted add-ons, display units by scanning). Transfer slip printable; receiving branch confirms receipt. [1B] | M |
+| FR-INV-10 | **Low-stock list** (materials ≤ reorder level) per branch on dashboard. [1A] | M |
+| FR-INV-11 | **Materials forecast**: for a date range + branch, sum recipe needs of confirmed made-to-order items not yet Ready → required vs on-hand → shortfall to buy. Printable. [1B] | M |
+| FR-INV-12 | **Physical count** (materials, counted add-ons, display units by scan) → adjustments + variance value. [4] | S |
+| FR-INV-13 | Inventory valuation by branch/category. [4] | S |
+
+> Small consumables that are not tracked individually (e.g., the Excel "Other Supply") are **not** inventory: purchases go to expense category *Misc. Supplies*, and costing uses each variant's `misc_cost` (default from setting `default_misc_cost`).
+
+### 7.3 Orders (Unified) — `ORD`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-ORD-01 | One order model for all **sources**: `website`, `facebook`, `walk_in`, `phone`, `other`; stamped with **branch**. [1A] | M |
+| FR-ORD-02 | Immutable **Order No.** (`SH-YYMMDD-NNN`, [§9.1](#91-identifier-formats)) + internal UUID. [1A] | M |
+| FR-ORD-03 | Order fields: buyer (name, mobile; email optional for staff-encoded; FB name/link optional), fulfillment type (`pickup`/`delivery`), branch, fulfillment date, **time slot** (= batch), recipient name & mobile (delivery), address (street, barangay, municipality, landmark) + **map pin** (lat/lng, optional), card message, special instructions, reference images, line items, add-ons, delivery fee + fee status, other charges, discount, totals, payment status, order status, internal notes. [1A] | M |
+| FR-ORD-04 | **Price override** per line with required reason (`discount`, `promo`, `regular_customer`, `damaged`, `negotiated`, `other` + note). Catalog price kept for reporting. Validation: price > 0 and ≤ 10× catalog price. [1A] | M |
+| FR-ORD-05 | **Order list** (desktop) with filters (date ordered/fulfillment, branch, source, status, payment status, type, slot, rider) and search (order no., shelf code, customer/recipient name, mobile). Saved views: *Today – Pickups*, *Today – Deliveries*, *Awaiting verification*, *Balance due*, *Delivery fee pending*, *Quotes pending*, *Tag outdated*. [1A] | M |
+| FR-ORD-06 | **Order detail**: customer & recipient, delivery info + map, source, branch, order no., shelf code, line items & customizations, reference images, payments & proofs, timeline, and actions: **Print Receipt / Order Form / Tag(s) / Delivery Form**, change status, record payment, set delivery fee, **Request balance payment**, assign rider, fulfill item from stock (scan unit), cancel/refund, resend email, **Copy tracking link**, **Copy Messenger message**. [1A] | M |
+| FR-ORD-07 | **Staff-encoded orders** (Facebook/phone) use the POS order form with source selector. [1A] | M |
+| FR-ORD-08 | **Lead time**: earliest fulfillment = now + max(`lead_time_hours`) in cart. **No cut-off time.** Staff can override for staff-encoded orders. [1A] | M |
+| FR-ORD-09 | **Slot capacity** (optional, per branch/date/slot `max_orders`); enforced on storefront; staff see "over capacity" warning but can proceed. Off unless set. [1B] | M |
+| FR-ORD-10 | **Shelf code** (`{slot letter}-{NN}`, e.g. `B-17`) assigned per branch + fulfillment date when the order is confirmed; reassigned (and order flagged **Tag outdated**) if branch/date/slot changes. [1A] | M |
+| FR-ORD-11 | **Customers** auto-matched by normalized mobile (primary) then email. Staff see order history and total spend (owner). [1A] | M |
+| FR-ORD-12 | Edits after confirmation allowed for Owner/Cashier; all changes audited; totals recalculated; if paid amount exceeds new total → "Refund due" flag. [1A] | M |
+| FR-ORD-13 | **Cancel/refund** per permission matrix; refunds are negative payments; consumed stock is not restored automatically (staff may log a `return` movement). [1A] | M |
+| FR-ORD-14 | **Fulfill from stock**: on a line, scan a display unit (`PU-…`) of the same variant → line is fulfilled by that unit (no recipe consumption; COGS = unit cost). [1B] | M |
+| FR-ORD-15 | **Scan lookup**: scanning an order tag opens the **Order Quick View** (mobile & desktop) with status buttons allowed for the user's role and gates ([§10.2](#102-transition-rules--gates)). [1A] | M |
+| FR-ORD-16 | **Production queue** (florist): confirmed orders by date → slot → shelf code; per-item recipe & customizations; buttons *Start* / *Ready*. [1A] | M |
+| FR-ORD-17 | **Duplicate hint**: same mobile + same fulfillment date + overlapping items within 30 min → warning before save. [1B] | S |
+
+### 7.4 POS — `POS`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-POS-01 | **Desktop POS**: category → product → variant grid, search by name/SKU, scan box (USB scanner or camera). [1A] | M |
+| FR-POS-02 | **Mobile Sale** (phone): open camera → scan unit QR / SKU QR repeatedly → cart → customer (optional for take-away) → payment → done. Unit scanned twice is rejected; unit not in this branch or not `in_stock` is rejected with reason. [1A SKU / 1B units] | M |
+| FR-POS-03 | Cart: qty, add-ons, line price override (reason), order discount, fulfillment (take-away now / pickup later / delivery). [1A] | M |
+| FR-POS-04 | Payment: Cash (tendered → change), GCash, Maribank, BDO, split, downpayment. [1A] | M |
+| FR-POS-05 | **Complete sale** (take-away now): order created as `walk_in` and set `completed` in one action; prints Acknowledgement Receipt (optional on mobile). Pickup later/delivery → `confirmed` + tag print. [1A] | M |
+| FR-POS-06 | Cash payments require an **open cash session** in the working branch (prompt to open one). [1B] | M |
+
+### 7.5 Payments — `PAY`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-PAY-01 | Multiple payments per order. Payment: payment no., method, amount, reference no., proof images, paid_at, status (`submitted`/`verified`/`rejected`), submitted_by (customer/staff), verified_by/at, rejection reason, branch, cash session. [1A] | M |
+| FR-PAY-02 | **Payment methods** configured by Owner: Cash, **GCash, Maribank, BDO** (seeded). Each: name, account name, masked account no., **QR image upload**, instructions, `available_online`, `available_in_store`, sort order, active. [1A] | M |
+| FR-PAY-03 | **Payment rules** (see [D-07](#17-decision-log)): website **delivery** orders → items 100% before confirmation; website **pickup** orders → min `pickup_min_downpayment_pct` (50%), staff may confirm with less (reason); staff-encoded orders → no minimum. [1A rules / 2 storefront] | M |
+| FR-PAY-04 | **Verification queue** (Owner/Cashier): proof preview, amount vs due, method, ref no.; **duplicate reference warning** across all payments; Verify / Reject (reason). [1A] | M |
+| FR-PAY-05 | Payment status derived from verified payments vs total: `unpaid`, `partially_paid`, `paid`, `overpaid`, `refunded`. [1A] | M |
+| FR-PAY-06 | Staff-recorded cash payments are auto-verified; staff-recorded e-wallet/bank payments are verified on save by the recording staff (they confirm they checked the app). [1A] | M |
+| FR-PAY-07 | Unpaid website orders **auto-expire** after `unpaid_expiry_hours` (24; Peak Mode 6) → `expired`, capacity released, email. Orders with a pending *balance request* never auto-expire. [2] | M |
+| FR-PAY-08 | Customer pays (initial or balance) from the **payment page / tracker**: choose method → QR + exact amount + Order No. → upload screenshot + ref no. [2] | M |
+
+### 7.6 Custom Orders & Quotes — `CUS` [Phase 3]
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-CUS-01 | Customer starts from a **pre-made product** ("Customize this") or **Build your own** (choose size tier). | M |
+| FR-CUS-02 | **Option groups** configured by Owner (Main flower, Flower color, Wrapper type, Wrapper color, Ribbon, Fillers, Add-ons). Customer picks options, uploads reference photos, writes notes. **No price shown; every custom order requires a quote.** | M |
+| FR-CUS-03 | Order created as `quote_pending`; staff open it, adjust recipe & items, set **final price and delivery fee (if delivery)**, message, expiry (`quote_expiry_hours`, 24) → **Send Quote** (email + tracker). | M |
+| FR-CUS-04 | Customer on tracker: **Accept** → `awaiting_payment` (payment rules FR-PAY-03 apply) / **Request changes** (note → back to `quote_pending`) / **Decline** → `cancelled`. Expired quote → `cancelled`. | M |
+| FR-CUS-05 | Quotes are versioned (v1, v2…); accepted version locks the lines. | M |
+| FR-CUS-06 | Staff can also create quotes for FB customers (same flow; send link via Messenger). | S |
+
+### 7.7 Delivery & Rider Payments — `DLV`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-DLV-01 | **Riders**: full name, mobile, motorcycle plate no., photo (optional), default rider fee, active. [1B] | M |
+| FR-DLV-02 | **Delivery fee is set by staff** per order (fee status `pending` → `set`). Quick-pick **fee presets** (name, customer fee, rider fee) from settings. Setting/changing the fee recalculates balance. [1A] | M |
+| FR-DLV-03 | **Request balance payment** button (Owner/Cashier): sends balance email (if email exists) and shows "Balance due" on tracker; also copies a Messenger message. Logged on timeline. [1A button / 2 email] | M |
+| FR-DLV-04 | **Dispatch board**: deliveries by date → slot (batch color) → branch; assign rider or third-party courier (name, booking ref, fee); bulk print delivery forms. [1B] | M |
+| FR-DLV-05 | **Delivery record**: control no. (`DL-…`, assigned on first rider/courier assignment), carrier type (`rider`/`courier`), address + pin, status, `cod_amount` (normally ₱0 — non-zero only via gate override), rider/courier fee, **rider pay status** (`unpaid`/`paid`), payout ref, delivered_at, received by, proof photo (optional). [1B] | M |
+| FR-DLV-06 | **Delivery form** (half-letter) with **Rider Claim Stub** ([§9.6](#96-delivery-form-with-rider-claim-stub-half-letter)). [1B] | M |
+| FR-DLV-07 | **Pay rider on the spot**: from the delivery (or by scanning the stub QR) → *Pay now* → payout of one delivery from the cash drawer. [1B] | M |
+| FR-DLV-08 | **End-of-day rider payout**: choose rider → list of unpaid deliveries → scan/tick stubs → *Pay selected* → one payout record, cash-out from drawer, payout slip printable. [1B] | M |
+| FR-DLV-09 | Scanning an already-paid stub shows **"PAID on <date> by <staff>"** in red — prevents double payment. [1B] | M |
+| FR-DLV-10 | Rider statements per period (deliveries, fees, payouts). [4] | S |
+| FR-DLV-11 | **Map pin**: Leaflet/OpenStreetMap map to drop/drag a pin, "Use my location" button; used in storefront checkout [2] and staff order form [1B]. Delivery form prints a **Google Maps link QR** for the rider. | M |
+
+### 7.8 Storefront — `WEB`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-WEB-01 | `storefront_mode` setting: `coming_soon` (landing: brand, about, location map, hours, FB/Messenger links) → `catalog_only` (browse products; "Order via Messenger" buttons) → `ordering` (full checkout). [0 / 1A / 2] | M |
+| FR-WEB-02 | Pages: Home (hero, featured, seasonal), Shop (by category; filters: price, occasion tag), Product detail, Cart, Checkout, Payment, Tracker, Find my orders, About, Contact/Location, FAQs, Policies (delivery, refund, substitution, privacy). [2] | M |
+| FR-WEB-03 | **Checkout steps**: (1) Cart & add-ons → (2) Pickup (branch) or Delivery → date & slot (lead time, capacity) → (3) Buyer: name, mobile, **email + OTP verification** → (4) Delivery: recipient, address, **map pin**, card message → (5) Review: totals (delivery fee shown as "To be confirmed by staff"), policies, privacy consent → **Place order** → Payment page showing amount due now. [2] | M |
+| FR-WEB-04 | **Email OTP**: 6-digit code, 10-min expiry, max 5 attempts, resend after 60 s, max 5 codes/hour per email and per IP. Verified device remembered 30 days (signed cookie). Setting `require_email_otp` (default on). [2] | M |
+| FR-WEB-05 | Spam protection: Cloudflare Turnstile on checkout/OTP/upload; rate limiting. [2] | M |
+| FR-WEB-06 | Mobile-first; Open Graph tags per product for good Facebook link previews. [1A] | M |
+| FR-WEB-07 | Announcement banner & Peak Mode messaging. [2] | S |
+
+### 7.9 Order Tracking — `TRK` [Phase 2]
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-TRK-01 | Secret tracking URL `/t/<token>` (≥128-bit random). Shown after checkout, in every email, and copyable by staff. | M |
+| FR-TRK-02 | Mini dashboard: order no., status timeline, items & customizations, branch & fulfillment date/slot, delivery status, **payment summary** (total, delivery fee or "pending", paid, balance), each payment's status, **Pay balance** (when due), quote Accept/Request changes/Decline. | M |
+| FR-TRK-03 | Privacy: masked mobile/address; customer greeted by display name. | M |
+| FR-TRK-04 | **Find my orders**: enter email → OTP → list of that email's orders (last 12 months) with tracker links. | M |
+| FR-TRK-05 | Staff can rotate an order's token. | C |
+
+### 7.10 Email — `EML`
+
+| ID | Trigger | Auto/Staff | Pri |
+|---|---|---|---|
+| FR-EML-01 | OTP code | Auto | M [2] |
+| FR-EML-02 | Order received (+ amount due now, payment instructions, tracker link) | Auto | M [2] |
+| FR-EML-03 | Payment verified / rejected (reason) | Auto | M [1A for staff-encoded with email] |
+| FR-EML-04 | **Balance payment request** (delivery fee added or balance due) | **Staff button** | M [1A] |
+| FR-EML-05 | Quote sent | Staff action | M [3] |
+| FR-EML-06 | Ready for pickup / Out for delivery | Auto (off in Peak Mode minimal-email) | S [2] |
+| FR-EML-07 | Cancelled / Expired | Auto | S [2] |
+
+All sends go through `email_outbox` (queued → sent / failed; retries every 5 min up to 6 times). Templates editable with placeholders (`{{order_no}}`, `{{display_name}}`, `{{amount_due}}`, `{{tracking_url}}`, `{{branch_name}}`). Peak Mode "minimal emails" keeps only FR-EML-01..05.
+
+### 7.11 Cash Drawer, Expenses & Cash Advances — `FIN`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-FIN-01 | **Cash sessions** per branch: open (counted opening cash; suggestion = last closing), automatic cash-ins (cash payments), cash-outs (expenses, purchases, rider payouts, advances), close (counted cash) → expected vs counted → **variance** with required note if ≠ 0. One open session per branch. [1B] | M |
+| FR-FIN-02 | **Quick expense** entry (mobile friendly): category, amount, paid-from (cash drawer / GCash / Maribank / BDO / owner's pocket), note, receipt photo. [1B] | M |
+| FR-FIN-03 | **Cash advances & withdrawals** — types: `owner_withdrawal` (owner takes cash), `owner_cash_in` (owner adds cash/change fund), `staff_advance` (staff borrows cash), `staff_advance_repayment` (repaid or salary-deducted). Fields: entry no. (`CA-…`), branch, cash session, amount, purpose, **counter-party** (the owner or staff member receiving/giving cash), **recorded_by**, status. [1B] | M |
+| FR-FIN-04 | **Two-party acknowledgement**: entry is `recorded` by one person and must be **acknowledged** by the counter-party in the app (e.g., staff logs owner withdrawal → owner taps *Acknowledge*; owner logs staff advance → staff acknowledges). Counter-party can **Dispute** with a note. Unacknowledged entries > 24 h appear on the owner dashboard. [1B] | M |
+| FR-FIN-05 | **Immutability**: cash entries, advances, payments and expenses cannot be edited or deleted. Corrections = **Void** (owner, reason) which creates a reversing entry. Every action is in the audit log. [1B] | M |
+| FR-FIN-06 | Staff advance **balances** per staff (advances − repayments) visible to owner and to the staff themself. [1B] | M |
+| FR-FIN-07 | **Recurring fixed costs** per month (Salary, Internet, Water, Electricity, Rent) with working days (default 26) for P&L pro-rating. [4] | M |
+| FR-FIN-08 | **Money accounts** (Cash drawer per branch, GCash, Maribank, BDO) with derived balances and transfers (e.g., cash deposit to BDO). [4] | S |
+
+### 7.12 Staff Mobile Portal & Daily Checklist — `STF` [Phase 1B]
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-STF-01 | `/staff` mobile home (after login): working branch & date; **big buttons** (≥ 56 px, icon + 1–2 words): **Scan**, **New Sale**, **Today's Orders**, **Checklist** (progress ring), **Production** (florists), **Cash** (cashiers). Bottom tab bar with same items. | M |
+| FR-STF-02 | Plain-language UI: short English labels, one primary action per screen, confirmation screens with large ✓ / ✗, no tables on mobile (cards only), high contrast, large text. | M |
+| FR-STF-03 | **Checklist templates** (Owner): per role (and optionally per branch), sections **Opening / During the day / Closing**; items: title, short help text, optional link to the screen that does it, optional **auto-check rule**, optional **photo required**. | M |
+| FR-STF-04 | Each day, a staff member's checklist is generated on first login for the working branch from templates matching their roles. Items are ticked manually or auto-ticked by rules; each tick stores time and user. | M |
+| FR-STF-05 | **Auto-check rules** (v1): `cash_session_opened`, `cash_session_closed`, `no_pending_verifications`, `todays_tags_printed`, `riders_paid_today`, `no_unacknowledged_advances`, `wastage_logged_today`. | M |
+| FR-STF-06 | Owner **Checklist board**: per branch/date, each staff's completion % and unticked items; history. | M |
+| FR-STF-07 | **Today's Orders** (mobile): tabs Pickups / Deliveries / Production; cards colored by batch; tap → Order Quick View. | M |
+
+Seed checklist: see [Appendix A.5](#a5-checklist-templates).
+
+### 7.13 QR & Scanning — `SCN`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-SCN-01 | All QR codes encode `https://<site>/q/<CODE>` so they work with any phone camera. [1A] | M |
+| FR-SCN-02 | `/q/<CODE>` routing: **staff signed in** → open the object (order quick view, delivery/stub, unit, variant); **public** → SKU/unit → product page; order/delivery/payment codes → neutral "Shoppinher – for store use" page (no data). [1A] | M |
+| FR-SCN-03 | In-app **Scan** screen: continuous camera scanning, torch toggle, beep/vibrate on read, manual code entry fallback; action depends on context (Scan screen → open; Mobile Sale → add to cart; Rider payout → tick stub; Transfer → add unit). [1A] | M |
+| FR-SCN-04 | Any search box accepts **USB/Bluetooth scanner** input (keyboard wedge) and recognizes codes by format. [1A] | M |
+| FR-SCN-05 | Every scan that changes data is logged (who, what, where). [1A] | M |
+
+### 7.14 Reports — `RPT`
+
+| ID | Report | Pri |
+|---|---|---|
+| FR-RPT-01 | **Dashboard**: per branch — orders by status, today's pickups/deliveries by batch, awaiting verification, delivery fees pending, balance due, low stock, unpaid riders, unacknowledged advances, gate overrides today, checklist completion. [1B] | M |
+| FR-RPT-02 | **Daily Sales Summary** (per branch/all): sales by source, by payment method, by category; discounts/overrides; refunds. [1B] | M |
+| FR-RPT-03 | **Cash Session Report**: opening, cash-ins, cash-outs by type, expected, counted, variance. [1B] | M |
+| FR-RPT-04 | **Daily & Monthly P&L** (replaces Excel): sales by channel, COGS (materials consumed + unit/add-on costs), gross profit & margin, variable expenses, pro-rated fixed overhead, net operating profit & margin, wastage cost; Excel/CSV export. [4] | M |
+| FR-RPT-05 | **Sales analysis**: top products/variants, average order value, sales by slot/day/branch, YoY peak dates. [4] | S |
+| FR-RPT-06 | **Inventory**: on-hand & value, usage, wastage, display pieces aging (days in stock). [4] | S |
+| FR-RPT-07 | **Staff advances** and **rider payouts** statements. [4] | S |
+
+### 7.15 Settings, Users & Audit — `SET`
+
+| ID | Requirement | Pri |
+|---|---|---|
+| FR-SET-01 | Shop profile: name, logo, contact, FB page & Messenger links, store hours. [0] | M |
+| FR-SET-02 | **Branches** CRUD (code, name, address, contact, pop-up dates, accepts online pickup). [1A] | M |
+| FR-SET-03 | **Staff users**: invite by email, roles (multi), branches, activate/deactivate. [0] | M |
+| FR-SET-04 | **Time slots** (letter, label, start/end, color, sort). [1A] | M |
+| FR-SET-05 | Business rules ([§11.4](#114-settings-keys--defaults)), Peak Mode toggle, payment methods & QR images, delivery fee presets, email templates, checklist templates. [1A–1B] | M |
+| FR-SET-06 | **Audit log viewer** (owner): filter by table, user, date, record. [1A] | M |
+
+---
+
+## 8. Key Workflows
+
+### 8.1 Website delivery order (pre-made) — fee set later [Phase 2]
+
+```mermaid
+sequenceDiagram
+  actor C as Customer
+  participant W as Web app
+  participant S as Staff
+  participant E as Email
+  C->>W: Checkout - delivery, slot, map pin, email OTP
+  W-->>C: Payment page - items total due now, delivery fee pending
+  W->>E: Order received + tracking link
+  C->>W: Pay via GCash/Maribank/BDO QR, submit ref no. + screenshot
+  S->>W: Verify payment - order confirmed, shelf code assigned
+  W->>E: Payment verified
+  S->>W: Set delivery fee - balance = fee
+  S->>W: Request balance payment
+  W->>E: Balance request + tracking link
+  C->>W: Pay balance on tracker
+  S->>W: Verify - balance 0
+  S->>W: Assign rider, print delivery form, Out for delivery
+```
+
+If staff set the fee **before** the customer pays, the payment page simply shows items + fee as one amount.
+
+### 8.2 Website pickup order [Phase 2]
+Checkout (pickup branch, date/slot) → pay ≥ 50% (or full) → verified → `confirmed` → florist *Ready* → customer arrives → scan tag → collect balance → *Completed*.
+
+### 8.3 Custom order [Phase 3]
+Customize/Build your own → checkout details → `quote_pending` → staff set lines, price, delivery fee → *Send Quote* → customer Accept → payment rules → normal flow.
+
+### 8.4 Facebook / phone order [Phase 1A]
+Staff → New Order (source Facebook) → items, buyer, recipient, date/slot, address (+pin), card message → record payment from Messenger screenshot (verify) → set delivery fee → *Copy Messenger message* (summary + balance + tracker link) → paste in Messenger.
+
+### 8.5 Walk-in sale on a phone [Phase 1A/1B]
+Staff → **New Sale** → scan bouquet unit QR / add-on SKU QR → (optional customer) → Cash/GCash/Maribank/BDO → **Complete** → unit marked sold, stock updated, sale in cash session.
+
+### 8.6 Making display bouquets [Phase 1B]
+Florist → Production → **Make for display** → variant + qty → confirm/adjust materials → system creates units → **print unit labels** → stick on each piece → place on display.
+
+### 8.7 Production & fulfillment [Phase 1A]
+Production queue (date → slot color → shelf code) → *Start* → *Ready* (consumes materials or scan display unit to fulfill) → print/attach tag (one per item) → shelf by batch color → pickup: scan → collect balance → *Completed*; delivery: dispatch → *Out for delivery* → signed delivery copy returns → *Completed*.
+
+### 8.8 Rider payment [Phase 1B]
+- **On the spot**: rider returns → staff scans stub → *Pay now* → cash-out → stub stamped "PAID".
+- **End of day**: Rider Payouts → rider → scan all stubs → *Pay selected* → payout slip printed, rider signs.
+
+### 8.9 Cash advance [Phase 1B]
+Owner asks for ₱2,000 from the drawer → cashier logs `owner_withdrawal` (purpose) → cash session expected cash drops → owner receives notification on dashboard → **Acknowledge**. Staff asks for ₱500 advance → owner (or cashier) logs `staff_advance` → staff acknowledges on phone → balance tracked until `staff_advance_repayment`.
+
+### 8.10 Daily routine [Phase 1B]
+Login → choose branch → checklist (Opening) → work via Scan/New Sale/Today's Orders → checklist (Closing) → close cash session → owner reviews checklist board & cash report.
+
+### 8.11 Valentine's Day with a pop-up branch [Phase 1B]
+1. Owner creates branch **POP1** (active Feb 12–15), assigns staff, enables **Peak Mode**, sets slot capacities.
+2. Materials forecast for Feb 13–14 → purchase list → restock.
+3. MAIN produces display bouquets (unit labels) → **transfer** to POP1 by scanning.
+4. POP1 opens its own cash session; sells via Mobile Sale; takes pickup orders at POP1.
+5. Pre-orders: production by batch color, tags printed per batch, dispatch by slot.
+6. Close: POP1 cash session closed; remaining units transferred back; wastage logged.
+
+---
+
+## 9. Identifiers, QR Codes, Tags & Printouts
+
+### 9.1 Identifier formats
+
+| Object | Format | Example | Counter scope |
+|---|---|---|---|
+| Order | `SH-YYMMDD-NNN` (date = creation, Asia/Manila; 3 digits, grows to 4 after 999) | `SH-270210-042` | per day, all branches & sources |
+| Shelf code (on tag) | `{slot letter}-{NN}` | `B-17` | per branch + fulfillment date |
+| Variant SKU | `{CAT}-{PPPP}-{VV}` | `DF-0007-02` | product no. per category; variant no. per product |
+| Display unit | `PU-YYMMDD-NNNN` | `PU-270212-0031` | per day |
+| Delivery control | `DL-YYMMDD-NNN` (date of first dispatch assignment) | `DL-270214-017` | per day |
+| Payment | `PY-YYMMDD-NNNN` | `PY-270210-0108` | per day |
+| Cash advance | `CA-YYMMDD-NNN` | `CA-270214-003` | per day |
+| Transfer | `TR-YYMMDD-NNN` | `TR-270213-002` | per day |
+
+All counters come from a single Postgres function `next_code(scope, key)` using a row-locked `counters` table — no duplicates under load. Codes are uppercase, digits only after the prefix, recognized by regex:
+`^(SH|DL|PU|PY|CA|TR)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
+
+**Why the batch is not in the Order No. (answer to "should we include a batch number?")**: the Order No. must never change, but an order's date/slot (its batch) can be rescheduled. Instead the **tag** carries the batch (color + letter) and a short **shelf code** (`B-17`) that is unique for that branch and day and is reassigned — with a "Tag outdated → reprint" flag — if the order is rescheduled.
+
+### 9.2 In-store lookup system (batch colors + shelf codes)
+
+- **Batch = fulfillment date + time slot.** Each slot has a letter and color (defaults, editable):
+
+| Slot | Time | Color |
+|---|---|---|
+| **A** | 8:00–11:00 AM | 🔵 Blue `#2563EB` |
+| **B** | 11:00 AM–2:00 PM | 🟡 Yellow `#FACC15` |
+| **C** | 2:00–5:00 PM | 🟢 Green `#16A34A` |
+| **D** | 5:00–8:00 PM | 🩷 Pink `#EC4899` |
+
+- **Shelving**: one shelf/bin zone per color; within a zone, tags sorted by shelf number. Pickup/delivery orders share the zone; tag shows **PICKUP** or **DELIVERY** in a black box.
+- **Finding an order**: scan the customer's tracker QR/Order No., or ask the name → system shows `B-17` → go to the yellow zone, item 17.
+- Works without a color printer: the big letter is always printed; color is a bonus.
+
+### 9.3 Print media & approach
+
+- **All documents: half-letter 5.5 × 8.5 in, portrait.** Labels: half-letter **sticker paper**, printed as a grid. Any inkjet/laser printer that takes half-letter (color inkjet recommended for batch colors).
+- Print from dedicated routes (`/print/...`) with CSS `@page { size: 5.5in 8.5in; margin: 0.25in }`; bulk print = one sheet after another. Label grids support **"start at position N"** to reuse partly used sticker sheets.
+- QR codes ≥ 0.8 in, error correction level M, with the code printed in text below.
+- Every print is logged (who, what, copies); reprints marked "REPRINT".
+
+| Document | Layout | Trigger |
+|---|---|---|
+| Order tag | 8 per sheet (2 × 4), 2.5 × 2.0 in each | Confirm / reprint / bulk by batch |
+| Unit label (display piece) | 18 per sheet (3 × 6) | Make for display |
+| SKU label | 18 per sheet (3 × 6) | Product page / bulk |
+| Acknowledgement Receipt | 1 per page | Payment / sale |
+| Order form (production) | 1 per page | Order detail / bulk by batch |
+| Delivery form + rider claim stub | 1 per page | Dispatch |
+| Batch production sheet | list | Production queue |
+| Rider payout slip | 1 per page | Payout |
+| Transfer slip | 1 per page | Transfer |
+| Paper fallback order form | blank form | Outage kit |
+
+### 9.4 Order tag (2.5 × 2.0 in, one per item)
+
+```
+┌──────────────────────────────────┐
+│███ B  11AM–2PM ███████  FEB 14 ███│ ← batch color band, letter, slot, date
+│  B-17                  ┌───────┐ │ ← shelf code (very large)
+│  SH-270210-042         │  QR   │ │ ← order no. + QR (/q/SH-270210-042)
+│  [DELIVERY]  MAIN      │       │ │ ← type + branch
+│  Maria S. → Juan D.    └───────┘ │ ← buyer display name → recipient
+│  Item 1/2  L.Rose 1 doz          │
+│  BAL ₱0.00                       │ ← balance due at print time
+└──────────────────────────────────┘
+```
+
+### 9.5 Acknowledgement Receipt (half-letter)
+
+Shop logo, branch address & contact · **"ACKNOWLEDGEMENT RECEIPT — This is not an official receipt."** · Order No., date/time, cashier, source · items (qty × price; overrides shown as discount with reason) · subtotal, delivery fee, discount, total · payments (method, ref no., amount) · balance · fulfillment (branch, date, slot, type) · tracker QR · policies footer.
+
+### 9.6 Delivery form with rider claim stub (half-letter)
+
+```
+┌──────────── DELIVERY COPY (return to shop) ─────────────┐
+│ Shoppinher • MAIN         DL-270214-017   [QR DL code]   │
+│ Order SH-270210-042  Batch B 11AM–2PM  FEB 14  [B-17]    │
+│ RECIPIENT: Juan Dela Cruz   0917 123 4567                │
+│ ADDRESS: 12 Rizal St., Brgy. Baybay, Roxas City          │
+│ LANDMARK: near chapel                [QR Google Maps]    │
+│ ITEMS: 1× L.Rose 1 doz • 1× Chocolate (add-on)           │
+│ CARD MESSAGE: attached                                    │
+│ COLLECT FROM RECIPIENT: ₱0.00                            │
+│ RIDER: R. Santos • ABC-1234 • 0918 xxx xxxx              │
+│ Received by: ______________ Time: _____ Sign: _______    │
+├ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ✂ cut here ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┤
+│ RIDER CLAIM STUB            DL-270214-017  [QR DL code]  │
+│ Date: FEB 14   Rider: R. Santos   Plate: ABC-1234        │
+│ Delivery fee due to rider: ₱60.00                        │
+│ PAID ☐  Date: ______ Paid by: ______ Rider sign: _______ │
+└──────────────────────────────────────────────────────────┘
+```
+
+- Rider keeps the stub until paid; staff scan the stub QR to pay. The system is the source of truth for paid/unpaid (FR-DLV-09).
+- No map pin → Google Maps QR omitted.
+
+### 9.7 Order form (production copy, half-letter)
+Order No., shelf code, batch color band, fulfillment date/slot/type, items with variant, **recipe quantities**, customizations, reference image thumbnails, card message (full text, to be written/printed on the card), special instructions, florist sign-off. **No prices.**
+
+### 9.8 Unit & SKU labels
+Unit label: QR (`/q/PU-…`), product + variant name, price, unit code, produced date. SKU label: QR (`/q/<SKU>`), product + variant name, price, SKU.
+
+---
+
+## 10. Status Models & Gates
+
+### 10.1 Order status
+
+```mermaid
+stateDiagram-v2
+  [*] --> quote_pending: website custom
+  [*] --> awaiting_payment: website pre-made
+  [*] --> confirmed: staff-encoded or POS
+  quote_pending --> quoted: staff sends quote
+  quoted --> quote_pending: customer requests changes
+  quoted --> awaiting_payment: customer accepts
+  quoted --> cancelled: declined or expired
+  awaiting_payment --> confirmed: minimum verified or staff confirms
+  awaiting_payment --> expired: unpaid past expiry
+  confirmed --> in_production
+  confirmed --> ready
+  in_production --> ready
+  ready --> out_for_delivery: gate passed
+  ready --> completed: pickup, gate passed
+  out_for_delivery --> completed: delivered
+  out_for_delivery --> ready: failed delivery
+  confirmed --> cancelled
+  in_production --> cancelled
+  ready --> cancelled
+  completed --> [*]
+  cancelled --> [*]
+  expired --> [*]
+```
+
+POS take-away sales go `confirmed → completed` in one action.
+
+### 10.2 Transition rules & gates
+
+| Transition | Allowed roles | Gate (must be true) | Side effects |
+|---|---|---|---|
+| → `confirmed` (website) | auto / Owner, Cashier | Delivery: verified ≥ items total. Pickup: verified ≥ 50% of total — or staff confirms with reason | Shelf code assigned; email |
+| → `in_production` | Owner, Cashier, Florist | — | — |
+| → `ready` | Owner, Cashier, Florist | Every made-to-order item has materials confirmed (pre-filled) or is fulfilled from a unit | Materials consumed; tag reprint flag if outdated; optional email |
+| `ready` → `out_for_delivery` | Owner, Cashier | Delivery fee status = `set` **and** balance = 0 **and** rider/courier assigned | Control no. assigned if missing; email |
+| `ready` → `completed` (pickup) | Owner, Cashier | Balance = 0 (record payment first) | `completed_at` set |
+| `out_for_delivery` → `completed` | Owner, Cashier | — | `completed_at`, delivered_at |
+| → `cancelled` | Cashier (no verified payments) / Owner (any) | Reason required | Capacity released; "Refund due" if paid |
+| **Gate override** | Owner, Cashier | Reason required | Logged in `gate_overrides` + audit; on owner dashboard; for delivery the unpaid balance becomes `cod_amount` printed on the form |
+
+### 10.3 Other status models
+- **Payment** (record): `submitted` → `verified` | `rejected`. **Order payment status** (derived): `unpaid` → `partially_paid` → `paid` (`overpaid`), `refunded`.
+- **Delivery fee status**: `not_applicable` (pickup) | `pending` → `set`.
+- **Delivery**: `pending` → `assigned` → `out_for_delivery` → `delivered` | `failed` (→ `assigned`).
+- **Rider pay status**: `unpaid` → `paid` (via payout).
+- **Quote**: `draft` → `sent` → `accepted` | `changes_requested` | `declined` | `expired` | `superseded`.
+- **Product unit**: `in_stock` → `sold` | `wasted` | `in_transit` (→ `in_stock` at receiving branch).
+- **Cash advance**: `recorded` → `acknowledged` | `disputed` (→ `acknowledged` after resolution) ; any → `voided` (owner, reversing entry).
+- **Cash session**: `open` → `closed`.
+
+---
+
+## 11. Data Model
+
+Postgres (Supabase). Conventions: `id uuid pk default gen_random_uuid()`; `created_at`, `updated_at`, `created_by` on every table; money `numeric(12,2)` (PHP); quantities `numeric(12,3)`; `timestamptz`; business dates computed in **Asia/Manila**; enums as Postgres enums or `text` + check; soft delete via `archived_at` (master data only — transactional rows are never deleted).
+
+### 11.1 Entity-relationship overview
+
+```mermaid
+erDiagram
+  branches ||--o{ orders : fulfills
+  branches ||--o{ cash_sessions : has
+  branches ||--o{ product_units : stocks
+  categories ||--o{ products : has
+  products ||--|{ product_variants : has
+  product_variants ||--o{ recipe_items : bom
+  materials ||--o{ recipe_items : used_in
+  materials ||--o{ material_movements : ledger
+  product_variants ||--o{ product_units : produced_as
+  product_variants ||--o{ finished_movements : ledger
+  customers ||--o{ orders : places
+  time_slots ||--o{ orders : batch
+  orders ||--|{ order_items : contains
+  order_items |o--o| product_units : fulfilled_by
+  orders ||--o{ payments : receives
+  payment_methods ||--o{ payments : via
+  orders ||--o| deliveries : may_have
+  riders ||--o{ deliveries : delivers
+  rider_payouts ||--o{ deliveries : pays
+  orders ||--o{ quotes : may_have
+  cash_sessions ||--o{ cash_movements : has
+  cash_sessions ||--o{ cash_advances : records
+  checklist_templates ||--|{ checklist_items : has
+  checklist_runs ||--|{ checklist_run_items : has
+```
+
+### 11.2 Tables
+
+#### Platform & organization
+| Table | Columns |
+|---|---|
+| `branches` | code (unique), name, address, phone, is_pop_up, active_from, active_to, accepts_online_pickup, is_active |
+| `staff_profiles` | user_id (→ auth.users, unique), full_name, mobile, default_branch_id, is_active |
+| `staff_roles` | user_id, role (`owner`/`cashier`/`florist`) — PK (user_id, role) |
+| `staff_branches` | user_id, branch_id — PK (user_id, branch_id) |
+| `settings` | key (pk), value jsonb |
+| `counters` | scope, scope_key, last_value — PK (scope, scope_key) |
+| `audit_log` | id bigserial, at, actor_user_id, actor_kind (`staff`/`customer`/`system`), branch_id, table_name, row_id, action, old_data jsonb, new_data jsonb, reason — **insert-only** |
+| `print_log` | document, object_type, object_id, copies, is_reprint, printed_by, branch_id |
+| `scan_log` | code, context, result, user_id, branch_id |
+| `email_outbox` | to_email, template, payload jsonb, status, attempts, last_error, sent_at, order_id, smtp_account |
+| `email_verifications` | email, code_hash, purpose (`checkout`/`find_orders`), expires_at, attempts, verified_at, ip, user_agent |
+
+#### Catalog
+| Table | Columns |
+|---|---|
+| `categories` | code (2 letters, unique), name, slug, description, image_path, sort_order, is_visible_online, archived_at |
+| `products` | category_id (not null), product_no (int, unique per category), name, slug (unique), short_desc, description, is_visible_online, is_available_in_pos, is_customizable, is_addon, lead_time_hours, available_from, available_to, status, tags text[], is_sold_out |
+| `product_images` | product_id, path_full, path_thumb, alt, sort_order, is_primary |
+| `product_variants` | product_id, variant_no, sku (unique), name, price, price_max, misc_cost, manual_unit_cost (add-ons), sort_order, is_active |
+| `recipe_items` | variant_id, material_id, quantity |
+| `option_groups` | name, input_type (`single`/`multi`), is_required, applies_to_category_id (nullable), sort_order, is_active |
+| `options` | group_id, name, swatch_hex, image_path, material_id (nullable), sort_order, is_active |
+| `time_slots` | letter (unique), label, start_time, end_time, color_hex, color_name, sort_order, is_active |
+
+#### Inventory
+| Table | Columns |
+|---|---|
+| `material_categories` | name, sort_order |
+| `materials` | category_id, name, stock_unit, purchase_unit, units_per_purchase, unit_cost, reorder_level, is_perishable, supplier_id, is_active |
+| `suppliers` | name, contact, notes |
+| `material_movements` | branch_id, material_id, type, qty (±), unit_cost, ref_type, ref_id, reason, occurred_at |
+| `purchases`, `purchase_lines` | branch_id, supplier_id, purchased_at, paid_from_account, total, receipt_path; material_id, qty_purchase_unit, line_cost |
+| `product_units` | unit_code (unique), variant_id, branch_id, status, unit_cost, produced_at, produced_by, sold_order_item_id, wasted_reason |
+| `finished_movements` | branch_id, variant_id, product_unit_id (nullable), type (`produced`/`received`/`sold`/`wasted`/`adjusted`/`transfer_in`/`transfer_out`/`returned`), qty (±), unit_cost, ref_type, ref_id |
+| `stock_transfers`, `stock_transfer_lines` | transfer_no, from_branch_id, to_branch_id, status (`sent`/`received`), sent_by/at, received_by/at; line: material_id / variant_id / product_unit_id, qty |
+| `stock_counts`, `stock_count_lines` | branch_id, kind, counted_at, counted_by; item ref, system_qty, counted_qty |
+
+Views: `v_material_stock(branch_id, material_id, qty, value)`, `v_counted_stock(branch_id, variant_id, qty)`, `v_units_in_stock`.
+
+#### Customers & orders
+| Table | Columns |
+|---|---|
+| `customers` | full_name, mobile (normalized `+639…`, unique when present), email (lower, indexed), email_verified_at, fb_name, fb_profile_url, notes, privacy_consent_at |
+| `orders` | order_no (unique), branch_id, source, customer_id, status, payment_status, fulfillment_type, fulfillment_date, slot_id, shelf_no, tag_printed_at, tag_outdated, recipient_name, recipient_mobile, card_message, special_instructions, subtotal, discount_total, delivery_fee, delivery_fee_status, other_charges, total, amount_paid, balance, min_payment_required, tracking_token (unique), expires_at, confirmed_at, ready_at, completed_at, cancelled_at, cancel_reason, refund_due, fb_conversation_url, internal_notes |
+| `order_items` | order_id, variant_id, product_name_snap, variant_name_snap, sku_snap, qty, catalog_price, unit_price, override_reason, override_note, line_total, unit_cost_snap, fulfillment_mode (`made_to_order`/`from_unit`/`counted`), product_unit_id, is_custom, customization_notes, item_status |
+| `order_item_addons` | order_item_id, addon_variant_id, qty, unit_price, unit_cost_snap |
+| `order_item_options` | order_item_id, option_id, option_name_snap |
+| `order_item_materials` | order_item_id, material_id, qty (actual; pre-filled from recipe) |
+| `attachments` | owner_type, owner_id, path, kind (`reference`/`payment_proof`/`delivery_proof`/`expense_receipt`/`checklist_photo`), uploaded_by |
+| `quotes` | order_id, version, items_total, delivery_fee, total, message, status, sent_at, expires_at, responded_at, response_note |
+| `order_events` | order_id, type, from_value, to_value, note, actor_kind, actor_user_id, at — customer-visible subset shown on tracker |
+| `gate_overrides` | order_id, gate, reason, user_id, at |
+| `capacity_rules` | branch_id, date, slot_id, max_orders |
+
+#### Payments
+| Table | Columns |
+|---|---|
+| `payment_methods` | code (`cash`/`gcash`/`maribank`/`bdo`), name, account_name, account_no_masked, qr_image_path, instructions, available_online, available_in_store, sort_order, is_active |
+| `payments` | payment_no, order_id, branch_id, method_id, kind (`payment`/`refund`), amount, reference_no (indexed), paid_at, status, submitted_by_kind, submitted_by_user_id, verified_by, verified_at, rejection_reason, cash_session_id |
+
+#### Delivery
+| Table | Columns |
+|---|---|
+| `riders` | full_name, mobile, plate_no, photo_path, default_fee, is_active |
+| `delivery_fee_presets` | name, customer_fee, rider_fee, sort_order, is_active |
+| `deliveries` | order_id (unique), control_no (unique, nullable until dispatch), carrier_type, rider_id, courier_name, courier_ref, address_line, barangay, municipality, landmark, lat, lng, status, cod_amount, rider_fee, rider_pay_status, rider_payout_id, dispatched_at, delivered_at, received_by, proof_path |
+| `rider_payouts` | payout_no, rider_id, branch_id, mode (`on_the_spot`/`end_of_day`), total, paid_at, paid_by, cash_session_id |
+
+#### Finance
+| Table | Columns |
+|---|---|
+| `money_accounts` | name, kind (`cash_drawer`/`ewallet`/`bank`/`owner`), branch_id (cash drawers), payment_method_id |
+| `cash_sessions` | branch_id, status, opened_at, opened_by, opening_cash, closed_at, closed_by, counted_cash, expected_cash, variance, variance_note |
+| `cash_movements` | session_id, type (`sale`/`refund`/`expense`/`purchase`/`rider_payout`/`owner_withdrawal`/`owner_cash_in`/`staff_advance`/`staff_advance_repayment`/`adjustment`/`void`), amount (±), ref_type, ref_id, created_by |
+| `expense_categories` | name, kind (`variable`/`fixed`), sort_order |
+| `expenses` | branch_id, category_id, amount, incurred_on, paid_from_account_id, note, receipt_path, cash_session_id, voided_by_id |
+| `recurring_costs` | category_id, month, amount, working_days |
+| `cash_advances` | entry_no, type, branch_id, cash_session_id, amount, purpose, counterparty_user_id, recorded_by, status, acknowledged_at, dispute_note, voided_by, void_reason, reverses_id |
+
+#### Staff portal
+| Table | Columns |
+|---|---|
+| `checklist_templates` | name, role, branch_id (nullable = all), is_active |
+| `checklist_items` | template_id, section (`opening`/`during`/`closing`), title, help_text, link_path, auto_rule, photo_required, sort_order |
+| `checklist_runs` | run_date, branch_id, user_id, template_id, completed_pct — unique (run_date, branch_id, user_id, template_id) |
+| `checklist_run_items` | run_id, item_id, checked_at, checked_by, auto_checked, note, photo_path |
+
+### 11.3 Business rules & formulas
+
+- `line_total = qty × unit_price + Σ addon (qty × unit_price)`
+- `subtotal = Σ line_total`; `total = subtotal − discount_total + (delivery_fee if set else 0) + other_charges`
+- `amount_paid = Σ verified payments − Σ verified refunds`; `balance = total − amount_paid`
+- **Amount due now (website)**: delivery → `total` (items; fee pending adds later); pickup → `ceil(total × pickup_min_downpayment_pct / 100)` minimum, customer may pay full.
+- **Variant cost** = Σ(recipe qty × material.unit_cost) + misc_cost; add-on cost = manual_unit_cost.
+- **COGS per item**: made_to_order → Σ(order_item_materials.qty × material cost at consumption) + misc_cost; from_unit → unit.unit_cost; counted → manual_unit_cost snapshot.
+- **Moving-average cost** on purchase: `new = (on_hand × old + qty × cost_per_stock_unit) / (on_hand + qty)`; if on_hand ≤ 0 → purchase cost. Material cost is global (not per branch).
+- **Revenue recognition**: P&L by `completed_at` date; cash reports by `paid_at`.
+- **Daily fixed overhead** = Σ monthly fixed ÷ working_days; monthly P&L uses full amounts.
+- **Expected cash** = opening + Σ cash_movements in session.
+- **Staff advance balance** = Σ staff_advance − Σ staff_advance_repayment (excluding voided).
+- All totals recomputed **server-side** in a DB function; client values are display-only.
+
+### 11.4 Settings keys & defaults
+
+| Key | Default |
+|---|---|
+| `pickup_min_downpayment_pct` | 50 |
+| `unpaid_expiry_hours` / peak | 24 / 6 |
+| `quote_expiry_hours` | 24 |
+| `peak_mode` | false |
+| `peak_minimal_emails` | true (applies when peak_mode) |
+| `require_email_otp` | true |
+| `storefront_mode` | `coming_soon` |
+| `default_misc_cost` | 0.00 |
+| `low_margin_threshold_pct` | 40 |
+| `working_days_per_month` | 26 |
+| `proof_retention_months` | 12 |
+| `timezone` / `currency` | Asia/Manila / PHP |
+| `map_tile_url` | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` |
+
+---
+
+## 12. Architecture & Tech Stack
+
+### 12.1 Decisions
+- **One Next.js app, one repo, one database** for storefront, back office and staff portal (route groups + auth). Shared types/logic, one deploy.
+- **Supabase** (Postgres + Auth + Storage + pg_cron) — Auth for **staff only**.
+- **Hosting**: **Vercel Hobby** for previews and production until the owner upgrades to **Vercel Pro** (see [§12.1.1](#1211-environments--hosting)). Netlify Free is the documented standby host.
+- **Host-agnostic code**: no platform-specific features (no Vercel Cron/KV/Blob/Edge Config, no Netlify Blobs/Forms). Jobs run on Supabase pg_cron, files on Supabase Storage — so production can move to Vercel Pro (same project, plan change only) or Netlify by reconnecting the repo and copying env vars.
+
+#### 12.1.1 Environments & hosting
+
+One Vercel project connected to the GitHub repo. Vercel environment variables are scoped so **Preview** deployments use `shoppinher-dev` and **Production** uses `shoppinher-prod`.
+
+> **Current state (Phase 0):** a single Supabase project (`lflrxbadwqbxlnguygwm`) serves as `shoppinher-dev` for local and Preview. Before real operations start (by Feb 1, 2027), create a fresh `shoppinher-prod` project, run `supabase db push` against it, and point Vercel **Production** env vars to it.
+
+| Environment | Host | Database | Git branch | Who uses it | Data |
+|---|---|---|---|---|---|
+| **Local** | developer PC (`next dev`) | `shoppinher-dev` | any | developer | seed/test only |
+| **Preview** | Vercel Hobby (auto-deploy on every push / PR) | `shoppinher-dev` | `main`, feature branches | developer, owner for UAT | seed/test only |
+| **Production** | Vercel Hobby → **Vercel Pro** when upgraded | `shoppinher-prod` | `release` (set as Vercel's production branch) | staff, customers | real |
+| **Standby** | Netlify Free (not connected until needed) | `shoppinher-prod` | `release` | — | — |
+
+**Accepted risk (owner decision, 2026-12-20)**: expected usage (~10–15 storefront visitors/day + 3–4 staff all day ≈ 30–60k requests and < 2 GB transfer/month) is far below Hobby limits, but Vercel's Terms of Service (§4) limit Hobby to *"personal or non-commercial use"* and allow Vercel to *"disable or remove any Project… with or without notice."* Mitigations: host-agnostic code; Netlify Free documented as a ~1-hour fallback; nightly DB backups; the paper fallback order form.
+
+**Upgrade to Vercel Pro** (plan change on the same project, no code or DNS changes) — recommended **before Valentine's go-live (Feb 8, 2027)**, and in any case when: storefront ordering launches (Phase 2), Hobby usage alerts appear, or team members need access to the Vercel project.
+
+**Release flow**: work on feature branches / `main` → test on the Vercel preview URL → merge `main` → `release` when ready (any time; no deploy budget on Vercel) → production deploys automatically.
+
+### 12.2 Stack
+
+| Layer | Choice |
+|---|---|
+| Framework | **Next.js (latest stable), App Router, TypeScript** — Server Components, Server Actions, Route Handlers |
+| UI | Tailwind CSS + shadcn/ui + lucide icons; mobile-first staff screens |
+| Forms/validation | React Hook Form + Zod (shared client/server schemas) |
+| Tables | TanStack Table (desktop only) |
+| DB | Supabase Postgres; migrations via Supabase CLI; generated TS types; business logic in SQL functions where atomicity matters (numbering, totals, status transitions) |
+| Auth | Supabase Auth email + password for staff; roles from `staff_roles` |
+| Storage | Supabase Storage: `public-catalog` (public), `private-files` (proofs, references, receipts; signed URLs) |
+| Images | Client-side compression to WebP (`browser-image-compression`): full ≤ 1200 px, thumb 400 px; `next/image` with `unoptimized` |
+| QR generation | `qrcode` (SVG) |
+| QR scanning | `@yudiel/react-qr-scanner` (camera, HTTPS) + keyboard-wedge handler |
+| Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution shown), lazy-loaded; Google Maps deep links for riders |
+| Email | Gmail **SMTP + App Password** via Nodemailer; optional fallback SMTP account |
+| Scheduled jobs | **Supabase pg_cron** (SQL jobs) + `pg_net` calling secured app endpoints `/api/cron/*` |
+| Bot protection | Cloudflare Turnstile (free) |
+| Charts / export | Recharts / `exceljs` |
+| Testing | Vitest (domain logic), Playwright (critical flows) |
+| Errors | Sentry free tier |
+| Backups | GitHub Actions nightly `pg_dump` → encrypted artifact (30-day retention) |
+
+### 12.3 Architecture
+
+```mermaid
+flowchart TB
+  subgraph Devices
+    P1[Customer phone]
+    P2[Staff phone - scan, sale, checklist]
+    P3[Counter PC - POS, printing]
+  end
+  subgraph Host["Vercel - Hobby, then Pro"]
+    N[Next.js app: storefront, staff, admin, print, q, api]
+  end
+  subgraph Supabase
+    PG[(Postgres + RLS + pg_cron)]
+    AU[Auth - staff]
+    ST[Storage]
+  end
+  GM[Gmail SMTP]
+  OSM[OpenStreetMap tiles]
+  GH[GitHub Actions - nightly backup]
+  P1 --> N
+  P2 --> N
+  P3 --> N
+  N --> PG
+  N --> AU
+  N --> ST
+  N --> GM
+  P1 --> OSM
+  P2 --> OSM
+  PG -- pg_net --> N
+  GH --> PG
+```
+
+### 12.4 Scheduled jobs (pg_cron)
+| Job | Every | Action |
+|---|---|---|
+| expire_unpaid_orders | 15 min | SQL: `awaiting_payment` past `expires_at` → `expired`; enqueue email |
+| expire_quotes | 15 min | SQL: `sent` quotes past expiry → `expired`, order `cancelled` |
+| email_outbox | 5 min | `pg_net` → `/api/cron/email` (secret header) sends queued/failed emails |
+| purge_old_proofs | daily 03:00 | remove payment-proof files older than `proof_retention_months` |
+| cleanup_otps | hourly | delete expired `email_verifications` |
+
+### 12.5 Routes
+
+```
+/                      storefront (coming soon / catalog / shop)
+/p/[slug]              product
+/cart /checkout /pay/[token]
+/t/[token]             tracker
+/my-orders             find my orders (OTP)
+/q/[code]              universal QR resolver
+/staff                 mobile portal: /staff/scan /staff/sale /staff/orders /staff/checklist /staff/production /staff/cash
+/admin                 back office: orders pos payments products materials stock deliveries riders finance reports settings audit
+/print/[doc]           tag, unit-labels, sku-labels, receipt, order-form, delivery-form, batch-sheet, payout-slip, transfer-slip, paper-form
+/api/cron/*            secured job endpoints
+```
+
+### 12.6 Free-tier plan limits & guardrails
+
+| Service | Free limits (verify periodically) | Guardrail | Upgrade trigger |
+|---|---|---|---|
+| **Vercel Hobby** (previews + production for now) | 1M function invocations, 100 GB transfer, 4 active-CPU hours, 100 deployments/day per month; personal/non-commercial use per ToS; Hobby team can be paused if limits are exceeded | Images served from Supabase (not Vercel image optimization); no Vercel-only features; check usage weekly | Before Valentine's go-live, storefront ordering launch, any usage alert, or need for team access → **Vercel Pro** |
+| **Vercel Pro** | Paid per seat (1 seat); commercial use | Same project — plan change only | — |
+| **Netlify Free** (standby) | 300 credits/month; production deploy = 15 credits | Only used if Vercel becomes unavailable | — |
+| **Supabase Free** | 2 projects; 500 MB DB/project; 5 GB egress; limited storage; projects pause after ~1 week of inactivity; no automated backups | Projects: `shoppinher-prod`, `shoppinher-dev`; daily use keeps prod active; nightly backup Action also touches DB; compressed images; proof purge | DB > 400 MB or egress > 4 GB/month → Supabase Pro |
+| **Gmail** | ~500 recipients/day (regular account) | Outbox + retry; Peak minimal emails; fallback SMTP account | Sustained > 300/day → Google Workspace or transactional provider |
+| **OSM tiles** | Fair-use policy, attribution required | Map lazy-loads only on delivery steps | Switch `map_tile_url` to a free-key provider (MapTiler/Stadia) |
+| **GitHub Actions** | Free minutes for private repos | Backup job < 5 min/day | — |
+
+### 12.7 Repository structure
+
+```
+shoppinher/
+├─ docs/DESIGN.md
+├─ supabase/
+│  ├─ migrations/            ← schema, RLS, functions, triggers, cron
+│  └─ seed.sql               ← Appendix A
+├─ src/
+│  ├─ app/
+│  │  ├─ (shop)/             ← /, /p, /cart, /checkout, /pay, /my-orders
+│  │  ├─ t/[token]/
+│  │  ├─ q/[code]/
+│  │  ├─ staff/              ← mobile portal
+│  │  ├─ admin/              ← back office
+│  │  ├─ print/[doc]/
+│  │  └─ api/cron/
+│  ├─ components/            ← ui/, shop/, staff/, admin/, print/, scan/, map/
+│  ├─ lib/
+│  │  ├─ domain/             ← pricing, costing, codes, status gates, payment rules (pure + tested)
+│  │  ├─ db/                 ← supabase clients, generated types
+│  │  ├─ auth/               ← session, roles, working branch
+│  │  ├─ email/              ← templates, outbox, smtp
+│  │  └─ validation/         ← zod schemas
+│  └─ proxy.ts               ← route guard (/admin, /staff) — named middleware.ts on older Next.js
+├─ tests/
+├─ .github/workflows/        ← ci.yml, backup.yml
+└─ .env.example
+```
+
+`.env.example`: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_FALLBACK_USER`, `SMTP_FALLBACK_PASS`, `CRON_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `SENTRY_DSN`, `TRACKING_TOKEN_BYTES=24`.
+
+---
+
+## 13. Security, Privacy & Compliance
+
+### 13.1 Access control
+- Staff auth via Supabase Auth; owner accounts should enable MFA.
+- **RLS on every table**. Helper SQL functions `has_role(role)` and `in_branch(branch_id)`. Anonymous role: read-only access to a `v_public_catalog` view only.
+- Florist-visible views exclude prices and costs; cashier views exclude costs and margins.
+- Customer actions (checkout, OTP, payment upload, quote response, tracker) run in **server handlers** with the service role after validating token/OTP/Turnstile; service key never reaches the browser.
+
+### 13.2 Audit trail
+- Postgres **triggers** write `audit_log` rows (old/new JSON, actor, branch) for: orders, order_items, payments, deliveries, rider_payouts, cash_sessions, cash_movements, cash_advances, expenses, product_variants (price/cost), recipe_items, material_movements, finished_movements, product_units, settings, staff_roles.
+- `audit_log`, `cash_movements`, `cash_advances`, `payments`: **no UPDATE/DELETE** via RLS (corrections by void/reversal only; status fields updated only through SECURITY DEFINER functions that also audit).
+
+### 13.3 Data protection
+- Tracking tokens ≥ 128-bit, URL-safe; OTP codes stored hashed; signed cookies for verified-email devices.
+- Private bucket + short-lived signed URLs for proofs, references, receipts, checklist photos.
+- Masked mobile/address on public pages; full details only for staff and printouts.
+- Upload validation: jpg/png/webp/heic/pdf, ≤ 5 MB before compression.
+- Rate limits on OTP, checkout, upload, tracker lookups.
+
+### 13.4 Philippine compliance
+- **Data Privacy Act (RA 10173)**: privacy notice + consent checkbox at checkout; minimum data; payment proofs purged after 12 months; customer data deletion on request (owner action anonymizes customer, keeps order financials).
+- **BIR**: the shop is BIR-registered; the system prints **Acknowledgement Receipts** labeled *"This is not an official receipt."* Official receipts/invoices continue to be issued through the shop's registered process.
+- **Consumer clarity**: delivery, refund, and flower-substitution policies shown at checkout and on the receipt footer.
+
+---
+
+## 14. Non-Functional Requirements
+
+| ID | Requirement |
+|---|---|
+| NFR-01 | Storefront LCP < 2.5 s on mid-range Android over 4G; staff screens interactive < 2 s. |
+| NFR-02 | Scan-to-open (order quick view) < 1.5 s on 4G. |
+| NFR-03 | Peak: 500+ orders/day, 50 concurrent users, zero duplicate codes. |
+| NFR-04 | Staff portal usable one-handed on a 6" phone; tap targets ≥ 48 px; font ≥ 16 px. |
+| NFR-05 | Printouts exact at half-letter on common inkjet/laser drivers (Chrome print, margins 0.25 in). |
+| NFR-06 | Daily backups (30-day retention); restore procedure documented and tested once before Feb 7. |
+| NFR-07 | Outage fallback: printable paper order form + encode later; mobile hotspot. |
+| NFR-08 | Timezone Asia/Manila for all business dates; PHP currency, 2 decimals. |
+| NFR-09 | Storefront WCAG 2.1 AA basics. |
+| NFR-10 | Business logic unit-tested (≥ 90% coverage of `lib/domain`); DB changes only via migrations. |
+
+---
+
+## 15. Delivery Roadmap
+
+| Phase | Dates | Scope (FR IDs) | Exit criteria |
+|---|---|---|---|
+| **0 — Foundations** | Dec 21 – Jan 3 | Repo, Next.js, Supabase (dev+prod), Vercel Hobby (previews from `main`, production from `release`), CI, staff auth & roles, branches, working-branch picker, settings, audit triggers, counters/`next_code`, seed data, storefront `coming_soon` landing (FR-SET-01/03, FR-WEB-01) | Staff can log in, choose a branch; landing page live |
+| **1A — Core operations** | Jan 4 – Jan 24 | Catalog + SKU + QR + labels (FR-CAT-01..09, 11), materials core + opening stock + consumption + wastage + low stock (FR-INV-01..03, 05, 07, 08, 10), orders (FR-ORD-01..08, 10..13, 15, 16), desktop POS + mobile sale with SKU scan (FR-POS-01..05), payments & QR methods & verification (FR-PAY-01..06), delivery fee + balance request (FR-DLV-02/03), scanning (FR-SCN-*), printing: tags, receipt, order form, SKU labels, storefront `catalog_only` (FR-WEB-01, 06), audit viewer | Encode 50 test orders end-to-end on phone & PC; print & scan tags |
+| **1B — Peak readiness** | Jan 25 – Feb 7 | Display units & unit labels & fulfill-from-unit (FR-INV-06, FR-ORD-14, FR-POS-02 units), purchases & transfers & forecast (FR-INV-04, 09, 11), riders, dispatch, delivery form + stub, rider payouts (FR-DLV-01, 04..09, 11 staff side), slot capacity (FR-ORD-09), duplicate hint, cash sessions, quick expenses, cash advances with acknowledgement (FR-FIN-01..06), staff portal & checklists (FR-STF-*), dashboard & daily reports (FR-RPT-01..03) | **Valentine's rehearsal**: 200 seeded orders across 2 branches & 4 batches; bulk print; dispatch; pay riders both ways; transfer units to POP1; close both cash sessions with 0 unexplained variance |
+| **Go-live & peak** | Feb 8 – Feb 15 | Staff training, POP1 setup, Peak Mode, hypercare | Valentine's handled in system |
+| **2 — Storefront ordering** | Feb 22 – Apr 11 | Checkout, OTP, map pin, payment page & uploads, tracker, find my orders, emails & outbox, expiry jobs (FR-WEB-02..05, 07, FR-TRK-*, FR-EML-*, FR-PAY-07/08, FR-DLV-11) | Live before Mother's Day (May 9, 2027) |
+| **3 — Custom orders & quotes** | Apr 12 – May 2 | FR-CUS-* | Customers submit & accept quotes online |
+| **4 — Finance & analytics** | May 16 – Jun 30 | Recurring costs, money accounts, P&L, analytics, stock counts, valuation, statements (FR-FIN-07/08, FR-RPT-04..07, FR-INV-12/13, FR-CAT-10, FR-DLV-10) | Excel tracker retired |
+| **5 — Enhancements** | H2 2027 | Payment gateway (Maya/PayMongo), SMS, discount codes, PWA install | — |
+
+---
+
+## 16. Vibe-Coding Playbook & Build Order
+
+### 16.1 Rules
+1. Paste the relevant sections of this doc into the AI context; cite FR IDs and table names exactly.
+2. **Schema first**: migration (tables + RLS + triggers) → regenerate types → domain functions + tests → server actions → UI.
+3. Pure business logic lives in `src/lib/domain/*` with Vitest tests: `codes.ts`, `pricing.ts`, `costing.ts`, `paymentRules.ts`, `statusGates.ts`, `shelf.ts`.
+4. Atomic operations are **SQL functions** called via RPC: `next_code`, `confirm_order`, `set_order_status`, `record_payment`, `verify_payment`, `produce_units`, `complete_sale`, `pay_riders`, `record_cash_advance`, `void_entry`.
+5. Never trust client totals; recompute server-side.
+6. One module per session; finish with tests + a manual check on a phone.
+7. Keep names from the [Glossary](#appendix-c--glossary).
+
+### 16.2 Build order (each step = one vibe-coding session)
+1. Project scaffold, Supabase dev & prod projects, Vercel Hobby (previews on `main`, production on `release`, env vars scoped per environment), CI (lint, typecheck, test).
+2. Auth, `staff_profiles/roles/branches`, working-branch picker, route guard, base layouts (admin desktop, staff mobile).
+3. `settings`, `counters` + `next_code`, `audit_log` triggers, audit viewer.
+4. Catalog tables + admin CRUD + recipe editor with live cost/margin + SKU generation + QR + SKU label print.
+5. Materials + material ledger + opening stock + low stock.
+6. Customers + orders + items + totals function + order form (desktop) + order list/detail.
+7. Payment methods (QR upload) + payments + verification queue + payment rules.
+8. Status gates + production queue + consumption on Ready + shelf codes + tag printing + receipt + order form print.
+9. `/q/[code]` resolver + Scan screen + order quick view + mobile sale (SKU).
+10. Delivery fee presets + set fee + request balance + Copy Messenger message.
+11. Display units + unit labels + fulfill from unit + mobile sale (units) + transfers.
+12. Riders + dispatch board + delivery form/stub + rider payouts (spot & EOD).
+13. Cash sessions + quick expenses + cash advances (acknowledge/dispute/void).
+14. Checklists (templates, runs, auto rules) + staff home + owner board.
+15. Dashboard + daily sales + cash session report + materials forecast + capacity + purchases.
+16. Valentine's rehearsal seed script + fixes.
+
+### 16.3 Example prompt
+> "Read docs/DESIGN.md §9.1, §11.2 (Platform: `counters`) and FR-ORD-02. Create a Supabase migration with `counters` and a SECURITY DEFINER function `next_code(scope text, key text, prefix text, width int)` that atomically increments and returns e.g. `SH-270210-042` using Asia/Manila dates. Add `src/lib/domain/codes.ts` with format/parse/regex helpers for all identifier formats in §9.1 and Vitest tests."
+
+---
+
+## 17. Decision Log
+
+| ID | Decision | Source |
+|---|---|---|
+| D-01 | One Next.js app for storefront, staff portal and back office | Notes + review |
+| D-02 | Supabase Free (Postgres/Auth/Storage/pg_cron). Hosting: **Vercel Hobby for previews and production** (owner accepts ToS risk) until upgrade to **Vercel Pro** (recommended before Feb 8, 2027); Netlify Free as standby; host-agnostic code; see §12.1.1 and §12.6 | Owner: prefer free tiers (Q-12); owner hosting decisions (2026-12-20) |
+| D-03 | Order No. `SH-YYMMDD-NNN`; **no batch in the ID**; batch color + shelf code on the tag | Owner question on batch |
+| D-04 | No customer accounts; token tracking links + OTP "Find my orders" | Notes |
+| D-05 | Manual QR payment verification; gateway in Phase 5 | Notes |
+| D-06 | Product = design; variants = sizes; SKU per variant with QR | Owner (Q-17, SKU) |
+| D-07 | Website delivery orders: items 100% before confirmation; **delivery fee set later by staff**, balance requested by staff and paid before dispatch. Website pickup: min 50% downpayment; staff may confirm with less. Staff-encoded: no minimum | Owner (Q-01, Q-04) |
+| D-08 | Payment methods seeded: Cash, GCash, Maribank, BDO; QR images configurable by owner | Owner (Q-02) |
+| D-09 | No stored alias; display name = first name + last initial | Owner (Q-03: "you decide") |
+| D-10 | Rider fee per delivery; pay on the spot or end of day; rider pay status per delivery; stub QR prevents double pay | Owner (Q-05) |
+| D-11 | All printouts half-letter 5.5×8.5 portrait; labels on half-letter sticker sheets | Owner (Q-06) |
+| D-12 | Roles: Owner, Cashier/Store Staff, Florist; users can hold multiple roles; florists can set Ready | Owner (Q-07) |
+| D-13 | All custom orders are quoted (no auto-pricing in v1) | Owner (Q-08) |
+| D-14 | Cakes/toys/etc. made in-house are **add-on products**: counted stock, manual unit cost, no recipe | Owner (Q-09) |
+| D-15 | Multi-branch from Phase 0; pop-up branch for Valentine's 2027 | Owner (Q-10) |
+| D-16 | System prints Acknowledgement Receipts only ("not an official receipt") | Owner (Q-13) |
+| D-17 | No cut-off time; lead time per product set by staff | Owner (Q-14) |
+| D-18 | Internal operations first (Phase 1 by Feb 7); storefront provisioned (landing/catalog-only) and ordering in Phase 2 | Owner (Q-15) |
+| D-19 | No historical data migration; seed master data only | Owner (Q-16) |
+| D-20 | Small unlabeled supplies are expenses (Misc. Supplies), costed via `misc_cost` | Owner (Q-18) |
+| D-21 | Display pieces get unique unit QR (serialized finished goods); materials consumed at production | Owner (staff portal / QR) |
+| D-22 | Batch = date + time slot (A–D with colors); shelf code per branch/day | Owner (tag classification) |
+| D-23 | Email OTP for storefront checkout & find-my-orders (Phase 2) | Owner (customer) |
+| D-24 | Maps: Leaflet + OpenStreetMap pin; Google Maps link QR for riders; no paid map API | Owner (delivery) |
+| D-25 | Cash advances: four types, two-party acknowledgement, immutable with void/reversal, full audit | Owner (cash advances) |
+| D-26 | Staff mobile portal with daily checklists and auto-check rules | Owner (staff portal) |
+| D-27 | Stock consumed when item set Ready (made-to-order) or at unit production | Review |
+| D-28 | Moving-average material cost (global) | Review |
+| D-29 | Revenue on completion date; cash on payment date | Review |
+| D-30 | Gmail SMTP (App Password) with outbox, retries, fallback account | Notes + limits |
+| D-31 | Gate overrides allowed for Owner and Cashier with mandatory reason, shown on owner dashboard | Review (peak practicality) |
+| D-32 | Scheduled jobs on Supabase pg_cron (host-independent) | Free-tier design |
+
+---
+
+## 18. Pre-Launch Inputs Checklist
+
+*Data to collect/enter — not design decisions. The system runs with placeholders until provided.*
+
+| # | Input | Needed by | Placeholder until then |
+|---|---|---|---|
+| I-01 | Domain name | Phase 2 | `shoppinher.vercel.app` (or assigned Vercel URL) |
+| I-02 | Gmail account + App Password (+ optional fallback account) | Phase 1A (FB emails) | Emails queued, not sent |
+| I-03 | GCash, Maribank, BDO QR images, account names, masked numbers | Phase 1A | Methods inactive online |
+| I-04 | Staff list: names, emails, roles, branches | Phase 0 | Owner account only |
+| I-05 | POP1 details (name, address, dates) | Jan 25 | — |
+| I-06 | Riders: names, mobiles, plate nos., default fees | Jan 25 | — |
+| I-07 | Delivery fee presets (area, customer fee, rider fee) | Jan 4 | Manual fee entry |
+| I-08 | Slot times/colors (defaults in §9.2) | Jan 4 | Defaults |
+| I-09 | Product designs: photos, names, sizes, prices, recipes | Jan 10 | Seed from Appendix A |
+| I-10 | Material units & purchase conversions; opening stock per branch | Jan 24 | Seed units in Appendix A |
+| I-11 | `default_misc_cost` | Jan 10 | ₱0.00 |
+| I-12 | Printer (half-letter capable; color inkjet recommended), half-letter plain & sticker paper | Jan 20 | — |
+| I-13 | Checklist wording (seed in A.5) | Jan 25 | Seed |
+| I-14 | Policies text: delivery, refund, substitution, privacy | Phase 2 | Generic templates |
+
+---
+
+## 19. Change Log
+
+| Version | Date | Changes |
+|---|---|---|
+| 0.1 | 2026-12-20 | Initial draft from notes, legacy Access DB and Excel review |
+| 0.2 | 2026-12-20 | Incorporated owner answers: payment rules (delivery 100% + staff-set delivery fee + balance request; pickup downpayment), GCash/Maribank/BDO configurable QR, multi-role users, multi-branch (Valentine's pop-up), half-letter printing, all-custom-quoted, add-on products without recipes, SKU + QR for variants, unit QR for display pieces, mobile sale by scanning, QR order tags with batch colors & shelf codes, email OTP, map pin (Leaflet/OSM), rider pay status (spot/EOD), audited cash advances with two-party acknowledgement, staff mobile portal & daily checklist, free-tier hosting (Netlify + Supabase), revised roadmap; open questions closed into Decision Log; added Pre-Launch Inputs |
+| 0.3 | 2026-12-20 | Hosting split: Vercel Hobby for dev/previews (`main`), Netlify Free for production (`release`), Vercel Pro as upgrade path; added §12.1.1 Environments & hosting with rationale, release flow and migration trigger; host-agnostic rule; updated D-02, §12.3, §12.6, Phase 0 and build step 1 |
+| 0.4 | 2026-12-20 | Owner decision: Vercel Hobby for previews **and** production until upgrading to Vercel Pro (recommended before Feb 8, 2027); Netlify Free demoted to standby; rewrote §12.1.1 (env-scoped Supabase projects, accepted risk & mitigations, upgrade triggers); updated §1, G17, D-02, §12.3, §12.6, Phase 0, build step 1; I-01 placeholder domain now `*.vercel.app` |
+| 0.5 | 2026-12-20 | Phase 0 started: single Supabase project as dev until prod is created before go-live (§12.1.1); code regex generalized to "minimum width, grows" (§9.1) |
+
+---
+
+## Appendix A — Seed Data
+
+> Day-1 Excel catalog prices; confirm during I-09. Dried and Assorted price points are seeded as **separate designs** (products) to be renamed with real design names and photos.
+
+### A.1 Categories
+| Code | Category | Add-on? |
+|---|---|---|
+| FF | Fresh Flowers | – |
+| DF | Dried Flowers | – |
+| AF | Assorted Flowers | – |
+| BL | Balloons | – |
+| CK | Cakes | ✓ |
+| ST | Stuffed Toys | ✓ |
+| AO | Other Add-ons (chocolates, cards) | ✓ |
+
+### A.2 Products & variants (₱)
+| Cat | Product (design) | Variants |
+|---|---|---|
+| FF | Local Rose Bouquet | Small 150 · 3 pcs 500 · 6 pcs 1,200 · 1 doz 1,700 · 1.5 doz 2,100 · 2 doz 2,800 · 3 doz 3,500 · 5 doz 5,500 |
+| FF | Carnation Bouquet | 3 pcs 550 · 6 pcs 1,200 · 1 doz 1,900 |
+| FF | China Rose Bouquet | 1 pc 550 · 3 pcs 1,000 · 5 pcs 1,900 · 10 pcs 3,800 · 18 pcs 6,500 · 20 pcs 6,900 |
+| DF | Dried Design S1 / S2 / S3 / S4 | Small: 500 / 650 / 850 / 1,000 |
+| DF | Dried Design M1 / M2 / M3 | Medium: 1,500 / 1,800 / 1,900 |
+| DF | Dried Design ML1 … ML5 | Medium-Large: 2,000 / 2,100 / 2,300 / 2,500 / 2,900 |
+| DF | Dried Design L1 / L2 | Large: 3,000 / 3,500 |
+| DF | Dried Design XL | XL: 4,000 (range to 5,000) |
+| DF | Dried Design XXL | XXL: 10,000 (from) |
+| AF | Assorted Bouquet | Small 500–1,000 · Medium 1,500–1,900 · M-L 2,000–2,900 · Large 3,000–3,500 · XL/XXL 4,000+ |
+| BL | Balloon Bouquet | Small 200 · Medium 350 · Large 500 |
+| BL | Hot Air Balloon | Small 1,500 · Medium 1,800 · Large 2,500 |
+| CK | Cake | Heart 500 · 7" 950 · Tulips 1,200 · 9" 1,800 · Custom 3,500 |
+| ST | Stuffed Toy | Extra Small 150 · Small A 550 · Small B 800 · Medium A 1,000 · Medium B 1,500 · Large 2,500 |
+
+### A.3 Materials (₱ per stock unit, seed units)
+| Category | Material | Unit | Cost |
+|---|---|---|---|
+| Fresh Flowers | Local Rose | stem | 40 |
+| Fresh Flowers | Carnations | stem | 70 |
+| Fresh Flowers | Cluster Carnations | stem | 70 |
+| Fresh Flowers | China Rose | stem | 150 |
+| Fresh Flowers | Mums | bunch | 350 |
+| Fresh Flowers | Lilies | stem | 500 |
+| Fresh Flowers | Sunflower | stem | 350 |
+| Fresh Flowers | Baby's Breath | bunch | 100 |
+| Fresh Flowers | Gypsophila | bunch | 100 |
+| Dried Flowers | Local Fillers | bunch | 50 |
+| Dried Flowers | Wood Rose S / M / L | pc | 10 / 25 / 45 |
+| Dried Flowers | Imported Fillers | bunch | 100 |
+| Dried Flowers | Imported Single Stem Fillers | stem | 15 |
+| Balloons | Transparent Balloon | pc | 50 |
+| Balloons | Latex Balloon | pc | 5 |
+| Balloons | Foil Balloon | pc | 25 |
+| Balloons | Balloon Stick S / L | pc | 8 / 15 |
+| Wrappers, Ribbons & Others | Floral Foam | block | 30 |
+| Wrappers, Ribbons & Others | Plain / Printed / Butterfly Wrapper | sheet | 10 / 15 / 50 |
+| Wrappers, Ribbons & Others | Ribbon Plain / Mesh / Printed | pc | 5 / 10 / 8 |
+| Wrappers, Ribbons & Others | Glue Stick | pc | 3 |
+| Wrappers, Ribbons & Others | Scotch Tape | roll | 25 |
+| Wrappers, Ribbons & Others | Sticker S / M / L / XL | pc | 25 / 50 / 100 / 150 |
+
+("Other Supply" from the Excel is not seeded — see D-20.)
+
+### A.4 Expense categories, fixed costs, payment methods, slots
+- **Expense categories (variable)**: Meals (Lunch/Snacks), Flowers (walk-in/misc), Fare/Delivery, Rider Fees, Parcel/Shipping, Drinking Water, Misc. Supplies, Marketing/Ads, Other.
+- **Fixed**: Salary ₱9,100 · Internet ₱750 · Water ₱550 · Electricity ₱3,500 · Rent (if any) — 26 working days.
+- **Payment methods**: Cash (store only), GCash, Maribank, BDO (store + online).
+- **Time slots**: A Blue 8–11 AM, B Yellow 11 AM–2 PM, C Green 2–5 PM, D Pink 5–8 PM.
+- **Branches**: MAIN (active). POP1 created in Phase 1B.
+
+### A.5 Checklist templates
+
+**Cashier / Store Staff**
+| Section | Item | Auto rule |
+|---|---|---|
+| Opening | Open the cash drawer and count the starting cash | `cash_session_opened` |
+| Opening | Check today's pickups and deliveries | — |
+| Opening | Print tags for today's orders | `todays_tags_printed` |
+| Opening | Check payments waiting for verification | `no_pending_verifications` |
+| During | Verify new payments (every hour) | — |
+| During | Record expenses right away | — |
+| During | Update order status when orders leave the shop | — |
+| Closing | Pay riders / collect claim stubs | `riders_paid_today` |
+| Closing | Make sure all cash advances are acknowledged | `no_unacknowledged_advances` |
+| Closing | Count cash and close the drawer | `cash_session_closed` |
+| Closing | Put fresh flowers in the cooler; lock up | — |
+
+**Florist**
+| Section | Item | Auto rule |
+|---|---|---|
+| Opening | Check today's production list by batch color | — |
+| Opening | Check flowers for wilting; log wastage | `wastage_logged_today` |
+| During | Mark orders **Ready** as soon as they're done | — |
+| During | Make display bouquets and stick QR labels | — |
+| Closing | Check tomorrow's production & materials forecast | — |
+| Closing | Clean the workstation (photo) | photo required |
+
+**Owner**
+| Section | Item | Auto rule |
+|---|---|---|
+| Closing | Review cash session reports & variances | — |
+| Closing | Acknowledge your cash withdrawals | `no_unacknowledged_advances` |
+| Closing | Review gate overrides & checklist board | — |
+
+---
+
+## Appendix B — Legacy Field Mapping
+
+| Legacy Access field | New model |
+|---|---|
+| Customer Number | `customers.id` (humans use `orders.order_no`) |
+| Customer Name / Contact Number | `customers.full_name` / `customers.mobile` |
+| Product Name / Design Number / Qty | `order_items` (variant, `sku_snap`, qty) |
+| Date of Order/Reservation | `orders.created_at` |
+| Pick-up/Delivery Date, Date of Pick-up, Pickup Date | `orders.fulfillment_date` + `slot_id` |
+| Delivery/Pick-up | `orders.fulfillment_type` |
+| Delivery Location or N/A | `deliveries.address_line`, `barangay`, `municipality`, `landmark`, `lat`, `lng` |
+| Delivery_Recipient / Delivery_Contact | `orders.recipient_name` / `orders.recipient_mobile` |
+| Delivery_Courier / Courier | `deliveries.rider_id` or `courier_name` |
+| Delivery Control Number | `deliveries.control_no` |
+| Delivery Charge | `orders.delivery_fee` (customer) / `deliveries.rider_fee` (rider) |
+| Additional Charge 1 | `orders.other_charges` |
+| Amount Due 1 / Downpayment 1 / Balance 1 | `orders.total` / `payments` / `orders.balance` |
+| Payment Status / Mode of Payment | `orders.payment_status` / `payments.method_id` |
+| Order Status | `orders.status` |
+| Batch Number | `orders.slot_id` (batch) + `orders.shelf_no` |
+| Picture / Design Remarks / Additional Requests | `attachments` / `order_items.customization_notes` / `orders.special_instructions` |
+| Additional Order 1–3 | `order_item_addons` or extra `order_items` |
+| Dedication / Card | `orders.card_message` |
+
+---
+
+## Appendix C — Glossary
+
+| Term | Meaning |
+|---|---|
+| **Order** | A purchase from any source/branch, identified by Order No. |
+| **Source** | Website, Facebook, Walk-in, Phone, Other |
+| **Branch** | A store location (MAIN, pop-ups) owning stock, cash and orders |
+| **Working branch** | The branch a staff member is currently operating in |
+| **Product / Design** | A sellable design (e.g., "Dried Design S2") |
+| **Variant / SKU** | A size of a product with its own price, recipe and SKU QR |
+| **Recipe** | Materials and quantities needed to make one variant |
+| **Material** | Raw input (flowers, wrappers, ribbons, balloons) |
+| **Add-on** | Product without recipe, counted stock (cakes, toys, chocolates) |
+| **Display unit / Unit** | A finished piece made for display with its own unit QR (`PU-…`) |
+| **Batch** | Fulfillment date + time slot (letter + color) |
+| **Shelf code** | Short code on a tag (`B-17`) to find an order on the shelf |
+| **Order tag** | Sticker on each finished item with QR, batch and shelf code |
+| **Gate** | A rule that must pass before a status change (e.g., balance = 0) |
+| **Override** | Staff bypass of a gate with a recorded reason |
+| **Balance request** | Staff action asking the customer to pay remaining balance (e.g., delivery fee) |
+| **Delivery control no.** | `DL-…` code on the delivery form and rider claim stub |
+| **Rider claim stub** | Detachable part of the delivery form used to claim the rider fee |
+| **Rider payout** | Payment of one or more rider fees (on the spot or end of day) |
+| **Cash session** | A branch cash drawer from opening to closing count |
+| **Cash advance** | Owner withdrawal, owner cash-in, staff advance or repayment — acknowledged by both parties |
+| **Void** | Owner correction that creates a reversing entry (nothing is deleted) |
+| **Checklist run** | A staff member's daily checklist for a branch |
+| **Peak Mode** | Settings preset for high-volume seasons |
+| **Acknowledgement Receipt** | System-printed proof of payment; not an official receipt |

@@ -1,0 +1,82 @@
+Shoppinher
+
+Background: Shoppinher is a local business in Roxas City, Capiz started as a creative souvenir shop selling personalized items 
+which later on transformed into a floral crafts focusing on arrangements, design, and creative visualization of all kinds of 
+flowers thru different outputs such as Bouquets, customized flower arrangements, etc. 
+
+The Problem: Currently, the only platform Shoppinher has is a Facebook page where they receive orders, post and advertise, etc. 
+This means all customers must be communicated with by a real person in order to show them the products, accept and place their order, 
+track their payments, etc. 
+In the physical store, there is no system in place, so everything is done by hand including accepting of orders. This is not 
+maintainable especially in the long run and in peak season (e.g. Valentines Day) as the business receives hundreds of orders
+and this makes it harder to manage. 
+Financially, there is no tracking and analytics and the owner is unable to track funds etc. 
+
+The proposed solution:
+- Deploy a website which will showcase the products, flowers, and other services offered. At the same time, become the portal
+for customers to place their orders and make payments. 
+- This website is just the customer side, on the owner side, it should be able to track all the orders, payments, 
+delivery details, analytics, inventory, etc. 
+- The webapp should also be used for in-store processes such as generation of order slips and stickers, receipts, etc. more like POS. 
+
+Ordering:
+- The customer orders through the website, the workflow is that the customer selects a either a pre-made bouquet, or a customized one.
+After they selected, there will be few forms needed such as mode of delivery or pickup, etc. 
+- For customized bouquet orders, we will have some matrix for them to choose from. It's either they select from existing pre-made 
+bouquets then add some customization such as color change for wrappers, choice of flowers, etc. Once done, this custom order will be 
+queued to admin for confirmation and pricing. 
+- I am looking into the possibility of integrating payment gateways such as Maya. But right now this is not feasible. So the initial
+goal is to integrate QR codes into payment page. Then user scans the QR code for payment. After their payment, they will enter the 
+reference code. On the admin side, there will be a manual verification where we will check if the payment really is received. 
+Once valid, an email will be sent out to the customer confirming their payment and order. 
+- For each customer, they will be given an alias based on the full name they used. No need to create an account. However, everytime
+they will need to track their orders, they should open the link from their email to track it. Then our webapp will serve the
+tracking status of the order. The same with customized orders, payment confirmations, no need to create account, they just need to refer
+to the link sent to them, then a mini dashboard is shown to show status of order, payments, etc. 
+
+Products:
+- The idea is to have an inventory of the materials used for the products. This means that each entry of a product should select an 
+equivalent list of materials used for this product. 
+- For each product, the admin should be able to see the total cost of the product, then put the retail price of the product. This will
+help us later in the sales and analytics. 
+- For the product page, this should be in the form of cards. The idea is that it is maintainable by the admin itself and it will not
+need to be hard coded everytime there is a change. For each card, it should contain the image, title, description, price, and whatever
+necessary details there is. 
+- The products should always have a category. This category will be assigned during the addition of the product. 
+- By workflow, the admin adds a new product, selects a category for this product, ticks the materials used for the product, 
+sets the retail price and saves. On the other hand, the product will be shown in the website dynamically. 
+
+Materials:
+- The admin side inventory will have a inventory of the materials used by the business. This means there will be a page to add
+materials, its cost, etc. 
+- The same with service such as delivery, florist, etc. 
+
+Email:
+- Is it possible to integrate our gmail for sending out emails. We will use the free rest API in this case. We dont really expect
+to send bulk emails in 24 hours. 
+
+In App POS:
+- Since the web app will also be used in-store. There should be a POS capability. The idea is that all walk in sales should be recorded
+in addition to website orders and Facebook page sales. The workflow is likely the same, just that it is a walk in customer. 
+
+Orders: 
+- All orders from website, facebook, and walk ins should have the same order profile. From this profile, we should be able to identify
+the automatically assigned ORDER_ID and other child information that will be useful for order tracking. 
+- The ORDER_ID should be strategically thought of because this will be used to print out stickers and stick it to the products in store.
+So that when the customers pickup, it will be easy to look for the order based on the order ID and based on querying the customer name
+or order from the website. 
+- So ideally, in the order management, I am visualizing that I am clicking an order, then I can see all the customer details,
+delivery information if there is any, order source (website, facebook, or walkin) order ID, order information, customizations if there
+are any, payment status, print receipt, print order form, print order tag (stickers), print delivery form. 
+
+Delivery:
+- Delivery forms should be sourced from the order and the delivery details entered by the customers. This can be printed from the website
+and is given to the delivery rider. 
+- The delivery rider should be registered in the admin for basic information such as contact number and full name and motorcycle plate
+number. 
+- The delivery form has cutout stubs for claiming the delivery fee from us becauase sometimes, the deliveries are already paid and 
+during peak season, we cannot pay the riders every time. So usually they do it at end of the day. This stub will be useful. 
+
+Tech Stack and Implementation:
+- Planning to deploy in vercel and use supabase and supabase auth. Is this ideal way to implement this kind of app? 
+- Should we build the store website together with the store management site? 
