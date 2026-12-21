@@ -3,10 +3,10 @@
 Shoppinher runs on one Linux VM at the shop: PostgreSQL + Nginx + Next.js (`next start`) + Cloudflare Tunnel (`cloudflared`). There is no Docker, no Supabase and no Vercel.
 
 ```
-Browser → Cloudflare edge (https://shoppinher.app)
+Browser → Cloudflare edge (https://shoppinher.app, https://rider.shoppinher.app)
         → cloudflared tunnel (outbound from VM)
         → Nginx 127.0.0.1:80
-        → Next.js 127.0.0.1:3000
+        → Next.js 127.0.0.1:3000 (host-routes rider.* to /rider/*)
         → PostgreSQL 127.0.0.1:5432
 ```
 
@@ -32,7 +32,7 @@ sudo bash /tmp/shoppinher/scripts/provision.sh
 - Nginx (removes the default site; binds loopback only), the `shoppinher` systemd unit, backup service/timer and the deploy sudoers rule;
 - `scripts/deploy.sh` (pull → `npm ci` → migrate → build → restart → health checks), a backup smoke test, and local health checks on `127.0.0.1:3000` and through Nginx on `127.0.0.1:80`.
 
-Options: `--no-deploy`, `--no-backup`, `--lan`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
+Options: `--no-deploy`, `--no-backup`, `--lan`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health` and `https://rider.shoppinher.app/`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
 
 ### Local LAN testing (before Cloudflare)
 
@@ -116,6 +116,8 @@ sudo systemctl enable nginx
 sudo systemctl restart nginx
 ```
 
+The site config serves both `shoppinher.app` and `rider.shoppinher.app` (and redirects `www` to the apex). The Next.js proxy rewrites rider-host paths to `/rider/*`; the same app process serves both hosts.
+
 ## 6. Cloudflare Tunnel
 
 Run these once as the `shoppinher` user (or any user on the VM). `cloudflared tunnel login` works over SSH: it prints a URL you can open in a browser on another device and authorize the `shoppinher.app` zone.
@@ -125,6 +127,7 @@ cloudflared tunnel login                                  # prints a URL; author
 cloudflared tunnel create shoppinher                      # prints the TUNNEL-ID
 cloudflared tunnel route dns shoppinher shoppinher.app
 cloudflared tunnel route dns shoppinher www.shoppinher.app
+cloudflared tunnel route dns shoppinher rider.shoppinher.app
 ```
 
 Install the tunnel config and enable the service (idempotent; the tunnel ID is saved in `/opt/shoppinher/.env.local` so later runs need no flags):
@@ -139,7 +142,7 @@ sudo systemctl status cloudflared
 
 The script renders `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml`, copies the credentials to `/etc/cloudflared/<TUNNEL-ID>.json` (root-only 600), validates ingress with `cloudflared tunnel --config … ingress validate`, installs/enables the systemd service, and restarts it only when config or credentials change. `scripts/provision.sh` calls it automatically on re-runs when `CLOUDFLARE_TUNNEL_ID` is set in `.env.local`; `scripts/deploy.sh` never touches the tunnel config.
 
-Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app → <TUNNEL-ID>.cfargotunnel.com`, proxied) and that `https://shoppinher.app` reaches Nginx. `shoppinher.app` is the canonical host; the `www.shoppinher.app` route stays in the tunnel config and Nginx 301-redirects it to the apex.
+Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app`, `www.shoppinher.app` and `rider.shoppinher.app` → `<TUNNEL-ID>.cfargotunnel.com`, proxied) and that both `https://shoppinher.app` and `https://rider.shoppinher.app` reach Nginx. `shoppinher.app` is the canonical host; the `www.shoppinher.app` route stays in the tunnel config and Nginx 301-redirects it to the apex. `NEXT_PUBLIC_RIDER_URL` is optional (derived as `rider.<domain>` or `/rider` for local dev).
 
 ## 7. systemd services
 
@@ -166,7 +169,9 @@ cd /opt/shoppinher
 bash scripts/deploy.sh
 curl -fsS http://127.0.0.1:3000/api/health
 curl -fsS -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health
+curl -fsS -H 'Host: rider.shoppinher.app' http://127.0.0.1:80/api/health
 curl -fsS https://shoppinher.app/api/health
+curl -fsS https://rider.shoppinher.app/api/health
 ```
 
 `scripts/deploy.sh` runs: `git fetch/checkout/pull origin main` → `npm ci` → `npm run db:migrate` → `npm run build` → `sudo systemctl restart shoppinher` → waits for `/api/health`. Options: `--no-pull`, `--no-migrate`.

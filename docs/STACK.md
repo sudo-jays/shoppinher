@@ -11,7 +11,7 @@
 | App framework? | **Next.js 16 (App Router) + React 19 + TypeScript**, Cache Components enabled · ✅ 🔒 |
 | UI library? | **shadcn/ui, `base-nova` style on Base UI primitives** (`@base-ui/react`) + **lucide-react** icons · ✅ 🔒 |
 | CSS/styling? | **Tailwind CSS v4** (CSS-first config in `src/app/globals.css`, no `tailwind.config`), `tw-animate-css`, `cn` utility · ✅ 🔒 |
-| Authentication? | **App-owned staff auth — NOT Auth.js / NextAuth.** Email + password hashed with Node `scrypt`, opaque `shx_session` cookie stored hashed in `staff_sessions`, single-use invite tokens, roles/branches in SQL. No public signup, no OAuth, no customer accounts. · 🟡 🔒 |
+| Authentication? | **App-owned staff auth — NOT Auth.js / NextAuth.** Email + password hashed with Node `scrypt`, opaque `shx_session` cookie stored hashed in `staff_sessions`, single-use invite tokens, roles/branches in SQL. Separate **rider portal** auth: name + 4–6 digit PIN (scrypt) with locked attempts, first-time mobile-last4 check, opaque `shx_rider` session cookie in `rider_sessions`, owner PIN reset. No public signup, no OAuth, no customer accounts. · ✅ 🔒 |
 | Database? | **Local PostgreSQL + `pg` (node-postgres)**, raw SQL, SQL functions for atomic operations; **no ORM** (no Prisma/Drizzle) · `pg` ✅ 🔒 |
 | Validation? | **Zod v4** — shared schemas; Server Actions validate every input · ✅ 🔒 |
 | Tests? | **Vitest** (unit/domain) · ✅ ; **Playwright** for critical flows · 🟡 |
@@ -58,6 +58,7 @@
 - Staff authorization needs app-specific concepts: multiple roles per user, multiple branches, a "working branch" chosen after login, and the last-owner protection rule. These live in SQL (`staff_roles`, `staff_branches`, `set_staff_access`, last-owner guards) rather than in an auth framework's session model.
 - Keeping auth app-owned avoids an extra framework, gives full control over session revocation (deactivated staff stop working immediately), and keeps deployment simple on the VM (no external auth service).
 - Implementation: `src/lib/auth` — `password.ts` (`scrypt` hash/verify), `session-token.ts` (random token + SHA-256 hash), opaque `shx_session` HttpOnly/Secure/SameSite=Lax cookie, `staff_sessions` table, `staff_invites` single-use expiring tokens, `src/proxy.ts` guard for `/admin`, `/staff`, `/select-branch`, `/print`, server-side authorization in data/actions.
+- Rider portal (D-52): `src/lib/rider` — separate `shx_rider` cookie in `rider_sessions`, `riders.pin_hash` scrypt + lockout, host rewrite `rider.shoppinher.app` → `/rider/*` in `src/proxy.ts`; staff and rider sessions never mix.
 
 ## Explicitly not used
 

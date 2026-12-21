@@ -10,6 +10,15 @@ export const serverEnv = {
   get siteUrl() {
     return process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
   },
+  get riderUrl() {
+    const configured = process.env.NEXT_PUBLIC_RIDER_URL?.trim();
+    if (configured) return configured.replace(/\/$/, "");
+    const site = this.siteUrl.replace(/\/$/, "");
+    if (/^https?:\/\/(www\.)?shoppinher\.app$/i.test(site)) {
+      return site.replace(/\/\/(www\.)?/i, "//rider.");
+    }
+    return `${site}/rider`;
+  },
   get databaseUrl() {
     return required("DATABASE_URL", process.env.DATABASE_URL);
   },

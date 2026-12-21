@@ -49,7 +49,11 @@ export async function saveUploadedImage(file: File, folder: string): Promise<str
   if (file.size > MAX_UPLOAD_BYTES) {
     throw new Error("Image must be 5 MB or smaller.");
   }
-  if (!/^[a-z0-9-]+$/i.test(folder)) {
+  const folderSegments = folder.split("/");
+  if (
+    folderSegments.length === 0 ||
+    folderSegments.some((segment) => !/^[a-z0-9-]+$/i.test(segment))
+  ) {
     throw new Error("Invalid upload folder.");
   }
 

@@ -71,3 +71,16 @@ export async function logScan(input: {
     [input.code, input.context, input.result, input.userId, input.branchId],
   );
 }
+
+export async function logRiderScan(input: {
+  code: string;
+  context: string;
+  result: string;
+  riderId: string;
+  branchId: string | null;
+}): Promise<void> {
+  await query(
+    `insert into scan_log (code, context, result, rider_id, branch_id) values ($1, $2, $3, $4, $5)`,
+    [input.code, input.context, input.result, input.riderId, input.branchId],
+  );
+}

@@ -125,6 +125,36 @@ export async function createRiderAction(formData: FormData): Promise<void> {
   done("Rider added.");
 }
 
+export async function resetRiderPinAction(formData: FormData): Promise<void> {
+  const session = await requireOwner();
+  const riderId = str(formData, "rider_id");
+  if (!UUID_RE.test(riderId)) fail("Missing rider.");
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, {
+        actorUserId: session.userId,
+        branchId: session.defaultBranchId,
+      });
+      const result = await client.query<{ id: string }>(
+        `update riders set
+           pin_hash = null,
+           pin_set_at = null,
+           pin_failed_attempts = 0,
+           pin_locked_until = null
+         where id = $1
+         returning id`,
+        [riderId],
+      );
+      if (!result.rows[0]) throw new Error("Rider not found.");
+      await client.query(`delete from rider_sessions where rider_id = $1`, [riderId]);
+    });
+  } catch (error) {
+    fail(dbErrorMessage(error, "Could not reset the rider PIN."));
+  }
+  revalidatePath(BACK);
+  done("Rider PIN reset — the rider can create a new PIN using the mobile on their record.");
+}
+
 export async function updateRiderAction(formData: FormData): Promise<void> {
   const session = await requireOwner();
   const riderId = str(formData, "rider_id");
@@ -163,6 +193,9 @@ export async function updateRiderAction(formData: FormData): Promise<void> {
         ],
       );
       if (!result.rows[0]) throw new Error("Rider not found.");
+      if (!fields.isActive) {
+        await client.query(`delete from rider_sessions where rider_id = $1`, [riderId]);
+      }
     });
   } catch (error) {
     fail(dbErrorMessage(error, "Could not save the rider."));

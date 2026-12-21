@@ -23,6 +23,7 @@ import { hasAdminAccess } from "@/lib/domain/access";
 import { formatPeso } from "@/lib/domain/costing";
 import { paidStubMessage, riderPayoutBlockReason } from "@/lib/domain/delivery";
 import { displayName, formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
+import { remittanceStatusLabel } from "@/lib/domain/rider";
 import { payRiderAction } from "@/lib/delivery/actions";
 import {
   availableStatusActions,
@@ -130,6 +131,9 @@ export default async function StaffOrderViewPage({
     delivery_cod_amount: string | null;
     delivery_lat: string | null;
     delivery_lng: string | null;
+    delivery_collected_amount: string | null;
+    delivery_received_by: string | null;
+    delivery_delivered_at: Date | string | null;
   }>(
     `select o.id, o.order_no, o.branch_id, o.source, o.status, o.payment_status,
             o.fulfillment_type, to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
@@ -153,7 +157,10 @@ export default async function StaffOrderViewPage({
             d.rider_payout_id as delivery_rider_payout_id,
             rp.payout_no as delivery_payout_no, rp.paid_at as delivery_payout_paid_at,
             sp.full_name as delivery_paid_by_name, sp.email as delivery_paid_by_email,
-            d.cod_amount as delivery_cod_amount, d.lat as delivery_lat, d.lng as delivery_lng
+            d.cod_amount as delivery_cod_amount, d.lat as delivery_lat, d.lng as delivery_lng,
+            d.collected_amount as delivery_collected_amount,
+            d.received_by as delivery_received_by,
+            d.delivered_at as delivery_delivered_at
      from orders o
      join branches b on b.id = o.branch_id
      left join time_slots ts on ts.id = o.slot_id
@@ -169,8 +176,17 @@ export default async function StaffOrderViewPage({
   if (!order) notFound();
   if (!staff.branches.some((b) => b.id === order.branch_id)) redirect("/staff/orders");
 
-  const [itemsResult, paymentsResult, methodsResult, eventsResult, slotsResult, presetsResult, ridersResult] =
-    await Promise.all([
+  const [
+    itemsResult,
+    paymentsResult,
+    methodsResult,
+    eventsResult,
+    slotsResult,
+    presetsResult,
+    ridersResult,
+    deliveryProofsResult,
+    deliveryRemittancesResult,
+  ] = await Promise.all([
       query<{
         id: string;
         product_name_snap: string;
@@ -222,9 +238,13 @@ export default async function StaffOrderViewPage({
         note: string | null;
         at: Date | string;
         actor_email: string | null;
+        actor_rider_name: string | null;
       }>(
-        `select oe.id, oe.type, oe.from_value, oe.to_value, oe.note, oe.at, sp.email as actor_email
-         from order_events oe left join staff_profiles sp on sp.user_id = oe.actor_user_id
+        `select oe.id, oe.type, oe.from_value, oe.to_value, oe.note, oe.at,
+                sp.email as actor_email, rdr.full_name as actor_rider_name
+         from order_events oe
+         left join staff_profiles sp on sp.user_id = oe.actor_user_id
+         left join riders rdr on rdr.id = oe.actor_rider_id
          where oe.order_id = $1 order by oe.at desc`,
         [id],
       ),
@@ -238,7 +258,34 @@ export default async function StaffOrderViewPage({
       query<{ id: string; full_name: string; default_fee: string }>(
         `select id, full_name, default_fee from riders where is_active order by full_name`,
       ),
+      query<{ id: string; path: string }>(
+        `select id, path from attachments
+          where owner_type = 'delivery' and owner_id = $1 and kind = 'delivery_proof'
+          order by created_at`,
+        [order.delivery_id],
+      ),
+      query<{
+        remittance_no: string;
+        status: string;
+        amount: string;
+        method_name: string;
+        rejection_reason: string | null;
+        submitted_at: Date | string;
+        verified_at: Date | string | null;
+      }>(
+        `select r.remittance_no, r.status, ri.amount, pm.name as method_name,
+                r.rejection_reason, r.submitted_at, r.verified_at
+           from rider_remittance_items ri
+           join rider_remittances r on r.id = ri.remittance_id
+           join payment_methods pm on pm.id = r.method_id
+          where ri.delivery_id = $1
+          order by r.submitted_at desc
+          limit 5`,
+        [order.delivery_id],
+      ),
     ]);
+  const deliveryProofs = deliveryProofsResult.rows;
+  const deliveryRemittances = deliveryRemittancesResult.rows;
 
   const items = itemsResult.rows;
   const variantIds = [
@@ -1036,6 +1083,107 @@ export default async function StaffOrderViewPage({
                     </div>
 
                     <div className="border-t border-border pt-4">
+                      <h3 className="text-sm font-semibold">
+                        Delivery proof &amp; COD collection
+                      </h3>
+                      {order.delivery_status === "delivered" ? (
+                        <div className="mt-2 flex flex-col gap-2">
+                          <p className="text-xs text-muted-foreground">
+                            Collected by rider:{" "}
+                            <strong className="text-foreground">
+                              {formatPeso(Number(order.delivery_collected_amount ?? 0))}
+                            </strong>
+                            {order.delivery_received_by
+                              ? ` · received by ${order.delivery_received_by}`
+                              : ""}
+                            {order.delivery_delivered_at
+                              ? ` · ${formatManilaDateTime(order.delivery_delivered_at)}`
+                              : ""}
+                          </p>
+                          {deliveryProofs.length > 0 ? (
+                            <div className="grid grid-cols-4 gap-2">
+                              {deliveryProofs.map((proof) => (
+                                <a
+                                  key={proof.id}
+                                  href={`/api/files/${proof.path}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="block overflow-hidden rounded-lg border border-border bg-muted"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={`/api/files/${proof.path}`}
+                                    alt="Delivery proof"
+                                    className="aspect-square w-full object-cover"
+                                  />
+                                </a>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted-foreground">
+                              No delivery proof photos attached.
+                            </p>
+                          )}
+                          {deliveryRemittances.length === 0 ? (
+                            <p
+                              className={
+                                Number(order.delivery_collected_amount ?? 0) > 0
+                                  ? "rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning"
+                                  : "text-xs text-muted-foreground"
+                              }
+                            >
+                              {Number(order.delivery_collected_amount ?? 0) > 0
+                                ? `${formatPeso(
+                                    Number(order.delivery_collected_amount),
+                                  )} collected by rider — not yet remitted.`
+                                : "No cash collected by rider."}
+                            </p>
+                          ) : (
+                            <ul className="flex flex-col gap-1">
+                              {deliveryRemittances.map((remittance, index) => (
+                                <li
+                                  key={`${remittance.remittance_no}-${index}`}
+                                  className="rounded-lg bg-muted/50 px-3 py-1.5 text-xs"
+                                >
+                                  <span className="font-mono font-semibold">
+                                    {remittance.remittance_no}
+                                  </span>{" "}
+                                  · {remittance.method_name} ·{" "}
+                                  {formatPeso(Number(remittance.amount))} ·{" "}
+                                  <span
+                                    className={
+                                      remittance.status === "verified"
+                                        ? "font-semibold text-success"
+                                        : remittance.status === "rejected"
+                                          ? "font-semibold text-destructive"
+                                          : "font-semibold text-warning"
+                                    }
+                                  >
+                                    {remittanceStatusLabel(remittance.status)}
+                                  </span>
+                                  {remittance.rejection_reason
+                                    ? ` — ${remittance.rejection_reason}`
+                                    : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <Link
+                            href="/staff/payments#rider-remittances"
+                            className="w-fit text-xs font-medium text-brand-plum underline-offset-4 hover:underline"
+                          >
+                            Open rider remittances
+                          </Link>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Not delivered yet — rider collection and proof appear here after
+                          delivery.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="border-t border-border pt-4">
                       <h3 className="text-sm font-semibold">Delivery form &amp; rider payout</h3>
                       {order.delivery_id ? (
                         riderPaid ? (
@@ -1148,7 +1296,11 @@ export default async function StaffOrderViewPage({
                     ) : null}
                     <span className="text-muted-foreground/80">
                       {formatManilaDateTime(event.at)}
-                      {event.actor_email ? ` · ${event.actor_email}` : ""}
+                      {event.actor_rider_name
+                        ? ` · Rider ${event.actor_rider_name}`
+                        : event.actor_email
+                          ? ` · ${event.actor_email}`
+                          : ""}
                     </span>
                   </li>
                 ))}

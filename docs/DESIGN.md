@@ -359,6 +359,9 @@ Priority: **M** = Must, **S** = Should, **C** = Could. Phase shown in brackets.
 | FR-DLV-09 | Scanning an already-paid stub shows **"PAID on <date> by <staff>"** in red — prevents double payment. [1B] | M |
 | FR-DLV-10 | Rider statements per period (deliveries, fees, payouts). [4] | S |
 | FR-DLV-11 | **Map pin**: Leaflet/OpenStreetMap map to drop/drag a pin, "Use my location" button; used in storefront checkout [2] and staff order form [1B]. Delivery form prints a **Google Maps link QR** for the rider. | M |
+| FR-DLV-12 | **Rider portal** at `rider.shoppinher.app`: no staff accounts — the rider selects their name and enters a 4–6 digit PIN. First-time PIN setup requires the last 4 digits of the mobile on the rider record; wrong attempts lock the PIN for 15 minutes; the owner can reset a rider's PIN from `/admin/riders` (clears PIN and signs out devices). Riders see active deliveries, cash to collect, cash to remit, fees owed, delivery proof photos, remittances and payout history. | M |
+| FR-DLV-13 | **Rider delivery workflow**: rider scans an order (`SH-…`) or delivery stub (`DL-…`) QR in the rider portal. Pickup orders are hard-blocked; third-party courier deliveries are blocked; deliveries assigned to another rider or with no rider can be claimed only after an explicit "confirm with staff" caution checkbox (logged event). Assigned rider can start a ready delivery (`out_for_delivery`, COD snapshot synced) and mark it delivered with at least one proof photo, received-by name and actual cash collected (`collected_amount`); delivery completion still keeps the order balance unpaid until remittance is verified. | M |
+| FR-DLV-14 | **Rider remittance workflow**: a rider submits a remittance (`RM-…`) for one or more delivered orders with `collected_amount > 0` from one branch. Cash requires selecting the owner/cashier staff member who received the cash; transfer requires a payment method, reference no. and proof screenshot. Staff verify in the payments queue: cash remittance is verified only by the selected recipient or an owner; verification creates one verified `payments` row per delivery (marked rider-submitted), recalculates order totals, records a cash-in `cash_movements` row for cash when an open cash session exists, and links the remittance. Rejections require a reason and free the deliveries for resubmission. No automatic netting with rider fees: fees are paid separately, and a rider with unremitted COD cannot be paid a rider fee. | M |
 
 ### 7.8 Storefront — `WEB`
 
@@ -538,9 +541,10 @@ Login → choose branch → checklist (Opening) → work via Scan/New Sale/Today
 | Transfer | `TR-YYMMDD-NNN` | `TR-270213-002` | per day |
 | Generic SKU label | `SL-YYMMDD-NNNN` | `SL-270210-0031` | per day |
 | Rider payout | `RP-YYMMDD-NNN` | `RP-270214-003` | per day |
+| Rider remittance | `RM-YYMMDD-NNN` | `RM-270214-004` | per day |
 
 All counters come from a single Postgres function `next_code(scope, key)` using a row-locked `counters` table — no duplicates under load. Codes are uppercase, digits only after the prefix, recognized by regex:
-`^(SH|DL|PU|PY|CA|TR|SL|RP)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR`, `SL`, `RP` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
+`^(SH|DL|PU|PY|CA|TR|SL|RP|RM)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR`, `SL`, `RP`, `RM` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
 
 **Why the batch is not in the Order No. (answer to "should we include a batch number?")**: the Order No. must never change, but an order's date/slot (its batch) can be rescheduled. Instead the **tag** carries the batch (color + letter) and a short **shelf code** (`B-17`) that is unique for that branch and day and is reassigned — with a "Tag outdated → reprint" flag — if the order is rescheduled.
 
@@ -622,6 +626,7 @@ Shop logo, branch address & contact · **"ACKNOWLEDGEMENT RECEIPT — This is no
 
 - Rider keeps the stub until paid; staff scan the stub QR to pay. The system is the source of truth for paid/unpaid (FR-DLV-09).
 - Scanning an already-paid stub blocks payment and shows **“PAID on <date> by <staff>” in red**; the SQL payout function also rejects double payment.
+- The rider portal scan accepts order QR (`SH-…`) and DL stub QR (`DL-…`), blocks pickup orders, and requires confirmation-with-staff before claiming an unassigned/other rider's delivery (FR-DLV-12/13).
 - No map pin → Google Maps QR omitted.
 
 ### 9.7 Order form (production copy, half-letter)
@@ -676,7 +681,9 @@ POS take-away sales go `confirmed → completed` in one action.
 | → `ready` | Owner, Cashier, Florist | Every made-to-order item has materials confirmed (pre-filled) or is fulfilled from a unit | Materials consumed; tag reprint flag if outdated; optional email |
 | `ready` → `out_for_delivery` | Owner, Cashier | Delivery fee status = `set` **and** rider/courier assigned (balance may remain → becomes COD) | Control no. assigned if missing; `cod_amount` = remaining balance; email |
 | `ready` → `completed` (pickup) | Owner, Cashier | **Hard guard:** balance = 0 (record payment first; no override) | `completed_at` set |
+| `ready` → `out_for_delivery` (rider pickup) | Assigned rider (rider portal) | Delivery fee set; delivery assigned to this rider | Control no. if missing; `cod_amount` = balance; event actor rider |
 | `out_for_delivery` → `completed` | Owner, Cashier | — (collect COD from recipient; record payment afterwards) | `completed_at`, delivered_at; COD snapshot retained |
+| `out_for_delivery` → `completed` (rider delivery) | Assigned rider (rider portal) | ≥1 delivery proof photo; `collected_amount` 0..balance | `collected_amount`, received_by; order balance remains until remittance verification |
 | → `cancelled` | Cashier (no verified payments) / Owner (any) | Reason required | Capacity released; "Refund due" if paid |
 | **Gate override** | Owner, Cashier | Reason required (not allowed for pickup balance guard) | Logged in `gate_overrides` + audit; on owner dashboard |
 
@@ -740,9 +747,9 @@ erDiagram
 | `settings` | key (pk), value jsonb |
 | `counters` | scope, scope_key, last_value — PK (scope, scope_key) |
 | `sku_labels` | id, code (`SL-YYMMDD-NNNN`, unique), batch_id, status (`unassigned`/`assigned`/`void`), variant_id (nullable), product_unit_id (nullable), branch_id (nullable), assigned_at, assigned_by, created_at, created_by — generic pre-printed labels tracked from generation through assignment |
-| `audit_log` | id bigserial, at, actor_user_id, actor_kind (`staff`/`customer`/`system`), branch_id, table_name, row_id, action, old_data jsonb, new_data jsonb, reason — **insert-only** |
+| `audit_log` | id bigserial, at, actor_user_id, actor_rider_id (rider actor), actor_kind (`staff`/`customer`/`system`/`rider`), branch_id, table_name, row_id, action, old_data jsonb, new_data jsonb, reason — **insert-only**; `pin_hash`/`password_hash`/`token_hash` redacted |
 | `print_log` | document, object_type, object_id, copies, is_reprint, printed_by, branch_id |
-| `scan_log` | code, context, result, user_id, branch_id |
+| `scan_log` | code, context, result, user_id (staff), rider_id (rider), branch_id |
 | `email_outbox` | to_email, template, payload jsonb, status, attempts, last_error, sent_at, order_id, smtp_account |
 | `email_verifications` | email, code_hash, purpose (`checkout`/`find_orders`), expires_at, attempts, verified_at, ip, user_agent |
 
@@ -782,9 +789,9 @@ Views: `v_material_stock(branch_id, material_id, qty, value)`, `v_counted_stock(
 | `order_item_addons` | order_item_id, addon_variant_id, qty, unit_price, unit_cost_snap |
 | `order_item_options` | order_item_id, option_id, option_name_snap |
 | `order_item_materials` | order_item_id, material_id, qty (actual; pre-filled from recipe) |
-| `attachments` | owner_type, owner_id, path, kind (`reference`/`payment_proof`/`delivery_proof`/`expense_receipt`/`checklist_photo`), uploaded_by |
+| `attachments` | owner_type, owner_id, path, kind (`reference`/`payment_proof`/`delivery_proof`/`rider_remittance_proof`/`expense_receipt`/`checklist_photo`), uploaded_by (staff), uploaded_by_rider_id (rider)
 | `quotes` | order_id, version, items_total, delivery_fee, total, message, status, sent_at, expires_at, responded_at, response_note |
-| `order_events` | order_id, type, from_value, to_value, note, actor_kind, actor_user_id, at — customer-visible subset shown on tracker |
+| `order_events` | order_id, type, from_value, to_value, note, actor_kind (`staff`/`customer`/`system`/`rider`), actor_user_id, actor_rider_id, at |
 | `gate_overrides` | order_id, gate, reason, user_id, at |
 | `capacity_rules` | branch_id, date, slot_id, max_orders |
 
@@ -792,15 +799,18 @@ Views: `v_material_stock(branch_id, material_id, qty, value)`, `v_counted_stock(
 | Table | Columns |
 |---|---|
 | `payment_methods` | code (`cash`/`gcash`/`maribank`/`bdo`), name, account_name, account_no_masked, qr_image_path, instructions, available_online, available_in_store, sort_order, is_active |
-| `payments` | payment_no, order_id, branch_id, method_id, kind (`payment`/`refund`), amount, reference_no (indexed), paid_at, status, submitted_by_kind, submitted_by_user_id, verified_by, verified_at, rejection_reason, cash_session_id |
+| `payments` | payment_no, order_id, branch_id, method_id, kind (`payment`/`refund`), amount, reference_no (indexed), paid_at, status, submitted_by_kind (`staff`/`customer`/`rider`), submitted_by_user_id, submitted_by_rider_id, rider_remittance_id, verified_by, verified_at, rejection_reason, cash_session_id |
 
 #### Delivery
 | Table | Columns |
 |---|---|
-| `riders` | full_name, mobile, plate_no, photo_path, default_fee, is_active |
+| `riders` | full_name, mobile, plate_no, photo_path, default_fee, is_active, pin_hash (scrypt), pin_set_at, pin_failed_attempts, pin_locked_until |
+| `rider_sessions` | token_hash (pk, SHA-256 of opaque rider cookie), rider_id, expires_at, created_at, last_seen_at |
 | `delivery_fee_presets` | name, customer_fee, rider_fee, sort_order, is_active |
-| `deliveries` | order_id (unique), control_no (unique, nullable until dispatch), carrier_type, rider_id, courier_name, courier_ref, address_line, barangay, municipality, landmark, lat, lng, status, cod_amount, rider_fee, rider_pay_status, rider_payout_id, dispatched_at, delivered_at, received_by, proof_path |
+| `deliveries` | order_id (unique), control_no (unique, nullable until dispatch), carrier_type, rider_id, courier_name, courier_ref, address_line, barangay, municipality, landmark, lat, lng, status, cod_amount, rider_fee, rider_pay_status, rider_payout_id, dispatched_at, delivered_at, received_by, proof_path, collected_amount (actual COD cash collected by rider) |
 | `rider_payouts` | payout_no, rider_id, branch_id, mode (`on_the_spot`/`end_of_day`), total, paid_at, paid_by, cash_session_id |
+| `rider_remittances` | remittance_no (`RM-…`), rider_id, branch_id, method_id, recipient_staff_id (required for cash), amount, reference_no, notes, status (`submitted`/`verified`/`rejected`), submitted_at, verified_by, verified_at, rejection_reason, cash_session_id |
+| `rider_remittance_items` | remittance_id, delivery_id, amount — one full `collected_amount` per selected delivered order; append-only |
 
 #### Finance
 | Table | Columns |
@@ -831,6 +841,7 @@ Views: `v_material_stock(branch_id, material_id, qty, value)`, `v_counted_stock(
 - **COGS per item**: made_to_order → Σ(order_item_materials.qty × material cost at consumption) + misc_cost; from_unit → unit.unit_cost; counted → manual_unit_cost snapshot.
 - **Moving-average cost** on purchase: `new = (on_hand × old + qty × cost_per_stock_unit) / (on_hand + qty)`; if on_hand ≤ 0 → purchase cost. Material cost is global (not per branch).
 - **Revenue recognition**: P&L by `completed_at` date; cash reports by `paid_at`.
+- **Rider cash custody (D-52):** `collected_amount` = actual COD cash a rider collected on a delivered order. Rider-to-shop amount still to remit = Σ `collected_amount` for the rider's delivered deliveries with no `submitted`/`verified` remittance item. `rider_remittance.amount = Σ item.amount` (each item is one delivery's full `collected_amount`). Verifying a remittance creates one verified `payments` row per item (method = remittance method; `submitted_by_kind='rider'`), recalculates order totals, and for cash inserts a `cash_movements` `sale` row when the branch has an open cash session. Rejected remittances release items for resubmission. Rider fee payouts are separate and blocked while the rider has unremitted COD (`pay_riders` guard); no automatic offset/netting between fees and remittances.
 - **Daily fixed overhead** = Σ monthly fixed ÷ working_days; monthly P&L uses full amounts.
 - **Expected cash** = opening + Σ cash_movements in session.
 - **Staff advance balance** = Σ staff_advance − Σ staff_advance_repayment (excluding voided).
@@ -964,8 +975,10 @@ Each job is a systemd timer (or cron entry) on the VM calling a secured `/api/cr
 /q/[code]              universal QR resolver
 /staff                 staff portal (all roles): scan, sale, orders (+ full order view), dispatch, rider payouts, payments, production, display, transfers, checklist, cash, etc.
 /admin                 Admin portal: catalog, SKU labels, materials, riders, staff & access, settings, audit (administrative only)
+/rider/*               rider portal (also mapped from rider.shoppinher.app/*): login (name + PIN), home, deliveries, scan, remit, history
 /print/[doc]           tag, unit-labels, sku-labels, receipt, order-form, delivery-form, batch-sheet, payout-slip, transfer-slip, paper-form
 /api/cron/*            secured job endpoints
+/api/rider/files/*     rider-authenticated own delivery/remittance proof files (staff use /api/files/*)
 ```
 
 ### 12.6 Local hosting limits & guardrails
@@ -1035,10 +1048,11 @@ shoppinher/
 - Authorization is enforced in server components/actions/data layers and SQL functions (owner checks, branch checks, permissions); the browser never receives database credentials.
 - Florist-visible views exclude prices and costs; cashier views exclude costs and margins.
 - Customer actions (checkout, OTP, payment upload, quote response, tracker) run in **server handlers** using the server-only DB connection after validating token/OTP/Turnstile; no database credentials reach the browser.
+- **Rider portal auth (D-52):** riders never get staff accounts. `rider.shoppinher.app` maps to `/rider/*` by host rewrite in `src/proxy.ts`; rider signs in by selecting their active rider name + 4–6 digit PIN (scrypt hash in `riders.pin_hash`, 5 wrong attempts → 15-minute lock, non-trivial PINs enforced). First-time PIN setup requires the last 4 digits of the mobile on the rider record; owner can reset the PIN and revoke devices at `/admin/riders`. Rider sessions use a separate opaque `shx_rider` cookie stored hashed in `rider_sessions` (30 days); inactive/expired riders are rejected. Rider actions enforce ownership/assignment in SQL (`rider_claim_delivery`, `rider_start_delivery`, `rider_mark_delivered`, `submit_rider_remittance`), and rider proof files are served only from the rider's own folder via `/api/rider/files/*` (staff use `/api/files/*`).
 
 ### 13.2 Audit trail
-- Postgres **triggers** write `audit_log` rows (old/new JSON, actor, branch) for: orders, order_items, payments, deliveries, rider_payouts, cash_sessions, cash_movements, cash_advances, expenses, product_variants (price/cost), recipe_items, material_movements, finished_movements, product_units, settings, staff_roles.
-- `audit_log`, `cash_movements`, `cash_advances`, `payments`: **no UPDATE/DELETE** in app data paths (corrections by void/reversal only; status fields updated only through `SECURITY DEFINER` SQL functions that also audit).
+- Postgres **triggers** write `audit_log` rows (old/new JSON, actor, branch) for: orders, order_items, payments, deliveries, rider_payouts, rider_remittances, rider_remittance_items, cash_sessions, cash_movements, cash_advances, expenses, product_variants (price/cost), recipe_items, material_movements, finished_movements, product_units, riders, settings, staff_roles. Audit actor_kind includes `rider` with `actor_rider_id`; `pin_hash`, `password_hash`, `token_hash` are redacted.
+- `audit_log`, `cash_movements`, `cash_advances`, `payments`, `rider_remittances`, `rider_remittance_items`: **no UPDATE/DELETE** in app data paths (corrections by void/reversal only; status fields updated only through `SECURITY DEFINER` SQL functions that also audit). `rider_remittances` status changes are guarded by a trigger and only allowed inside verify/reject functions.
 
 ### 13.3 Data protection
 - Tracking tokens ≥ 128-bit, URL-safe; OTP codes stored hashed; signed cookies for verified-email devices.
@@ -1113,7 +1127,7 @@ shoppinher/
 11. `/q/[code]` resolver + Scan screen + order quick view + mobile sale (SKU).
 12. Delivery fee presets + set fee + request balance + Copy Messenger message.
 13. Display units + unit labels + fulfill from unit + mobile sale (units) + transfers.
-14. Riders + dispatch board + delivery form/stub + rider payouts (spot & EOD).
+14. Riders + dispatch board + delivery form/stub + rider payouts (spot & EOD) + rider portal on `rider.shoppinher.app` (name+PIN access, scan/claim/deliver with proof photos, COD collection and cash/transfer remittance with staff verification) (D-52).
 15. Cash sessions + quick expenses + cash advances (acknowledge/dispute/void).
 16. Checklists (templates, runs, auto rules) + staff home + owner board.
 17. Dashboard + daily sales + cash session report + materials forecast + capacity + purchases.
@@ -1180,6 +1194,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | D-46 | **Order view & sale polish (owner review 2026-12-21)**: one single adaptive order-stage pill (`OrderStatusBadge`, labels depend on pickup vs delivery) replaces the duplicated status/production pills; payment state has distinct icon/color pill (`PaymentStatusBadge`) plus separate Balance-requested / Tag-outdated pills. Production progress uses a modern connected stepper with stages adapting to pickup (4) vs delivery (5). Customer & fulfillment details sit above the Production card; fulfillment actions move to a top action group, with Cancel order (and gate overrides) opening an accessible dialog requiring a reason. Public order tracking is implemented at `/t/<token>` (masked contact, payment summary, 4/5-stage flow, balance QR payment methods, Messenger reference instructions) and receipts QR to it. Sale search only shows results after typing, with a **View all products** dialog grid. Navigation uses high-contrast active pills/tabs | Owner review 2026-12-21 |
 | D-45 | **Single staff portal + dedicated Admin portal (no duplicated back office)**: every staff role lands on the adaptive staff portal (`/staff`) — operational work (Scan, Sale/POS, Orders including full order view, Payments, Production, Make display, Transfers) lives only there, with one unified Sale screen (no separate POS route). `/admin` becomes the **Admin portal** holding only administrative functions (Catalog, SKU labels, Materials/materials ledger, Staff & access, Settings, Audit log) and is reached from the staff portal; old `/admin/orders*`, `/admin/payments`, `/admin/pos` URLs redirect to their staff routes. The full order view and quick view are unified into one responsive `/staff/orders/[id]` page with organized cards, a visible production status pill + pipeline, and production actions in their own card. Sign-out moves into a user-name dropdown (with branch/user info and switch-branch link) instead of a standalone header button | Owner review 2026-12-21 |
 | D-44 | **Adaptive staff portal + persistent camera permission**: the staff portal is not a phone layout stretched on desktop — phones keep the bottom tab bar and single-column cards, while `lg` desktop uses a wide container, horizontal section nav, multi-column module/card grids and side-by-side sale terminal. Camera scanning checks the Permissions API before opening the camera: granted permission auto-starts without a prompt; otherwise the user explicitly taps Start camera once, avoiding repeat permission prompts on every mount/navigation | Owner design change 2026-12-21 |
+| D-52 | **Rider portal & COD remittance (owner request 2026-12-21)**: `rider.shoppinher.app` is a separate host mapped to `/rider/*`; riders select their active name + 4–6 digit PIN (no staff account). First-time PIN setup requires the last 4 digits of the rider's registered mobile to prevent name-claim takeover; wrong attempts lock 15 minutes; owner reset clears PIN and rider sessions. Riders can scan an order/DL QR: pickup orders are hard-blocked, courier deliveries blocked, and unassigned/other-rider deliveries require an explicit confirm-with-staff caution before `rider_claim_delivery` assigns the rider (DL issued, event logged). Assigned rider can start ready deliveries (`rider_start_delivery`, fee must be set, COD snapshot synced) and mark delivered (`rider_mark_delivered`) only with ≥1 proof photo and actual `collected_amount` ≤ balance; order becomes completed but balance stays until remittance verified. Riders submit one-branch remittances (`RM-YYMMDD-NNN`) for delivered orders with collected cash: cash requires choosing the owner/cashier recipient (verification restricted to that recipient or an owner), transfer requires method + reference + proof; staff verify/reject in `/staff/payments`. Verification creates one verified rider-submitted payment per item, recalcs order totals, records cash-in `cash_movements` for cash in an open session, and rejects double remittance/immutable remittance rows; rejected remittances free deliveries for resubmission. Rider portal shows active jobs, to collect, to remit, pending remittances, fees owed, proofs, remittances and payout history. Rider fee payouts are separate (no netting) and `pay_riders` blocks paying fees while the rider holds unremitted COD. Migration `20261221000010_rider_portal_remittances.sql`; tests in `src/lib/domain/rider.test.ts`; UI in `src/app/rider/*` | Owner request 2026-12-21 |
 | D-51 | **Riders, dispatch, delivery forms & rider payouts (MVP-3 step 14)**: rider registry is owner-managed in the Admin portal at `/admin/riders` (name, mobile, plate, optional photo, default fee, active) and riders never log in. The working-branch dispatch board at `/staff/dispatch` groups delivery orders for a date by slot/color and assigns an in-house rider or third-party courier (name, booking ref, fee) through the atomic SQL function `assign_delivery_carrier`, which issues the `DL-YYMMDD-NNN` control number on first assignment and blocks changes after completion or payout. Delivery forms at `/print/delivery-form` (single order or bulk by date/slot) print the delivery copy plus perforated rider claim stub with the DL QR, COD amount, and a Google Maps QR when a lat/lng pin was captured in the order form or fulfillment editor (`Use my location` / manual coordinates; the Leaflet drag-pin UI remains optional enhancement). Rider payouts use `rider_payouts` with new code `RP-YYMMDD-NNN` and atomic SQL `pay_riders`: one delivery on the spot or several end-of-day deliveries for the same rider/branch, only after the delivery is marked delivered; the function marks deliveries paid and rejects double payment (`PAID on <date> by <staff>`), and scans of paid stubs at `/q/DL-…` or `/staff/payouts` show that warning in red with no pay action. Payout action is linked to the branch's open cash session (created in migration `0009` with `cash_movements` append-only guard) and records a negative `rider_payout` movement when a session is open; full cash-session UI/expenses/advances remain step 15. Printable payout slip at `/print/payout-slip` | MVP-3 step 14 implementation 2026-12-21 |
 
 ---
@@ -1231,6 +1246,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | 0.15 | 2026-12-21 | Owner bug fixes/improvements (D-46): single dynamic status pill (no duplicate ProductionStatusBadge), distinct payment/balance/tag pills, modern connected production stepper adapted to pickup/delivery, customer card above production, top action group with cancel/override reason dialogs (removed separate Fulfillment actions card), public tracker `/t/<token>` implemented + receipt tracker QR, sale search-only results + View-all-products dialog, stronger active navigation states |
 | 0.14 | 2026-12-21 | Owner UI/architecture review implemented (D-45): single operational staff portal for all roles; `/admin` reduced to Admin portal (Catalog, SKU labels, Materials, Staff, Settings, Audit only); removed duplicate POS vs New Sale route (unified `/staff/sale`); unified quick view + full order details into one responsive `/staff/orders/[id]` with organized cards, production status pill/pipeline, separate Production card and clearer Start/Mark Ready workflow; prominent production/status pills; user-name dropdown with sign-out; redirects for old back-office URLs; `/staff` landing for owners too |
 | 0.19 | 2026-12-21 | MVP-3 step 14 (D-51): rider registry (`/admin/riders`), dispatch board (`/staff/dispatch`) with rider/courier assignment and bulk delivery forms, `/print/delivery-form` with rider claim stub + DL/Google Maps QRs, rider payouts (`/staff/payouts`, on-the-spot + end-of-day) using atomic SQL `pay_riders`, payout slip, paid-stub QR protection in `/q/DL-…` and scanner, new `RP-YYMMDD-NNN` payout code, migration `20261221000009` (`rider_payouts`, `cash_sessions`/`cash_movements` payout hook, `assign_delivery_carrier`/`pay_riders`), optional map pin lat/lng capture on delivery orders |
+| 0.20 | 2026-12-21 | Rider portal + COD remittance (D-52): `rider.shoppinher.app` host routing; rider name + PIN auth with first-time mobile-last4 check, lockout and owner reset; rider claim/scan guards (pickup/courier blocked, unassigned/other-rider requires confirm-with-staff); rider pickup (`rider_start_delivery`) and delivered-with-proof + actual collected cash (`rider_mark_delivered`); proof attachments; `rider_remittances`/`rider_remittance_items` (`RM-YYMMDD-NNN`) with cash recipient staff selection and transfer proof, staff verify/reject in payments queue, verified payments + cash-movement hook + order recalculation, no double remittance, fee-payout unremitted-cash guard; rider home/deliveries/scan/remit/history UI; migration `20261221000010` |
 
 ---
 

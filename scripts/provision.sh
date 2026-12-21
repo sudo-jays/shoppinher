@@ -188,7 +188,8 @@ if [ "$DO_DEPLOY" -eq 1 ]; then
   echo "==> Verifying local endpoints"
   curl -fsS --max-time 5 http://127.0.0.1:3000/api/health >/dev/null
   curl -fsS --max-time 5 -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health >/dev/null
-  echo "    app (127.0.0.1:3000) and nginx (127.0.0.1:80) health checks passed"
+  curl -fsS --max-time 5 -H 'Host: rider.shoppinher.app' http://127.0.0.1:80/api/health >/dev/null
+  echo "    app (127.0.0.1:3000) and nginx (127.0.0.1:80, main + rider) health checks passed"
   if [ "$DO_LAN" -eq 1 ]; then
     curl -fsS --max-time 5 "http://${LAN_IP}/api/health" >/dev/null
     echo "    LAN health check passed (http://${LAN_IP}/)"
@@ -213,7 +214,8 @@ Cloudflare Tunnel not configured yet (needs an owner browser login):
   2. cloudflared tunnel create shoppinher
   3. cloudflared tunnel route dns shoppinher shoppinher.app
   4. cloudflared tunnel route dns shoppinher www.shoppinher.app
-  5. sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <TUNNEL-ID> --credentials ~/.cloudflared/<TUNNEL-ID>.json
+  5. cloudflared tunnel route dns shoppinher rider.shoppinher.app
+  6. sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <TUNNEL-ID> --credentials ~/.cloudflared/<TUNNEL-ID>.json
 
 Then verify from outside:
   curl -fsS https://shoppinher.app/api/health

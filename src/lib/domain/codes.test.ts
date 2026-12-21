@@ -46,6 +46,7 @@ describe("formatCode / parseCode", () => {
     expect(formatCode("TR", "270213", 2)).toBe("TR-270213-002");
     expect(formatCode("SL", "270210", 31)).toBe("SL-270210-0031");
     expect(formatCode("RP", "270214", 3)).toBe("RP-270214-003");
+    expect(formatCode("RM", "270214", 4)).toBe("RM-270214-004");
   });
 
   it("grows the sequence beyond the minimum width without truncating", () => {
@@ -79,6 +80,11 @@ describe("formatCode / parseCode", () => {
       kind: "rider_payout",
       prefix: "RP",
       sequence: 3,
+    });
+    expect(parseCode("RM-270214-004")).toMatchObject({
+      kind: "rider_remittance",
+      prefix: "RM",
+      sequence: 4,
     });
   });
 
@@ -146,6 +152,7 @@ describe("SKU", () => {
     expect(isReservedCategoryCode("SH")).toBe(true);
     expect(isReservedCategoryCode("dl")).toBe(true);
     expect(isReservedCategoryCode("RP")).toBe(true);
+    expect(isReservedCategoryCode("RM")).toBe(true);
     expect(isReservedCategoryCode("FF")).toBe(false);
     expect(() => formatSku("SH", 1, 1)).toThrow();
     expect(parseSku("SH-0001-01")).toBeNull();
