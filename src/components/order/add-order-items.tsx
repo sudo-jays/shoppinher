@@ -1,10 +1,9 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Camera, Plus, Search, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
 
 import { ScanCamera } from "@/components/scan-camera";
-import { Button } from "@/components/ui/button";
 import { formatPeso } from "@/lib/domain/costing";
 import { OVERRIDE_REASONS } from "@/lib/domain/pricing";
 import { addOrderItemAction } from "@/lib/orders/actions";
@@ -38,9 +37,8 @@ export function AddOrderItems({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [search, setSearch] = useState("");
-  const [scanCode, setScanCode] = useState("");
   const [scanBusy, setScanBusy] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<SelectedItem | null>(null);
   const [qty, setQty] = useState("1");
@@ -102,7 +100,7 @@ export function AddOrderItems({
     setOverrideNote("");
   }
 
-  async function lookupCode(raw: string) {
+  async function lookupCode(raw: string, options?: { keepFilterOnMiss?: boolean }) {
     const code = raw.trim();
     if (!code) return;
     setScanBusy(true);
@@ -110,6 +108,11 @@ export function AddOrderItems({
     const lookup = await lookupSaleCodeAction(code, branchId);
     setScanBusy(false);
     if (!lookup.ok) {
+      // One unified bar: if the typed text already narrows the stock/product
+      // lists, keep filtering instead of showing a scary "code not found".
+      if (options?.keepFilterOnMiss && (filteredUnits.length > 0 || filteredVariants.length > 0)) {
+        return;
+      }
       setError(lookup.error);
       return;
     }
@@ -132,21 +135,20 @@ export function AddOrderItems({
     setUnitPrice(String(item.price));
     setOverrideReason("");
     setOverrideNote("");
-    setScanCode("");
+    setSearch("");
   }
 
   function openDialog() {
     setSearch("");
-    setScanCode("");
     setError(null);
     setSelected(null);
-    setCameraOpen(true);
+    setDialogOpen(true);
     requestAnimationFrame(() => dialogRef.current?.showModal());
   }
 
   function closeDialog() {
     dialogRef.current?.close();
-    setCameraOpen(false);
+    setDialogOpen(false);
   }
 
   const priceChanged =
@@ -168,7 +170,7 @@ export function AddOrderItems({
         ref={dialogRef}
         aria-labelledby="add-order-items-title"
         className="m-auto w-[calc(100%-1.5rem)] max-w-2xl rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/40"
-        onClose={() => setCameraOpen(false)}
+        onClose={() => setDialogOpen(false)}
         onClick={(event) => {
           if (event.target === dialogRef.current) closeDialog();
         }}
@@ -200,26 +202,15 @@ export function AddOrderItems({
           </div>
 
           <div className="mt-4 rounded-2xl border border-border bg-background p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Portable scanner
-              </p>
-              <button
-                type="button"
-                onClick={() => setCameraOpen((value) => !value)}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold"
-              >
-                <Camera className="size-4" aria-hidden="true" />
-                {cameraOpen ? "Hide camera" : "Start camera"}
-              </button>
-            </div>
-            {cameraOpen ? (
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Portable scanner
+            </p>
+            {dialogOpen ? (
               <div className="mt-2">
                 <ScanCamera
                   compact
                   paused={scanBusy}
                   onScan={(scanned) => {
-                    setScanCode(scanned);
                     void lookupCode(scanned);
                   }}
                 />
@@ -228,33 +219,27 @@ export function AddOrderItems({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                void lookupCode(scanCode);
+                void lookupCode(search, { keepFilterOnMiss: true });
               }}
-              className="mt-2 flex min-w-0 gap-2"
+              className="relative mt-2"
             >
-              <input
-                value={scanCode}
-                onChange={(event) => setScanCode(event.target.value)}
-                placeholder="Type code (SKU / PU / SL)…"
-                className="min-h-11 min-w-0 flex-1 rounded-xl border border-input bg-card px-3 font-mono text-sm"
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                aria-hidden="true"
               />
-              <Button type="submit" className="min-h-11 px-4" disabled={scanBusy}>
-                {scanBusy ? "…" : "Find"}
-              </Button>
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search product, unit, SKU or code…"
+                enterKeyHint="search"
+                autoComplete="off"
+                className="min-h-11 w-full rounded-xl border border-input bg-card pl-9 pr-3 font-mono text-sm"
+              />
             </form>
-          </div>
-
-          <div className="relative mt-4">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search available units, products or SKU…"
-              className="min-h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-sm"
-            />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Filters stock units and products as you type. Press Enter to look up an exact
+              SKU/PU/SL code, or scan with the camera or a wedge scanner.
+            </p>
           </div>
 
           {error ? (

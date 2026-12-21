@@ -8,6 +8,7 @@ import {
   Tags,
 } from "lucide-react";
 
+import { BackButton } from "@/components/back-button";
 import { OrderStatusBadge, TagOutdatedBadge } from "@/components/order/order-status-badge";
 import { OrderStatusForms } from "@/components/order/order-status-forms";
 import { Card, CardContent } from "@/components/ui/card";
@@ -145,7 +146,8 @@ export default async function ProductionHubPage() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight lg:text-3xl">
+        <BackButton href="/staff" label="Home" />
+        <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight lg:text-3xl">
           Production
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -230,7 +232,7 @@ export default async function ProductionHubPage() {
             </h2>
             <p className="text-xs text-muted-foreground">
               Confirmed and in-production orders for {branch.code} by date, batch color and shelf
-              code. Scroll for more cards.
+              code.
             </p>
           </div>
           <Link
@@ -259,7 +261,7 @@ export default async function ProductionHubPage() {
             ) : null}
           </div>
         ) : (
-          <div className="flex max-h-[70vh] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain pr-1">
+          <div className="flex min-w-0 flex-col gap-4">
             {orders.map((order) => {
               const items = itemsByOrder.get(order.id) ?? [];
               const itemQty = items.reduce((sum, item) => sum + Number(item.qty), 0);
