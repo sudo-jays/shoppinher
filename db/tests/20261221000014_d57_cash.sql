@@ -39,61 +39,32 @@ declare
   v_order_id uuid;
   v_order_no text;
 begin
-  -- Eligible branch: active, assigned owner + cashier + florist, no open session.
-  select b.id into v_branch
-    from public.branches b
-   where b.is_active
-     and not exists (
-       select 1 from public.cash_sessions cs
-        where cs.branch_id = b.id and cs.status = 'open'
-     )
-     and exists (
-       select 1 from public.staff_profiles sp
-         join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'owner'
-         join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = b.id
-        where sp.is_active
-     )
-     and exists (
-       select 1 from public.staff_profiles sp
-         join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'cashier'
-         join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = b.id
-        where sp.is_active
-     )
-     and exists (
-       select 1 from public.staff_profiles sp
-         join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'florist'
-         join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = b.id
-        where sp.is_active
-     )
-   order by b.code
-   limit 1;
-  if v_branch is null then
-    raise exception 'D57 TEST: no branch with owner, cashier and florist assigned';
-  end if;
+  -- Isolated temporary fixtures (rolled back) so the test never depends on
+  -- or interferes with live branch cash sessions.
+  insert into public.branches (code, name, is_active)
+  values ('D57T', 'D57 Test Branch', true)
+  returning id into v_branch;
 
-  select sp.user_id into v_owner
-    from public.staff_profiles sp
-    join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'owner'
-    join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = v_branch
-   where sp.is_active
-   order by sp.created_at
-   limit 1;
-  select sp.user_id into v_cashier
-    from public.staff_profiles sp
-    join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'cashier'
-    join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = v_branch
-   where sp.is_active and sp.user_id <> v_owner
-   order by sp.created_at
-   limit 1;
-  select sp.user_id into v_florist
-    from public.staff_profiles sp
-    join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'florist'
-    join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = v_branch
-   where sp.is_active and sp.user_id <> v_owner and sp.user_id <> v_cashier
-   order by sp.created_at
-   limit 1;
-  if v_owner is null or v_cashier is null or v_florist is null then
-    raise exception 'D57 TEST: missing owner/cashier/florist actors';
+  insert into public.staff_profiles (email, full_name, is_active)
+  values ('d57-owner@test.local', 'D57 Test Owner', true)
+  returning user_id into v_owner;
+  insert into public.staff_roles (user_id, role) values (v_owner, 'owner');
+  insert into public.staff_branches (user_id, branch_id) values (v_owner, v_branch);
+
+  insert into public.staff_profiles (email, full_name, is_active)
+  values ('d57-cashier@test.local', 'D57 Test Cashier', true)
+  returning user_id into v_cashier;
+  insert into public.staff_roles (user_id, role) values (v_cashier, 'cashier');
+  insert into public.staff_branches (user_id, branch_id) values (v_cashier, v_branch);
+
+  insert into public.staff_profiles (email, full_name, is_active)
+  values ('d57-florist@test.local', 'D57 Test Florist', true)
+  returning user_id into v_florist;
+  insert into public.staff_roles (user_id, role) values (v_florist, 'florist');
+  insert into public.staff_branches (user_id, branch_id) values (v_florist, v_branch);
+
+  if v_branch is null or v_owner is null or v_cashier is null or v_florist is null then
+    raise exception 'D57 TEST: could not create test fixtures';
   end if;
 
   select ec.id into v_category

@@ -41,49 +41,27 @@ declare
   v_movement_count integer;
   v_payment2 uuid;
 begin
-  -- Branch with an assigned owner + cashier and no open session.
-  select b.id into v_branch
-    from public.branches b
-   where b.is_active
-     and not exists (
-       select 1 from public.cash_sessions cs
-        where cs.branch_id = b.id and cs.status = 'open'
-     )
-     and exists (
-       select 1 from public.staff_profiles sp
-         join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'cashier'
-         join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = b.id
-        where sp.is_active
-     )
-     and exists (
-       select 1 from public.staff_profiles sp
-         join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'owner'
-         join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = b.id
-        where sp.is_active
-     )
-   order by b.code
-   limit 1;
-  if v_branch is null then
-    raise exception 'D58 TEST: no eligible branch with owner/cashier and no open session';
-  end if;
+  -- Isolated temporary fixtures (rolled back) so the test never depends on
+  -- or interferes with live branch cash sessions.
+  insert into public.branches (code, name, is_active)
+  values ('D58T', 'D58 Test Branch', true)
+  returning id into v_branch;
 
-  select sp.user_id into v_cashier
-    from public.staff_profiles sp
-    join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'cashier'
-    join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = v_branch
-   where sp.is_active
-   order by sp.created_at
-   limit 1;
-  select sp.user_id into v_owner
-    from public.staff_profiles sp
-    join public.staff_roles sr on sr.user_id = sp.user_id and sr.role = 'owner'
-    join public.staff_branches sb on sb.user_id = sp.user_id and sb.branch_id = v_branch
-   where sp.is_active
-   order by sp.created_at
-   limit 1;
+  insert into public.staff_profiles (email, full_name, is_active)
+  values ('d58-cashier@test.local', 'D58 Test Cashier', true)
+  returning user_id into v_cashier;
+  insert into public.staff_roles (user_id, role) values (v_cashier, 'cashier');
+  insert into public.staff_branches (user_id, branch_id) values (v_cashier, v_branch);
+
+  insert into public.staff_profiles (email, full_name, is_active)
+  values ('d58-owner@test.local', 'D58 Test Owner', true)
+  returning user_id into v_owner;
+  insert into public.staff_roles (user_id, role) values (v_owner, 'owner');
+  insert into public.staff_branches (user_id, branch_id) values (v_owner, v_branch);
+
   select id into v_cash_method from public.payment_methods where code = 'cash';
-  if v_cashier is null or v_owner is null or v_cash_method is null then
-    raise exception 'D58 TEST: missing cashier/owner/cash payment method';
+  if v_branch is null or v_cashier is null or v_owner is null or v_cash_method is null then
+    raise exception 'D58 TEST: could not create test fixtures';
   end if;
 
   -- Order 1: submitted Cash payment to verify (total 100).
