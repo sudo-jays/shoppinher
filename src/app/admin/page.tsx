@@ -16,7 +16,11 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdminPortal, requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
-import { canManageMaterials, canViewAudit } from "@/lib/domain/access";
+import {
+  canManageChecklists,
+  canManageMaterials,
+  canViewAudit,
+} from "@/lib/domain/access";
 
 export const instant = false;
 
@@ -25,6 +29,7 @@ export default async function AdminHomePage() {
   const { branch } = await requireWorkingBranch();
   const isOwner = canViewAudit(staff.roles);
   const isMaterials = canManageMaterials(staff.roles);
+  const isChecklists = canManageChecklists(staff.roles);
 
   const ownerBranchIds = staff.branches.filter((b) => b.isActive).map((b) => b.id);
   const overdueAdvancesResult =
@@ -80,9 +85,9 @@ export default async function AdminHomePage() {
     {
       href: "/admin/checklists",
       label: "Checklists",
-      description: "Daily checklist templates, staff progress & board",
+      description: "Daily checklist templates, items & auto rules",
       icon: ClipboardCheck,
-      show: isOwner,
+      show: isChecklists,
     },
     {
       href: "/admin/staff",

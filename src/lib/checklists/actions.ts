@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getSession, type AuthStaff } from "@/lib/auth/session";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { withTransaction } from "@/lib/db/server";
-import { canViewAudit, isStaffRole } from "@/lib/domain/access";
+import { canManageChecklists, isStaffRole } from "@/lib/domain/access";
 import {
   isChecklistAutoRule,
   isChecklistSection,
@@ -34,10 +34,10 @@ function revalidateChecklists(): void {
   revalidatePath("/admin");
 }
 
-async function requireOwnerStaff(): Promise<AuthStaff> {
+async function requireChecklistManager(): Promise<AuthStaff> {
   const session = await getSession();
   if (!session) redirect("/login");
-  if (!canViewAudit(session.roles)) redirect("/staff");
+  if (!canManageChecklists(session.roles)) redirect("/staff");
   return session;
 }
 
@@ -148,7 +148,7 @@ function parseItemFields(formData: FormData):
 }
 
 export async function createChecklistTemplateAction(formData: FormData): Promise<void> {
-  const session = await requireOwnerStaff();
+  const session = await requireChecklistManager();
   const name = str(formData, "name");
   if (!name) redirectWith(ADMIN_PAGE, "error", "Enter a template name.");
   const role = str(formData, "role");
@@ -175,8 +175,50 @@ export async function createChecklistTemplateAction(formData: FormData): Promise
   redirectWith(ADMIN_PAGE, "notice", "Checklist template created.");
 }
 
+export async function updateChecklistTemplateAction(formData: FormData): Promise<void> {
+  const session = await requireChecklistManager();
+  const templateId = str(formData, "template_id");
+  if (!UUID_RE.test(templateId)) {
+    redirectWith(ADMIN_PAGE, "error", "Missing checklist template.");
+  }
+  const name = str(formData, "name");
+  if (!name) redirectWith(ADMIN_PAGE, "error", "Enter a template name.");
+  const role = str(formData, "role");
+  if (!isStaffRole(role)) redirectWith(ADMIN_PAGE, "error", "Choose a staff role.");
+  const branchRaw = str(formData, "branch_id");
+  if (branchRaw && !UUID_RE.test(branchRaw)) {
+    redirectWith(ADMIN_PAGE, "error", "Choose a valid branch.");
+  }
+  const branchId = branchRaw || null;
+
+  try {
+    await withTransaction(async (client) => {
+      const found = await client.query<{ branch_id: string | null }>(
+        `select branch_id from checklist_templates where id = $1 for update`,
+        [templateId],
+      );
+      if (!found.rows[0]) throw new Error("Checklist template not found.");
+      if (branchId) {
+        const branch = await client.query(`select 1 from branches where id = $1 and is_active`, [
+          branchId,
+        ]);
+        if (!branch.rows[0]) throw new Error("Branch not found or inactive.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId });
+      await client.query(
+        `update checklist_templates set name = $2, role = $3, branch_id = $4 where id = $1`,
+        [templateId, name, role, branchId],
+      );
+    });
+  } catch (error) {
+    redirectWith(ADMIN_PAGE, "error", dbErrorMessage(error, "Could not update the template."));
+  }
+  revalidateChecklists();
+  redirectWith(ADMIN_PAGE, "notice", "Checklist template updated.");
+}
+
 export async function toggleChecklistTemplateAction(formData: FormData): Promise<void> {
-  const session = await requireOwnerStaff();
+  const session = await requireChecklistManager();
   const templateId = str(formData, "template_id");
   if (!UUID_RE.test(templateId)) {
     redirectWith(ADMIN_PAGE, "error", "Missing checklist template.");
@@ -205,7 +247,7 @@ export async function toggleChecklistTemplateAction(formData: FormData): Promise
 }
 
 export async function deleteChecklistTemplateAction(formData: FormData): Promise<void> {
-  const session = await requireOwnerStaff();
+  const session = await requireChecklistManager();
   const templateId = str(formData, "template_id");
   if (!UUID_RE.test(templateId)) {
     redirectWith(ADMIN_PAGE, "error", "Missing checklist template.");
@@ -238,7 +280,7 @@ export async function deleteChecklistTemplateAction(formData: FormData): Promise
 }
 
 export async function addChecklistItemAction(formData: FormData): Promise<void> {
-  const session = await requireOwnerStaff();
+  const session = await requireChecklistManager();
   const templateId = str(formData, "template_id");
   if (!UUID_RE.test(templateId)) redirectWith(ADMIN_PAGE, "error", "Missing checklist template.");
   const parsed = parseItemFields(formData);
@@ -281,7 +323,7 @@ export async function addChecklistItemAction(formData: FormData): Promise<void> 
 }
 
 export async function updateChecklistItemAction(formData: FormData): Promise<void> {
-  const session = await requireOwnerStaff();
+  const session = await requireChecklistManager();
   const itemId = str(formData, "item_id");
   if (!UUID_RE.test(itemId)) redirectWith(ADMIN_PAGE, "error", "Missing checklist item.");
   const parsed = parseItemFields(formData);
@@ -326,7 +368,7 @@ export async function updateChecklistItemAction(formData: FormData): Promise<voi
 }
 
 export async function deleteChecklistItemAction(formData: FormData): Promise<void> {
-  const session = await requireOwnerStaff();
+  const session = await requireChecklistManager();
   const itemId = str(formData, "item_id");
   if (!UUID_RE.test(itemId)) redirectWith(ADMIN_PAGE, "error", "Missing checklist item.");
   try {

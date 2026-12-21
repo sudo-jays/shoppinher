@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canManageChecklists,
   canManageStaff,
   canViewAudit,
   hasAdminAccess,
@@ -35,6 +36,14 @@ describe("role helpers", () => {
     expect(canManageStaff(["cashier", "florist"])).toBe(false);
     expect(canViewAudit(["owner"])).toBe(true);
     expect(canViewAudit(["cashier"])).toBe(false);
+  });
+
+  it("lets owners and cashiers manage checklist templates, not florists", () => {
+    expect(canManageChecklists(["owner"])).toBe(true);
+    expect(canManageChecklists(["cashier"])).toBe(true);
+    expect(canManageChecklists(["cashier", "florist"])).toBe(true);
+    expect(canManageChecklists(["florist"])).toBe(false);
+    expect(canManageChecklists([])).toBe(false);
   });
 
   it("lands every role on the staff portal", () => {

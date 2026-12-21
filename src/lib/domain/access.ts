@@ -47,6 +47,11 @@ export function canManageMaterials(roles: readonly StaffRole[]): boolean {
   return hasRole(roles, "owner") || hasRole(roles, "cashier");
 }
 
+/** Checklist templates/items are manageable by owners and admin-portal cashiers (D-61). */
+export function canManageChecklists(roles: readonly StaffRole[]): boolean {
+  return hasRole(roles, "owner") || hasRole(roles, "cashier");
+}
+
 /**
  * Landing route after choosing a working branch (D-45): every staff member
  * lands on the adaptive staff portal; administrative functions live in a

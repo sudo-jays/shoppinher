@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import {
+  canManageChecklists,
   canManageMaterials,
   canViewAudit,
   type StaffRole,
@@ -33,6 +34,7 @@ export function AdminNav({
   const pathname = usePathname();
   const isOwner = canViewAudit(roles);
   const isMaterials = canManageMaterials(roles);
+  const isChecklists = canManageChecklists(roles);
 
   const items = [
     { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true, show: true },
@@ -52,7 +54,7 @@ export function AdminNav({
       label: "Checklists",
       icon: ClipboardCheck,
       exact: false,
-      show: isOwner,
+      show: isChecklists,
     },
     { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false, show: isOwner },
     { href: "/admin/settings", label: "Settings", icon: Settings, exact: false, show: isOwner },

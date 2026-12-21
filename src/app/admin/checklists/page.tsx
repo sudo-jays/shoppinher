@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   ArrowRight,
   ClipboardCheck,
@@ -11,7 +12,7 @@ import { BackButton } from "@/components/back-button";
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { requireOwner } from "@/lib/auth/session";
+import { requireAdminPortal } from "@/lib/auth/session";
 import {
   addChecklistItemAction,
   createChecklistTemplateAction,
@@ -19,9 +20,15 @@ import {
   deleteChecklistTemplateAction,
   toggleChecklistTemplateAction,
   updateChecklistItemAction,
+  updateChecklistTemplateAction,
 } from "@/lib/checklists/actions";
 import { loadChecklistTemplates, type ChecklistItemEdit } from "@/lib/checklists/data";
-import { ROLE_LABELS, STAFF_ROLES } from "@/lib/domain/access";
+import {
+  canManageChecklists,
+  canViewAudit,
+  ROLE_LABELS,
+  STAFF_ROLES,
+} from "@/lib/domain/access";
 import {
   CHECKLIST_AUTO_RULES,
   CHECKLIST_AUTO_RULE_LABELS,
@@ -115,7 +122,9 @@ export default async function AdminChecklistsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const staff = await requireOwner();
+  const staff = await requireAdminPortal();
+  if (!canManageChecklists(staff.roles)) redirect("/admin");
+  const isOwner = canViewAudit(staff.roles);
   const params = await searchParams;
   const templates = await loadChecklistTemplates();
   const branches = staff.branches.filter((branch) => branch.isActive);
@@ -133,13 +142,15 @@ export default async function AdminChecklistsPage({
             when a staff member first opens their checklist.
           </p>
         </div>
-        <Link
-          href="/admin/checklists/board"
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary-hover"
-        >
-          Checklist board
-          <ArrowRight className="size-4" aria-hidden="true" />
-        </Link>
+        {isOwner ? (
+          <Link
+            href="/admin/checklists/board"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary-hover"
+          >
+            Checklist board
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </Link>
+        ) : null}
       </div>
 
       <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
@@ -238,6 +249,46 @@ export default async function AdminChecklistsPage({
               </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
+              <details className="rounded-2xl border border-border bg-background p-3.5">
+                <summary className="inline-flex min-h-10 cursor-pointer items-center rounded-lg px-2 text-xs font-semibold text-brand-plum hover:bg-secondary">
+                  Edit template details…
+                </summary>
+                <form
+                  action={updateChecklistTemplateAction}
+                  className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:items-end"
+                >
+                  <input type="hidden" name="template_id" value={template.id} />
+                  <label className={LABEL}>
+                    Template name *
+                    <input name="name" defaultValue={template.name} required className={FIELD} />
+                  </label>
+                  <label className={LABEL}>
+                    Role *
+                    <select name="role" defaultValue={template.role} required className={FIELD}>
+                      {STAFF_ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={LABEL}>
+                    Branch
+                    <select name="branch_id" defaultValue={template.branchId ?? ""} className={FIELD}>
+                      <option value="">All branches</option>
+                      {branches.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.code} · {branch.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="submit" className={PRIMARY_BTN}>
+                    Save template
+                  </button>
+                </form>
+              </details>
+
               {template.items.length === 0 ? (
                 <p className="rounded-2xl border border-border bg-background p-4 text-sm text-muted-foreground">
                   No items yet. Add the first checklist item below.

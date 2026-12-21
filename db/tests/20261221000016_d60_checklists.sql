@@ -13,6 +13,7 @@ declare
   v_owner uuid;
   v_cashier uuid;
   v_florist uuid;
+  v_multi uuid;
   v_date date := (now() at time zone 'Asia/Manila')::date;
   v_session public.cash_sessions%rowtype;
   v_cashier_run uuid;
@@ -54,6 +55,12 @@ begin
   insert into public.staff_roles (user_id, role) values (v_florist, 'florist');
   insert into public.staff_branches (user_id, branch_id) values (v_florist, v_branch);
 
+  insert into public.staff_profiles (email, full_name, is_active)
+  values ('d60-multi@test.local', 'D60 Test Multi-role', true)
+  returning user_id into v_multi;
+  insert into public.staff_roles (user_id, role) values (v_multi, 'cashier'), (v_multi, 'florist');
+  insert into public.staff_branches (user_id, branch_id) values (v_multi, v_branch);
+
   select id into v_gcash from public.payment_methods where code = 'gcash';
 
   select id into v_cashier_template
@@ -73,6 +80,27 @@ begin
     from public.checklist_items i
    where i.template_id = v_florist_template and i.photo_required
    order by i.sort_order limit 1;
+
+  -- 0. Multi-role staff (cashier + florist) gets one run per matching template,
+  --    combined progress across all 16 items (2 initial auto ticks = 12.5%).
+  perform 1 from public.ensure_checklist_runs(v_branch, v_multi, v_date);
+  select count(*) into v_count from public.checklist_runs
+   where branch_id = v_branch and user_id = v_multi and run_date = v_date;
+  if v_count <> 2 then
+    raise exception 'D60 TEST: multi-role staff expected 2 runs, got %', v_count;
+  end if;
+  select count(*) into v_count
+    from public.checklist_run_items ri
+    join public.checklist_runs r on r.id = ri.run_id
+   where r.branch_id = v_branch and r.user_id = v_multi and r.run_date = v_date;
+  if v_count <> 16 then
+    raise exception 'D60 TEST: multi-role staff expected 16 items, got %', v_count;
+  end if;
+  select round(avg(completed_pct), 2) into v_pct from public.checklist_runs
+   where branch_id = v_branch and user_id = v_multi and run_date = v_date;
+  if v_pct <> 12.5 then
+    raise exception 'D60 TEST: multi-role combined progress expected 12.5%%, got %', v_pct;
+  end if;
 
   -- 1. First ensure generates one cashier run + 10 items; 2 auto rules true
   --    initially (no pending verifications, no unacknowledged advances) = 20%.
