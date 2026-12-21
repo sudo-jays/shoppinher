@@ -66,7 +66,7 @@ begin
 
   -- Order 1: submitted Cash payment to verify (total 100).
   select public.next_code('SH', null, 'SH', 3) into v_order_no;
-  v_tracking := 'd58-test-' || v_order_no;
+  v_tracking := public.generate_tracking_token();
   insert into public.orders (
     order_no, branch_id, source, status, payment_status, fulfillment_type,
     fulfillment_date, subtotal, discount_total, delivery_fee, delivery_fee_status,
@@ -110,7 +110,7 @@ begin
   values ('D58 Test Rider A', '09170000581', 'D58-5811', 60, v_cashier)
   returning id into v_rider_a;
   select public.next_code('SH', null, 'SH', 3) into v_order_no;
-  v_tracking := 'd58-test-' || v_order_no;
+  v_tracking := public.generate_tracking_token();
   insert into public.orders (
     order_no, branch_id, source, status, payment_status, fulfillment_type,
     fulfillment_date, subtotal, discount_total, delivery_fee, delivery_fee_status,
@@ -154,7 +154,7 @@ begin
   values ('D58 Test Rider B', '09170000582', 'D58-5822', 60, v_cashier)
   returning id into v_rider_b;
   select public.next_code('SH', null, 'SH', 3) into v_order_no;
-  v_tracking := 'd58-test-' || v_order_no;
+  v_tracking := public.generate_tracking_token();
   insert into public.orders (
     order_no, branch_id, source, status, payment_status, fulfillment_type,
     fulfillment_date, subtotal, discount_total, delivery_fee, delivery_fee_status,

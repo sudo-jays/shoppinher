@@ -1,245 +1,341 @@
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
-import { Suspense } from "react";
-import { MessageCircle } from "lucide-react";
+import { redirect } from "next/navigation";
+import { ArrowRight, Gift, HeartHandshake, MessageCircle, Sparkles, Truck } from "lucide-react";
 
 import { ProductCard } from "@/components/shop/product-card";
 import { buttonVariants } from "@/components/ui/button";
-import { loadVisibleCategories, loadVisibleProducts } from "@/lib/shop/products";
-import { readSettings, readShopProfile, settingString } from "@/lib/settings/read";
+import {
+  loadFeaturedProducts,
+  loadStoreTags,
+  loadVisibleCategories,
+  loadVisibleProducts,
+} from "@/lib/shop/products";
+import { readStorefrontContext } from "@/lib/storefront/data";
 import { cn } from "@/lib/utils";
 
-const offerings = ["Bouquets", "Dried arrangements", "Balloons", "Personalized gifts"];
+export const instant = false;
 
-export default function HomePage({
-  searchParams,
-}: {
-  searchParams: Promise<{ category?: string }>;
-}) {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-          Loading Shoppinher…
-        </div>
-      }
-    >
-      <StorefrontHome searchParams={searchParams} />
-    </Suspense>
-  );
-}
+export const metadata = {
+  title: "Shoppinher — Floral crafts & personalized gifts",
+  description:
+    "Handcrafted bouquets, dried arrangements, balloons and personalized gifts in Roxas City, Capiz. Order online for pickup or delivery.",
+};
 
-async function StorefrontHome({
+const OFFERINGS = ["Bouquets", "Dried arrangements", "Balloons", "Personalized gifts"];
+
+export default async function HomePage({
   searchParams,
 }: {
   searchParams: Promise<{ category?: string }>;
 }) {
   await connection();
-  const settings = await readSettings();
-  const mode = settingString(settings, "storefront_mode", "coming_soon");
-  const profile = await readShopProfile();
   const params = await searchParams;
-  const categorySlug =
-    typeof params.category === "string" && params.category.trim() ? params.category.trim() : null;
-
-  const [categories, products] = await Promise.all([
+  if (typeof params.category === "string" && params.category.trim()) {
+    redirect(`/shop?category=${encodeURIComponent(params.category.trim())}`);
+  }
+  const [{ settings, profile }, categories, featured, allProducts, tags] = await Promise.all([
+    readStorefrontContext(),
     loadVisibleCategories(),
-    loadVisibleProducts(categorySlug),
+    loadFeaturedProducts(4),
+    loadVisibleProducts(),
+    loadStoreTags(),
   ]);
-  const showCatalog = mode === "catalog_only" || mode === "ordering";
 
-  if (!showCatalog) {
+  if (settings.mode === "coming_soon") {
     return (
-      <main className="flex flex-1 flex-col bg-background">
-        <div aria-hidden="true" className="h-1 w-full bg-brand-gradient" />
+      <div className="mx-auto flex w-full max-w-xl flex-col items-center px-4 py-14 text-center sm:py-20">
+        <div className="rounded-full bg-brand-gradient p-[3px] shadow-sm">
+          <div className="rounded-full bg-white p-1.5">
+            <Image
+              src="/brand/shoppinher-logo.jpg"
+              alt=""
+              width={160}
+              height={160}
+              unoptimized
+              priority
+              className="size-24 rounded-full object-cover sm:size-32"
+            />
+          </div>
+        </div>
+        <h1 className="mt-8 font-heading text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
+          {profile.name}
+        </h1>
+        <p className="mt-4 max-w-md text-base text-muted-foreground text-balance sm:text-lg">
+          Floral crafts &amp; personalized gifts — Roxas City, Capiz
+        </p>
+        <ul className="mt-6 flex flex-wrap justify-center gap-2 text-xs text-muted-foreground sm:text-sm">
+          {OFFERINGS.map((item) => (
+            <li key={item} className="rounded-full border border-border bg-background px-3 py-1">
+              {item}
+            </li>
+          ))}
+        </ul>
+        <div className="mt-8 w-full rounded-2xl border border-border bg-muted px-5 py-5 sm:max-w-md sm:px-6 sm:py-6">
+          <p className="flex items-center justify-center gap-2 text-sm font-medium text-brand-plum">
+            <span aria-hidden="true" className="size-2 rounded-full bg-brand-gradient" />
+            Online ordering is coming soon
+          </p>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            We&apos;re putting the finishing touches on our online shop. For now, message us on
+            Facebook to order.
+          </p>
+        </div>
+        <a
+          href={profile.facebookUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(buttonVariants({ size: "lg" }), "mt-6 min-h-12 w-full text-base sm:w-auto")}
+        >
+          <MessageCircle className="size-5" aria-hidden="true" />
+          Message us on Facebook
+        </a>
+        {profile.address || profile.hours ? (
+          <p className="mt-6 text-xs text-muted-foreground">
+            {[profile.address, profile.hours].filter(Boolean).join(" · ")}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
 
-        <section className="flex flex-1 items-center justify-center px-4 py-14 sm:px-6 sm:py-24">
-          <div className="flex w-full max-w-xl flex-col items-center text-center">
-            <div className="rounded-full bg-brand-gradient p-[3px] shadow-sm">
-              <div className="rounded-full bg-white p-1.5">
-                <Image
-                  src="/brand/shoppinher-logo.jpg"
-                  alt=""
-                  width={160}
-                  height={160}
-                  unoptimized
-                  priority
-                  className="size-24 rounded-full object-cover sm:size-32"
-                />
-              </div>
-            </div>
+  const canOrder = settings.mode === "ordering";
+  const featuredList = featured.length > 0 ? featured : allProducts.slice(0, 4);
+  const heroImage = featuredList[0]?.image_path ?? categories.find((c) => c.image_path)?.image_path;
 
-            <h1 className="mt-8 font-heading text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
-              {profile.name}
-            </h1>
-            <p className="mt-4 max-w-md text-base text-muted-foreground text-balance sm:text-lg">
-              Floral crafts &amp; personalized gifts — Roxas City, Capiz
+  return (
+    <div>
+      <section className="relative overflow-hidden bg-surface">
+        <div className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-10 sm:px-6 sm:py-16 lg:grid-cols-[1.05fr_0.95fr]">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-plum">
+              {settings.heroEyebrow}
             </p>
-
-            <ul className="mt-6 flex flex-wrap justify-center gap-2 text-xs text-muted-foreground sm:text-sm">
-              {offerings.map((item) => (
-                <li key={item} className="rounded-full border border-border bg-background px-3 py-1">
-                  {item}
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-8 w-full rounded-2xl border border-border bg-muted px-5 py-5 sm:max-w-md sm:px-6 sm:py-6">
-              <p className="flex items-center justify-center gap-2 text-sm font-medium text-brand-plum">
-                <span aria-hidden="true" className="size-2 rounded-full bg-brand-gradient" />
-                Online ordering is coming soon
-              </p>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                We&apos;re putting the finishing touches on our online shop. For now, message us
-                on Facebook to order.
-              </p>
-            </div>
-
-            <div className="mt-6 flex w-full justify-center">
+            <h1 className="mt-3 font-heading text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-6xl">
+              {settings.heroTitle}
+            </h1>
+            <p className="mt-4 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
+              {settings.heroSubtitle}
+            </p>
+            <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+              <Link
+                href="/shop"
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-6 text-base font-semibold text-primary-foreground shadow-sm hover:bg-primary-hover"
+              >
+                {settings.heroCta}
+                <ArrowRight className="size-5" aria-hidden="true" />
+              </Link>
               <a
                 href={profile.facebookUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={cn(
-                  buttonVariants({ size: "lg" }),
-                  "min-h-12 w-full px-6 text-base sm:w-auto",
-                )}
+                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-background px-6 text-base font-semibold hover:bg-secondary"
               >
-                <MessageCircle className="size-5" aria-hidden="true" />
+                <MessageCircle className="size-5 text-brand-plum" aria-hidden="true" />
                 Message us on Facebook
               </a>
             </div>
-          </div>
-        </section>
-
-        <footer className="border-t border-border bg-muted/60">
-          <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:px-6">
-            <p>© {profile.name}</p>
-            <div className="flex items-center gap-4">
-              <p>Roxas City, Capiz</p>
-              <Link href="/login" className="text-brand-plum underline-offset-4 hover:underline">
-                Staff login
-              </Link>
+            <div className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground sm:text-sm">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="size-4 text-brand-plum" aria-hidden="true" />
+                Handmade daily
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Truck className="size-4 text-brand-plum" aria-hidden="true" />
+                Pickup or delivery
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <HeartHandshake className="size-4 text-brand-plum" aria-hidden="true" />
+                Friendly local shop
+              </span>
             </div>
           </div>
-        </footer>
-      </main>
-    );
-  }
-
-  return (
-    <main className="flex flex-1 flex-col bg-background">
-      <div aria-hidden="true" className="h-1 w-full bg-brand-gradient" />
-
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link href="/" className="flex min-w-0 items-center gap-2">
-            <Image
-              src="/brand/shoppinher-logo.jpg"
-              alt=""
-              width={40}
-              height={40}
-              unoptimized
-              className="size-9 rounded-full object-cover"
-            />
-            <div className="min-w-0">
-              <p className="truncate font-heading text-base font-semibold leading-tight">
-                {profile.name}
-              </p>
-              {profile.hours ? (
-                <p className="truncate text-[11px] text-muted-foreground">{profile.hours}</p>
-              ) : null}
+          <div className="relative min-w-0">
+            <div className="aspect-[4/3] overflow-hidden rounded-3xl border border-border bg-secondary shadow-sm sm:aspect-[5/4]">
+              {heroImage ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={`/api/files/${heroImage}`}
+                  alt="Shoppinher floral arrangement"
+                  className="size-full object-cover"
+                />
+              ) : (
+                <div className="flex size-full items-center justify-center">
+                  <Image
+                    src="/brand/shoppinher-logo.jpg"
+                    alt=""
+                    width={180}
+                    height={180}
+                    unoptimized
+                    className="size-32 rounded-full object-cover opacity-70"
+                  />
+                </div>
+              )}
             </div>
-          </Link>
-          <a
-            href={profile.facebookUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
-          >
-            <MessageCircle className="size-4" aria-hidden="true" />
-            Order via Messenger
-          </a>
+            {canOrder ? (
+              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-background/95 px-4 py-3 shadow-md backdrop-blur sm:left-auto sm:right-4 sm:w-64">
+                <div>
+                  <p className="text-xs text-muted-foreground">Ready to order?</p>
+                  <p className="text-sm font-semibold">Pickup or delivery</p>
+                </div>
+                <Link
+                  href="/shop"
+                  className="inline-flex min-h-10 items-center rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground"
+                >
+                  Shop now
+                </Link>
+              </div>
+            ) : null}
+          </div>
         </div>
-      </header>
+      </section>
 
-      <section className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-        <div className="rounded-3xl bg-secondary px-5 py-8 sm:px-8">
-          <p className="text-xs font-medium uppercase tracking-wide text-brand-plum">
-            Roxas City, Capiz
-          </p>
-          <h1 className="mt-2 max-w-xl font-heading text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
-            Floral crafts &amp; personalized gifts
-          </h1>
-          <p className="mt-3 max-w-xl text-sm text-muted-foreground sm:text-base">
-            Browse our designs and message us on Facebook to order. Online checkout is coming
-            soon.
-          </p>
-        </div>
-
-        <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
+      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-plum">Collections</p>
+            <h2 className="mt-1 font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+              Shop by category
+            </h2>
+          </div>
           <Link
-            href="/"
-            className={cn(
-              "flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium",
-              !categorySlug
-                ? "border-primary bg-primary/5 text-brand-plum-strong"
-                : "border-border bg-background text-muted-foreground",
-            )}
+            href="/shop"
+            className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-brand-plum hover:underline"
           >
-            All
+            View all products <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {categories.map((category) => (
             <Link
               key={category.id}
-              href={`/?category=${category.slug}`}
-              className={cn(
-                "flex min-h-10 shrink-0 items-center rounded-full border px-4 text-sm font-medium",
-                categorySlug === category.slug
-                  ? "border-primary bg-primary/5 text-brand-plum-strong"
-                  : "border-border bg-background text-muted-foreground",
-              )}
+              href={`/shop?category=${category.slug}`}
+              className="group relative flex min-h-28 flex-col justify-end overflow-hidden rounded-2xl border border-border bg-secondary p-4 shadow-sm transition-shadow hover:shadow-md"
             >
-              {category.name}
+              {category.image_path ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`/api/files/${category.image_path}`}
+                    alt=""
+                    className="absolute inset-0 size-full object-cover opacity-45 transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
+                </>
+              ) : null}
+              <div className="relative">
+                <p className="font-heading text-base font-semibold text-white drop-shadow sm:text-lg">
+                  {category.name}
+                </p>
+                <p className="text-xs text-white/85">{category.product_count} design(s)</p>
+              </div>
             </Link>
           ))}
         </div>
-
-        {products.length === 0 ? (
-          <div className="mt-8 rounded-2xl border border-border bg-muted p-8 text-center text-sm text-muted-foreground">
-            No products published yet. Message us on Facebook for custom orders.
-          </div>
-        ) : (
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {products.map((product) => (
-              <ProductCard key={product.id} product={product} />
+        {tags.length > 0 ? (
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">Occasions:</span>
+            {tags.slice(0, 10).map((tag) => (
+              <Link
+                key={tag}
+                href={`/shop?tag=${encodeURIComponent(tag)}`}
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-background px-3 text-xs font-medium text-foreground/80 hover:border-primary hover:text-brand-plum"
+              >
+                {tag}
+              </Link>
             ))}
           </div>
-        )}
+        ) : null}
       </section>
 
-      <footer className="mt-auto border-t border-border bg-muted/60">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 py-6 text-sm text-muted-foreground sm:flex-row sm:px-6">
-          <div>
-            <p>© {profile.name}</p>
-            {profile.address ? <p className="text-xs">{profile.address}</p> : null}
+      <section className="bg-surface py-8 sm:py-12">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-brand-plum">
+                Featured
+              </p>
+              <h2 className="mt-1 font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+                Thoughtful picks for someone special
+              </h2>
+            </div>
+            <Link
+              href="/shop?sort=featured"
+              className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-brand-plum hover:underline"
+            >
+              Browse the shop <ArrowRight className="size-4" aria-hidden="true" />
+            </Link>
           </div>
-          <div className="flex items-center gap-4">
+          {featuredList.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-border bg-background p-8 text-center text-sm text-muted-foreground">
+              Products are being prepared. Message us on Facebook for custom orders.
+            </div>
+          ) : (
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+              {featuredList.map((product) => (
+                <ProductCard key={product.id} product={product} canOrder={canOrder} />
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <span className="inline-flex size-10 items-center justify-center rounded-full bg-secondary text-brand-plum">
+              <Gift className="size-5" aria-hidden="true" />
+            </span>
+            <h3 className="mt-3 font-heading text-lg font-semibold">Pick your bouquet</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Browse designs, choose a size, and add a card message or special request.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <span className="inline-flex size-10 items-center justify-center rounded-full bg-secondary text-brand-plum">
+              <Truck className="size-5" aria-hidden="true" />
+            </span>
+            <h3 className="mt-3 font-heading text-lg font-semibold">Pickup or delivery</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose your branch, date and time slot. Delivery fees are confirmed by our staff.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <span className="inline-flex size-10 items-center justify-center rounded-full bg-secondary text-brand-plum">
+              <HeartHandshake className="size-5" aria-hidden="true" />
+            </span>
+            <h3 className="mt-3 font-heading text-lg font-semibold">Track every step</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Follow your order from payment to production and pickup or delivery.
+            </p>
+          </div>
+        </div>
+        <div className="mt-8 flex flex-col items-center gap-3 rounded-3xl bg-brand-gradient px-6 py-8 text-center text-white sm:px-10">
+          <h2 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+            Ready to make someone&apos;s day?
+          </h2>
+          <p className="max-w-xl text-sm text-white/90 sm:text-base">
+            Order online for pickup or delivery, or message us for a custom arrangement.
+          </p>
+          <div className="mt-2 flex flex-wrap justify-center gap-3">
+            <Link
+              href="/shop"
+              className="inline-flex min-h-12 items-center rounded-xl bg-white px-5 text-sm font-semibold text-brand-plum-strong shadow-sm hover:bg-white/90"
+            >
+              Shop the collection
+            </Link>
             <a
               href={profile.facebookUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-brand-plum underline-offset-4 hover:underline"
+              className="inline-flex min-h-12 items-center rounded-xl border border-white/50 bg-white/10 px-5 text-sm font-semibold text-white hover:bg-white/20"
             >
-              Facebook
+              Message us
             </a>
-            <Link href="/login" className="text-brand-plum underline-offset-4 hover:underline">
-              Staff login
-            </Link>
           </div>
         </div>
-      </footer>
-    </main>
+      </section>
+    </div>
   );
 }

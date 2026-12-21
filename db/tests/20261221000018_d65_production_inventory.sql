@@ -278,7 +278,7 @@ begin
   ) values (
     public.next_code('SH', null, 'SH', 3), v_branch, 'walk_in', 'confirmed', 'unpaid',
     'pickup', (now() at time zone 'Asia/Manila')::date,
-    'd65-test-' || gen_random_uuid()::text, now(), v_cashier
+    public.generate_tracking_token(), now(), v_cashier
   ) returning id into v_order;
 
   insert into public.order_items (
@@ -330,7 +330,7 @@ begin
   ) values (
     public.next_code('SH', null, 'SH', 3), v_branch, 'walk_in', 'confirmed', 'unpaid',
     'pickup', (now() at time zone 'Asia/Manila')::date,
-    'd65-test-' || gen_random_uuid()::text, now(), v_cashier
+    public.generate_tracking_token(), now(), v_cashier
   ) returning id into v_order;
   insert into public.order_items (
     order_id, variant_id, product_name_snap, variant_name_snap, sku_snap, qty,
@@ -356,7 +356,7 @@ begin
   ) values (
     public.next_code('SH', null, 'SH', 3), v_branch, 'walk_in', 'confirmed', 'unpaid',
     'pickup', (now() at time zone 'Asia/Manila')::date,
-    'd65-test-' || gen_random_uuid()::text, now(), v_cashier
+    public.generate_tracking_token(), now(), v_cashier
   ) returning id into v_order;
   insert into public.order_items (
     order_id, variant_id, product_name_snap, variant_name_snap, sku_snap, qty,

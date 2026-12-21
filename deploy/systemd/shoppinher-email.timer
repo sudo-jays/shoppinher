@@ -1,0 +1,10 @@
+[Unit]
+Description=Send queued Shoppinher customer emails every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=shoppinher-email.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Shoppinher unpaid website order expiry
+Wants=postgresql.service
+After=network.target postgresql.service shoppinher.service
+
+[Service]
+Type=oneshot
+User=shoppinher
+Group=shoppinher
+WorkingDirectory=/opt/shoppinher
+EnvironmentFile=/opt/shoppinher/.env.local
+ExecStart=/bin/sh -c 'curl -fsS --max-time 60 -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/expire-unpaid'

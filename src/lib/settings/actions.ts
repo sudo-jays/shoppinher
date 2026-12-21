@@ -87,15 +87,14 @@ export async function updatePaymentMethodAction(formData: FormData): Promise<voi
   done(back, "Payment method saved.");
 }
 
+// Storefront mode, online-ordering toggles and email OTP live on /admin/storefront.
 const SETTING_TYPES: Record<string, "number" | "boolean" | "string"> = {
-  storefront_mode: "string",
   pickup_min_downpayment_pct: "number",
   unpaid_expiry_hours: "number",
   unpaid_expiry_hours_peak: "number",
   quote_expiry_hours: "number",
   peak_mode: "boolean",
   peak_minimal_emails: "boolean",
-  require_email_otp: "boolean",
   default_misc_cost: "number",
   low_margin_threshold_pct: "number",
   working_days_per_month: "number",
@@ -111,14 +110,6 @@ export async function updateSettingsAction(formData: FormData): Promise<void> {
   const updates: { key: string; value: unknown }[] = [];
 
   for (const [key, type] of Object.entries(SETTING_TYPES)) {
-    if (key === "storefront_mode") {
-      const mode = str(formData, "storefront_mode");
-      if (!["coming_soon", "catalog_only"].includes(mode)) {
-        fail(back, "Choose a valid storefront mode.");
-      }
-      updates.push({ key, value: mode });
-      continue;
-    }
     if (type === "boolean") {
       updates.push({ key, value: formData.get(key) === "on" });
       continue;

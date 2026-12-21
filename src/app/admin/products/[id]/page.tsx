@@ -33,6 +33,7 @@ interface ProductRow {
   is_available_in_pos: boolean;
   is_customizable: boolean;
   is_addon: boolean;
+  is_featured_online: boolean;
   lead_time_hours: number;
   available_from: string | null;
   available_to: string | null;
@@ -297,6 +298,15 @@ export default async function ProductDetailPage({
                   className="size-4 accent-primary"
                 />
                 Customizable
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  name="is_featured_online"
+                  defaultChecked={product.is_featured_online}
+                  className="size-4 accent-primary"
+                />
+                Featured on storefront
               </label>
               <label className="flex items-center gap-2">
                 <input

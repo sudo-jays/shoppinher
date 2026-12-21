@@ -36,9 +36,10 @@ Cloudflare edge (shoppinher.app) → cloudflared tunnel → Nginx 127.0.0.1:80 �
    Keep PostgreSQL listening on localhost only.
 3. `npm install`
 4. Copy `.env.example` to `.env.local` and set `DATABASE_URL` (point at `shoppinher_dev` locally), `NEXT_PUBLIC_SITE_URL=http://localhost:3000`, and `SMTP_*` when email is needed.
-5. Apply database migrations:
+5. Apply database migrations (and optionally seed demo storefront products):
    ```bash
    npm run db:migrate
+   npm run seed:demo            # optional demo products; add -- --publish to switch to ordering mode
    ```
 6. `npm run dev` → open http://localhost:3000
 
@@ -76,10 +77,12 @@ Nightly backups run via `shoppinher-backup.timer` (`scripts/backup.sh`).
 | `npm run build` / `npm run start` | Production build / start the Node server |
 | `npm run lint` / `npm run typecheck` / `npm test` | Quality checks (also run in GitHub Actions) |
 | `npm run db:migrate` | Apply pending SQL migrations in `db/migrations/` |
+| `npm run seed:demo [-- --publish]` | Guarded idempotent demo products/add-ons/images seed (never overwrites existing product slugs; `--publish` switches storefront mode to ordering) |
 | `sudo bash scripts/provision.sh` | Fresh VM: install/configure everything (packages, Node, cloudflared, user, PostgreSQL, Nginx, systemd) and run the first deploy |
 | `sudo bash scripts/cloudflare-tunnel.sh` | Configure/refresh Cloudflare Tunnel from `CLOUDFLARE_TUNNEL_ID` in `.env.local` (idempotent) |
 | `bash scripts/deploy.sh` | VM deploy: pull, install, migrate, build, restart systemd, health check |
 | `bash scripts/backup.sh` | `pg_dump` backup with retention (+ optional GPG/rclone) |
+| `sudo bash scripts/provision.sh --no-deploy --no-backup` | Re-install Nginx + systemd unit/timer templates and enforce loopback config on an existing VM |
 
 ## Repository layout
 

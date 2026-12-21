@@ -168,8 +168,8 @@ export async function createProductAction(formData: FormData): Promise<void> {
         `insert into products (
            category_id, product_no, name, slug, short_desc, description, status,
            is_visible_online, is_available_in_pos, is_customizable, is_addon,
-           lead_time_hours, available_from, available_to, tags, created_by
-         ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+           is_featured_online, lead_time_hours, available_from, available_to, tags, created_by
+         ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
          returning id`,
         [
           categoryId,
@@ -183,6 +183,7 @@ export async function createProductAction(formData: FormData): Promise<void> {
           formData.get("is_available_in_pos") === "on",
           formData.get("is_customizable") === "on",
           formData.get("is_addon") === "on",
+          formData.get("is_featured_online") === "on",
           leadTimeHours,
           str(formData, "available_from") || null,
           str(formData, "available_to") || null,
@@ -237,7 +238,7 @@ export async function updateProductAction(formData: FormData): Promise<void> {
            name = $2, slug = $3, short_desc = $4, description = $5, status = $6,
            is_visible_online = $7, is_available_in_pos = $8, is_customizable = $9,
            is_addon = $10, lead_time_hours = $11, available_from = $12, available_to = $13,
-           tags = $14
+           tags = $14, is_featured_online = $15
          where id = $1`,
         [
           productId,
@@ -254,6 +255,7 @@ export async function updateProductAction(formData: FormData): Promise<void> {
           str(formData, "available_from") || null,
           str(formData, "available_to") || null,
           tags,
+          formData.get("is_featured_online") === "on",
         ],
       );
     });

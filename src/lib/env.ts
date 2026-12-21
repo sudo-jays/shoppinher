@@ -22,8 +22,24 @@ export const serverEnv = {
   get databaseUrl() {
     return required("DATABASE_URL", process.env.DATABASE_URL);
   },
+  /** Canonical customer tracker base URL (tracker.shoppinher.app in production). */
+  get trackerUrl() {
+    const configured = process.env.NEXT_PUBLIC_TRACKER_URL?.trim();
+    if (configured) return configured.replace(/\/$/, "");
+    const site = this.siteUrl.replace(/\/$/, "");
+    if (/^https?:\/\/(www\.)?shoppinher\.app$/i.test(site)) {
+      return site.replace(/\/\/(www\.)?/i, "//tracker.");
+    }
+    return `${site}/t`;
+  },
+  trackerUrlForToken(token: string) {
+    return `${this.trackerUrl.replace(/\/$/, "")}/${token.toUpperCase()}`;
+  },
   get filesDir() {
     return process.env.FILES_DIR ?? "/var/lib/shoppinher/files";
+  },
+  get smtpConfigured() {
+    return Boolean(this.smtpHost && this.smtpUser && this.smtpPass);
   },
   get smtpHost() {
     return process.env.SMTP_HOST?.trim() ?? "";
@@ -39,6 +55,27 @@ export const serverEnv = {
     return process.env.SMTP_PASS ?? "";
   },
   get smtpFrom() {
-    return process.env.SMTP_FROM?.trim() ?? "";
+    return process.env.SMTP_FROM?.trim() ?? this.smtpUser;
+  },
+  get cronSecret() {
+    return process.env.CRON_SECRET ?? "";
+  },
+  get otpSecret() {
+    return (
+      process.env.OTP_SECRET?.trim() ||
+      process.env.CRON_SECRET?.trim() ||
+      process.env.DATABASE_URL ||
+      "shoppinher-dev-otp-secret"
+    );
+  },
+  get turnstileSecretKey() {
+    return process.env.TURNSTILE_SECRET_KEY?.trim() ?? "";
+  },
+  get turnstileSiteKey() {
+    return (
+      process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ||
+      process.env.TURNSTILE_SITE_KEY?.trim() ||
+      ""
+    );
   },
 };

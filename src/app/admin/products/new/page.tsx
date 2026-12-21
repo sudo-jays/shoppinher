@@ -206,6 +206,14 @@ export default async function NewProductPage({
                   Customizable
                 </label>
                 <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    name="is_featured_online"
+                    className="size-4 accent-primary"
+                  />
+                  Featured on storefront
+                </label>
+                <label className="flex items-center gap-2">
                   <input type="checkbox" name="is_addon" className="size-4 accent-primary" />
                   Add-on product (no recipe; manual/counted cost)
                 </label>

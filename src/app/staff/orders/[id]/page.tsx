@@ -419,7 +419,7 @@ export default async function StaffOrderViewPage({
 
   const cancelled = status === "cancelled" || status === "expired";
   const backHref = canManage ? "/staff/orders" : "/staff/production";
-  const trackingUrl = `${serverEnv.siteUrl.replace(/\/$/, "")}/t/${order.tracking_token}`;
+  const trackingUrl = serverEnv.trackerUrlForToken(order.tracking_token);
   const messengerMessage = [
     `Hi ${displayName(order.buyer_name)}! Update on your Shoppinher order ${order.order_no}:`,
     `Status: ${ORDER_STATUS_LABELS[status] ?? status}`,

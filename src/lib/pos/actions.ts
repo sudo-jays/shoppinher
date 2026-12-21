@@ -1,9 +1,9 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { getSession } from "@/lib/auth/session";
+import { generateUniqueTrackingToken } from "@/lib/tracking";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { query, withTransaction } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
@@ -427,7 +427,7 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         `select next_code('SH', null, 'SH', 3) as code`,
       );
       const orderNo = orderNoResult.rows[0].code;
-      const trackingToken = randomBytes(24).toString("base64url");
+      const trackingToken = await generateUniqueTrackingToken(client);
       const isTakeaway = isTakeawayInput;
       const orderFulfillmentType = isTakeaway ? "pickup" : input.fulfillment;
 

@@ -106,7 +106,7 @@ export async function ReceiptPrint({
   });
 
   const qrSvg = await QRCode.toString(
-    `${serverEnv.siteUrl.replace(/\/$/, "")}/t/${order.tracking_token}`,
+    serverEnv.trackerUrlForToken(order.tracking_token),
     { type: "svg", margin: 0, errorCorrectionLevel: "M" },
   );
 

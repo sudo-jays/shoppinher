@@ -10,6 +10,8 @@ import {
   paymentIntentLabel,
 } from "@/lib/domain/paymentIntent";
 import { saveUploadedImage } from "@/lib/files";
+import { isTrackingToken, normalizeTrackingToken } from "@/lib/domain/tracking";
+import { clientIp, rateLimit } from "@/lib/security/rate";
 
 export interface CustomerPaymentState {
   error?: string;
@@ -18,7 +20,6 @@ export interface CustomerPaymentState {
   message?: string;
 }
 
-const TOKEN_RE = /^[A-Za-z0-9_-]{16,}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function str(formData: FormData, key: string): string {
@@ -34,9 +35,14 @@ export async function submitCustomerPaymentAction(
   _prev: CustomerPaymentState | null,
   formData: FormData,
 ): Promise<CustomerPaymentState> {
-  const token = str(formData, "token");
+  const rawToken = str(formData, "token");
   const paymentChoice = str(formData, "payment_choice") === "cash" ? "cash" : "online";
-  if (!TOKEN_RE.test(token)) return { error: "This tracking link is invalid." };
+  const token = normalizeTrackingToken(rawToken);
+  if (!token || !isTrackingToken(token)) return { error: "This tracking link is invalid." };
+  const ip = await clientIp();
+  if (!(await rateLimit(`tracker:pay:ip:${ip}`, 20, 600))) {
+    return { error: "Too many payment attempts. Please wait a few minutes and try again." };
+  }
 
   if (paymentChoice === "cash") {
     const orderResult = await query<{
@@ -45,8 +51,9 @@ export async function submitCustomerPaymentAction(
       status: string;
       balance: string;
       fulfillment_type: "pickup" | "delivery";
+      expires_at: Date | string | null;
     }>(
-      `select id, branch_id, status, balance, fulfillment_type
+      `select id, branch_id, status, balance, fulfillment_type, expires_at
          from orders where tracking_token = $1`,
       [token],
     );
@@ -54,6 +61,9 @@ export async function submitCustomerPaymentAction(
     if (!order) return { error: "This tracking link is invalid." };
     if (["cancelled", "expired"].includes(order.status)) {
       return { error: "This order is closed and cannot accept payments." };
+    }
+    if (order.status === "awaiting_payment" && order.expires_at && new Date(order.expires_at).getTime() <= Date.now()) {
+      return { error: "This order has expired. Please place a new order." };
     }
     const balance = Number(order.balance);
     if (balance <= 0) return { error: "There is no balance due on this order." };
@@ -118,8 +128,11 @@ export async function submitCustomerPaymentAction(
     branch_id: string;
     status: string;
     balance: string;
+    min_payment_required: string;
+    expires_at: Date | string | null;
   }>(
-    `select id, branch_id, status, balance from orders where tracking_token = $1`,
+    `select id, branch_id, status, balance, min_payment_required, expires_at
+       from orders where tracking_token = $1`,
     [token],
   );
   const order = orderResult.rows[0];
@@ -127,11 +140,20 @@ export async function submitCustomerPaymentAction(
   if (["cancelled", "expired"].includes(order.status)) {
     return { error: "This order is closed and cannot accept payments." };
   }
+  if (order.status === "awaiting_payment" && order.expires_at && new Date(order.expires_at).getTime() <= Date.now()) {
+    return { error: "This order has expired. Please place a new order." };
+  }
   const balance = Number(order.balance);
   if (balance <= 0) return { error: "There is no balance due on this order." };
   const roundedAmount = roundMoney(amount);
   if (roundedAmount > roundMoney(balance)) {
     return { error: `Amount cannot be more than the remaining balance (₱${balance.toFixed(2)}).` };
+  }
+  const minRequired = Number(order.min_payment_required ?? 0);
+  if (order.status === "awaiting_payment" && minRequired > 0 && roundedAmount < roundMoney(minRequired)) {
+    return {
+      error: `Enter at least ₱${minRequired.toFixed(2)} — the minimum payment required to confirm your order.`,
+    };
   }
 
   const methodResult = await query<{ id: string; name: string }>(

@@ -125,6 +125,17 @@ else
     exit 1
   fi
 fi
+# Ensure cron/OTP secrets exist without printing or overwriting existing values.
+ensure_env_secret() {
+  local key="$1"
+  if ! grep -qE "^${key}=.+" "$ENV_FILE"; then
+    sed -i "/^${key}=$/d" "$ENV_FILE"
+    printf '%s=%s\n' "$key" "$(openssl rand -hex 32)" >> "$ENV_FILE"
+    echo "    generated $key in $ENV_FILE"
+  fi
+}
+ensure_env_secret CRON_SECRET
+ensure_env_secret OTP_SECRET
 chown "$APP_USER:$APP_USER" "$ENV_FILE"
 chmod 0600 "$ENV_FILE"
 
@@ -160,9 +171,12 @@ systemctl enable nginx
 systemctl restart nginx
 
 echo "==> Installing systemd units"
-install -m 0644 "$APP_DIR/deploy/systemd/shoppinher.service" /etc/systemd/system/shoppinher.service
-install -m 0644 "$APP_DIR/deploy/systemd/shoppinher-backup.service" /etc/systemd/system/shoppinher-backup.service
-install -m 0644 "$APP_DIR/deploy/systemd/shoppinher-backup.timer" /etc/systemd/system/shoppinher-backup.timer
+for unit in shoppinher.service shoppinher-backup.service shoppinher-backup.timer \
+  shoppinher-email.service shoppinher-email.timer \
+  shoppinher-expire-unpaid.service shoppinher-expire-unpaid.timer \
+  shoppinher-cleanup-otps.service shoppinher-cleanup-otps.timer; do
+  install -m 0644 "$APP_DIR/deploy/systemd/$unit" "/etc/systemd/system/$unit"
+done
 cat > /etc/sudoers.d/shoppinher-deploy <<EOF
 ${APP_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl restart shoppinher
 EOF
@@ -170,7 +184,7 @@ chmod 0440 /etc/sudoers.d/shoppinher-deploy
 visudo -cf /etc/sudoers.d/shoppinher-deploy >/dev/null
 systemctl daemon-reload
 systemctl enable shoppinher.service
-systemctl enable --now shoppinher-backup.timer
+systemctl enable --now shoppinher-backup.timer shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-cleanup-otps.timer
 
 CLOUDFLARE_CONFIGURED=0
 if [ -f "$APP_DIR/scripts/cloudflare-tunnel.sh" ]; then
@@ -189,7 +203,8 @@ if [ "$DO_DEPLOY" -eq 1 ]; then
   curl -fsS --max-time 5 http://127.0.0.1:3000/api/health >/dev/null
   curl -fsS --max-time 5 -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health >/dev/null
   curl -fsS --max-time 5 -H 'Host: rider.shoppinher.app' http://127.0.0.1:80/api/health >/dev/null
-  echo "    app (127.0.0.1:3000) and nginx (127.0.0.1:80, main + rider) health checks passed"
+  curl -fsS --max-time 5 -H 'Host: tracker.shoppinher.app' http://127.0.0.1:80/api/health >/dev/null
+  echo "    app (127.0.0.1:3000) and nginx (127.0.0.1:80, main + rider + tracker) health checks passed"
   if [ "$DO_LAN" -eq 1 ]; then
     curl -fsS --max-time 5 "http://${LAN_IP}/api/health" >/dev/null
     echo "    LAN health check passed (http://${LAN_IP}/)"
@@ -215,7 +230,8 @@ Cloudflare Tunnel not configured yet (needs an owner browser login):
   3. cloudflared tunnel route dns shoppinher shoppinher.app
   4. cloudflared tunnel route dns shoppinher www.shoppinher.app
   5. cloudflared tunnel route dns shoppinher rider.shoppinher.app
-  6. sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <TUNNEL-ID> --credentials ~/.cloudflared/<TUNNEL-ID>.json
+  6. cloudflared tunnel route dns shoppinher tracker.shoppinher.app
+  7. sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <TUNNEL-ID> --credentials ~/.cloudflared/<TUNNEL-ID>.json
 
 Then verify from outside:
   curl -fsS https://shoppinher.app/api/health

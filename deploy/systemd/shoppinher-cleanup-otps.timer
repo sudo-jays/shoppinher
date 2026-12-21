@@ -1,0 +1,10 @@
+[Unit]
+Description=Clean expired Shoppinher OTP verifications hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=shoppinher-cleanup-otps.service
+
+[Install]
+WantedBy=timers.target

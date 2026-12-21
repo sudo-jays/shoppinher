@@ -690,3 +690,24 @@
     color: #111111;
   }
 }
+
+/* Customer cart drawer (D-69): right-side sheet on desktop, full-width on phones. */
+dialog.cart-drawer {
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+}
+dialog.cart-drawer::backdrop {
+  background: rgba(26, 20, 24, 0.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

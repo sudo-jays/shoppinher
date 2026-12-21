@@ -20,6 +20,8 @@ import {
   riderPayoutBlockReason,
 } from "@/lib/domain/delivery";
 import { formatManilaDate } from "@/lib/domain/format";
+import { isTrackingToken } from "@/lib/domain/tracking";
+import { serverEnv } from "@/lib/env";
 import type { OrderStatus, StatusAction } from "@/lib/domain/statusGates";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { payRiderAction } from "@/lib/delivery/actions";
@@ -147,9 +149,11 @@ export default async function QrResolverPage({
   const queryParams = await searchParams;
 
   // Public scanning (FR-SCN-02): product SKU/unit labels go to the product page;
-  // order/delivery/payment codes show a neutral store-use page without data.
+  // customer tracking tokens open the public tracker; order/delivery/payment
+  // codes show a neutral store-use page without data.
   const session = await getSession();
   if (!session) {
+    if (isTrackingToken(code)) redirect(serverEnv.trackerUrlForToken(code));
     const slug = await resolvePublicProductSlug(code);
     if (slug) redirect(`/p/${slug}`);
     return (
@@ -437,7 +441,7 @@ export default async function QrResolverPage({
          left join deliveries d on d.order_id = o.id
          left join customers c on c.id = o.customer_id
          left join time_slots ts on ts.id = o.slot_id
-        where o.order_no = $1`,
+        where o.order_no = $1 or o.tracking_token = $1`,
       [code],
     );
     const order = orderResult.rows[0];

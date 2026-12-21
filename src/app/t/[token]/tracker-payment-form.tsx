@@ -27,6 +27,8 @@ interface OnlineMethod {
 export function TrackerPaymentForm({
   token,
   balance,
+  amountDueNow,
+  minDue,
   methods,
   fulfillmentType,
   paymentIntent,
@@ -34,6 +36,8 @@ export function TrackerPaymentForm({
 }: {
   token: string;
   balance: number;
+  amountDueNow: number;
+  minDue: number;
   methods: OnlineMethod[];
   fulfillmentType: "pickup" | "delivery";
   paymentIntent: PaymentIntent;
@@ -220,10 +224,10 @@ export function TrackerPaymentForm({
               <input
                 name="amount"
                 type="number"
-                min="0.01"
+                min={minDue > 0 ? minDue : 0.01}
                 step="0.01"
                 max={balance}
-                defaultValue={balance}
+                defaultValue={amountDueNow > 0 ? amountDueNow : balance}
                 required
                 className="min-h-12 rounded-xl border border-input bg-background px-3 text-base font-normal text-foreground"
               />
@@ -261,7 +265,9 @@ export function TrackerPaymentForm({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          Remaining balance: <strong>{formatPeso(balance)}</strong>
+          {minDue > 0 ? "Minimum to confirm" : "Remaining balance"}:{" "}
+          <strong>{formatPeso(minDue > 0 ? minDue : balance)}</strong>
+          {minDue > 0 && minDue < balance ? ` · Total balance ${formatPeso(balance)}` : null}
         </p>
         <button
           type="submit"

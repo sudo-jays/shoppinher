@@ -1,6 +1,5 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -19,6 +18,7 @@ import { canChangeFulfillmentType, type OrderStatus } from "@/lib/domain/statusG
 import { query, withTransaction } from "@/lib/db/server";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { getSession } from "@/lib/auth/session";
+import { generateUniqueTrackingToken } from "@/lib/tracking";
 
 function str(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -259,7 +259,7 @@ export async function createOrderAction(
         `select next_code('SH', null, 'SH', 3) as code`,
       );
       const orderNo = orderNoResult.rows[0].code;
-      const trackingToken = randomBytes(24).toString("base64url");
+      const trackingToken = await generateUniqueTrackingToken(client);
 
       const orderResult = await client.query<{ id: string }>(
         `insert into orders (

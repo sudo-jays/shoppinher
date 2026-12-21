@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire unpaid Shoppinher website orders every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+Unit=shoppinher-expire-unpaid.service
+
+[Install]
+WantedBy=timers.target

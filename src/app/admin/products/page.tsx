@@ -16,6 +16,7 @@ interface ProductRow {
   slug: string;
   status: string;
   is_addon: boolean;
+  is_featured_online: boolean;
   is_sold_out: boolean;
   is_visible_online: boolean;
   is_available_in_pos: boolean;
@@ -36,7 +37,7 @@ export default async function ProductsPage({
   await requireOwner();
   const params = await searchParams;
   const { rows } = await query<ProductRow>(
-    `select p.id, p.name, p.slug, p.status, p.is_addon, p.is_sold_out,
+    `select p.id, p.name, p.slug, p.status, p.is_addon, p.is_featured_online, p.is_sold_out,
             p.is_visible_online, p.is_available_in_pos, p.lead_time_hours,
             c.code as category_code, c.name as category_name,
             coalesce((select array_agg(v.sku order by v.sort_order, v.variant_no)
@@ -127,6 +128,9 @@ export default async function ProductsPage({
                         </Link>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {product.is_addon ? <Badge variant="secondary">Add-on</Badge> : null}
+                          {product.is_featured_online ? (
+                            <Badge variant="default">Featured</Badge>
+                          ) : null}
                           {product.is_sold_out ? (
                             <Badge variant="destructive">Sold out</Badge>
                           ) : null}

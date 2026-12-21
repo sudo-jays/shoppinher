@@ -7,6 +7,7 @@ import {
   Boxes,
   CalendarDays,
   ClipboardCheck,
+  Globe,
   ClipboardList,
   HandCoins,
   Package,
@@ -131,6 +132,13 @@ export default async function AdminHomePage() {
       show: isOwner,
     },
     {
+      href: "/admin/storefront",
+      label: "Storefront",
+      description: "Publish the shop, online ordering, hero, featured products, FAQs, policies & email templates",
+      icon: Globe,
+      show: isOwner,
+    },
+    {
       href: "/admin/products",
       label: "Catalog",
       description: "Categories, products, variants, recipes & images",
@@ -182,7 +190,7 @@ export default async function AdminHomePage() {
     {
       href: "/admin/settings",
       label: "Settings",
-      description: "Storefront mode, payment QR images, delivery presets & rules",
+      description: "Payment QR images, delivery presets & business rules",
       icon: Settings,
       show: isOwner,
     },

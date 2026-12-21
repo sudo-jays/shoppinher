@@ -3,10 +3,10 @@
 Shoppinher runs on one Linux VM at the shop: PostgreSQL + Nginx + Next.js (`next start`) + Cloudflare Tunnel (`cloudflared`). There is no Docker, no Supabase and no Vercel.
 
 ```
-Browser → Cloudflare edge (https://shoppinher.app, https://rider.shoppinher.app)
+Browser → Cloudflare edge (https://shoppinher.app, https://rider.shoppinher.app, https://tracker.shoppinher.app)
         → cloudflared tunnel (outbound from VM)
         → Nginx 127.0.0.1:80
-        → Next.js 127.0.0.1:3000 (host-routes rider.* to /rider/*)
+        → Next.js 127.0.0.1:3000 (host-routes rider.* to /rider/*; tracker.* to Find my orders / tracker)
         → PostgreSQL 127.0.0.1:5432
 ```
 
@@ -27,12 +27,12 @@ sudo bash /tmp/shoppinher/scripts/provision.sh
 - system packages (`git`, `curl`, PostgreSQL, Nginx, `unattended-upgrades`), Node 24 (NodeSource) and `cloudflared`;
 - the `shoppinher` system user plus `/opt/shoppinher`, `/var/lib/shoppinher/files` and `/var/backups/shoppinher`;
 - cloning the repo into `/opt/shoppinher`;
-- generating `/opt/shoppinher/.env.local` with a strong database password (an existing `.env.local` is kept on re-run);
+- generating `/opt/shoppinher/.env.local` with a strong database password and `CRON_SECRET`/`OTP_SECRET` (an existing `.env.local` is kept; missing secrets are appended without printing them);
 - creating the PostgreSQL role/database and syncing the role password to `DATABASE_URL`;
-- Nginx (removes the default site; binds loopback only), the `shoppinher` systemd unit, backup service/timer and the deploy sudoers rule;
+- Nginx (removes the default site; binds loopback only, serving apex/www/rider/tracker), the `shoppinher` systemd unit, backup + email + expire-unpaid + cleanup-otps services/timers and the deploy sudoers rule;
 - `scripts/deploy.sh` (pull → `npm ci` → migrate → build → restart → health checks), a backup smoke test, and local health checks on `127.0.0.1:3000` and through Nginx on `127.0.0.1:80`.
 
-Options: `--no-deploy`, `--no-backup`, `--lan`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health` and `https://rider.shoppinher.app/`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
+Options: `--no-deploy`, `--no-backup`, `--lan`. After it finishes, the only remaining step is the Cloudflare Tunnel (§6, needs the owner's browser login), then verify `https://shoppinher.app/api/health`, `https://rider.shoppinher.app/` and `https://tracker.shoppinher.app/`. Tested 2026-12-20 on Debian 13.8 (Node 24.24.0). Sections 1–13 below document the same steps manually for troubleshooting or custom layouts.
 
 ### Local LAN testing (before Cloudflare)
 
@@ -101,7 +101,12 @@ nano .env.local   # set DATABASE_URL, NEXT_PUBLIC_SITE_URL=https://shoppinher.ap
 chmod 600 .env.local
 ```
 
-Never commit `.env.local`.
+Never commit `.env.local`. Key variables for Phase 2:
+- `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` — required for customer OTP and order emails. Without them `/api/cron/email` leaves mail queued and checkout OTP shows a clear unavailable message (never faked); the owner can temporarily disable `Require email OTP` in `/admin/storefront`, or set SMTP credentials to enable it.
+- `CRON_SECRET` — required by all `/api/cron/*` endpoints (`x-cron-secret` header; timers read it from `.env.local`). `provision.sh` generates it if missing; manually: append `openssl rand -hex 32`.
+- `OTP_SECRET` — HMAC secret for OTP hashes and the signed 30-day verified-email cookie (falls back to `CRON_SECRET`/`DATABASE_URL` if unset; generate explicitly with `openssl rand -hex 32`).
+- `NEXT_PUBLIC_TRACKER_URL` — optional; defaults to `https://tracker.shoppinher.app` when `NEXT_PUBLIC_SITE_URL` is `https://shoppinher.app`.
+- `NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` — optional Cloudflare Turnstile; when empty, DB rate limits still protect checkout/OTP/lookups/payments.
 
 ## 5. Nginx reverse proxy
 
@@ -116,7 +121,7 @@ sudo systemctl enable nginx
 sudo systemctl restart nginx
 ```
 
-The site config serves both `shoppinher.app` and `rider.shoppinher.app` (and redirects `www` to the apex). The rider server block maps its paths to `/rider/*` before proxying to Next.js; the same app process serves both hosts. Both app server blocks set `client_max_body_size 25m` to match Next's Server Action upload limit (delivery proof photos / payment proofs, D-53); keep these values in sync if upload limits change.
+The site config serves `shoppinher.app`, `www` (301 to apex), `rider.shoppinher.app` and `tracker.shoppinher.app`. The rider server block maps its paths to `/rider/*` before proxying to Next.js; the tracker block proxies paths as-is and the Next proxy routes the tracker host (`/` → Find my orders, `/<token>` → tracker, `/pay/<token>` → tracker alias; `/t/<token>` → canonical short URL). The same app process serves all hosts. All app server blocks set `client_max_body_size 25m` to match Next's Server Action upload limit (delivery proof photos / payment proofs, D-53); keep these values in sync if upload limits change.
 
 ## 6. Cloudflare Tunnel
 
@@ -128,6 +133,7 @@ cloudflared tunnel create shoppinher                      # prints the TUNNEL-ID
 cloudflared tunnel route dns shoppinher shoppinher.app
 cloudflared tunnel route dns shoppinher www.shoppinher.app
 cloudflared tunnel route dns shoppinher rider.shoppinher.app
+cloudflared tunnel route dns shoppinher tracker.shoppinher.app
 ```
 
 Install the tunnel config and enable the service (idempotent; the tunnel ID is saved in `/opt/shoppinher/.env.local` so later runs need no flags):
@@ -142,17 +148,21 @@ sudo systemctl status cloudflared
 
 The script renders `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml`, copies the credentials to `/etc/cloudflared/<TUNNEL-ID>.json` (root-only 600), validates ingress with `cloudflared tunnel --config … ingress validate`, installs/enables the systemd service, and restarts it only when config or credentials change. `scripts/provision.sh` calls it automatically on re-runs when `CLOUDFLARE_TUNNEL_ID` is set in `.env.local`; `scripts/deploy.sh` never touches the tunnel config.
 
-Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app`, `www.shoppinher.app` and `rider.shoppinher.app` → `<TUNNEL-ID>.cfargotunnel.com`, proxied) and that both `https://shoppinher.app` and `https://rider.shoppinher.app` reach Nginx. `shoppinher.app` is the canonical host; the `www.shoppinher.app` route stays in the tunnel config and Nginx 301-redirects it to the apex. `NEXT_PUBLIC_RIDER_URL` is optional (derived as `rider.<domain>` or `/rider` for local dev).
+Verify the DNS records exist in the Cloudflare dashboard (`CNAME shoppinher.app`, `www.shoppinher.app`, `rider.shoppinher.app` and `tracker.shoppinher.app` → `<TUNNEL-ID>.cfargotunnel.com`, proxied) and that `https://shoppinher.app`, `https://rider.shoppinher.app` and `https://tracker.shoppinher.app` reach Nginx. `shoppinher.app` is the canonical shop host; `www.shoppinher.app` stays in the tunnel config and Nginx 301-redirects it to the apex. `NEXT_PUBLIC_RIDER_URL` and `NEXT_PUBLIC_TRACKER_URL` are optional (derived as `rider.<domain>`/`tracker.<domain>` or `/rider`/`/t` for local dev). If `tracker.shoppinher.app` DNS is missing, create the proxied CNAME with `cloudflared tunnel route dns shoppinher tracker.shoppinher.app` or in the Cloudflare dashboard.
 
 ## 7. systemd services
 
 ```bash
-sudo cp /opt/shoppinher/deploy/systemd/shoppinher.service /etc/systemd/system/
-sudo cp /opt/shoppinher/deploy/systemd/shoppinher-backup.service /etc/systemd/system/
-sudo cp /opt/shoppinher/deploy/systemd/shoppinher-backup.timer /etc/systemd/system/
+for unit in shoppinher.service shoppinher-backup.service shoppinher-backup.timer \
+  shoppinher-email.service shoppinher-email.timer \
+  shoppinher-expire-unpaid.service shoppinher-expire-unpaid.timer \
+  shoppinher-cleanup-otps.service shoppinher-cleanup-otps.timer; do
+  sudo cp "/opt/shoppinher/deploy/systemd/$unit" /etc/systemd/system/
+done
 sudo systemctl daemon-reload
 sudo systemctl enable --now shoppinher.service
-sudo systemctl enable --now shoppinher-backup.timer
+sudo systemctl enable --now shoppinher-backup.timer shoppinher-email.timer \
+  shoppinher-expire-unpaid.timer shoppinher-cleanup-otps.timer
 ```
 
 Allow the deploy user to restart the app without a password:
@@ -170,18 +180,24 @@ bash scripts/deploy.sh
 curl -fsS http://127.0.0.1:3000/api/health
 curl -fsS -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health
 curl -fsS -H 'Host: rider.shoppinher.app' http://127.0.0.1:80/api/health
+curl -fsS -H 'Host: tracker.shoppinher.app' http://127.0.0.1:80/api/health
 curl -fsS https://shoppinher.app/api/health
 curl -fsS https://rider.shoppinher.app/api/health
+curl -fsS https://tracker.shoppinher.app/api/health
 ```
 
-`scripts/deploy.sh` runs: `git fetch/checkout/pull origin main` → `npm ci` → `npm run db:migrate` → `npm run build` → `sudo systemctl restart shoppinher` → waits for `/api/health`. Options: `--no-pull`, `--no-migrate`.
+`scripts/deploy.sh` runs: `git fetch/checkout/pull origin main` → `npm ci` → `npm run db:migrate` → `npm run build` → `sudo systemctl restart shoppinher` → waits for `/api/health`. It prints a NOTE when Nginx/systemd unit templates differ from the installed files; run `sudo bash scripts/provision.sh --no-deploy --no-backup` to apply host changes. Options: `--no-pull`, `--no-migrate`.
 
 ## 9. Everyday deploys and rollback
 
 ```bash
 # On the VM, after merging to main:
 sudo -iu shoppinher
-cd /opt/shoppinher && bash scripts/deploy.sh
+cd /opt/shoppinher
+bash scripts/backup.sh          # always take a backup before migrations/schema changes
+bash scripts/deploy.sh
+# If deploy.sh reports Nginx/systemd template differences (or after adding timers):
+#   sudo bash scripts/provision.sh --no-deploy --no-backup
 ```
 
 Rollback (migrations are forward-only — restore a backup if the rollback is schema-incompatible):
@@ -221,7 +237,24 @@ Store an encrypted copy off the VM (e.g. `rclone` to cloud storage or a USB driv
 
 ## 11. Scheduled jobs
 
-Scheduled jobs (DESIGN §12.4) are systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints with `CRON_SECRET`, or `psql` for pure SQL jobs. No `pg_cron`/`pg_net` extensions are used. Add a timer + service pair, copy them to `/etc/systemd/system/`, then `sudo systemctl daemon-reload && sudo systemctl enable --now <name>.timer`.
+Scheduled jobs (DESIGN §12.4) are systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints with the `x-cron-secret` header (`CRON_SECRET` from `.env.local`), or `psql` for pure SQL jobs. No `pg_cron`/`pg_net` extensions are used. `scripts/provision.sh` installs and enables all of them; to refresh on an existing VM run `sudo bash scripts/provision.sh --no-deploy --no-backup`.
+
+| Timer | Every | Endpoint / action |
+|---|---|---|
+| `shoppinher-backup.timer` | daily 02:00 Asia/Manila | `scripts/backup.sh` |
+| `shoppinher-email.timer` | 5 min | `POST /api/cron/email` (outbox sender; no-op/skipped if SMTP missing) |
+| `shoppinher-expire-unpaid.timer` | 15 min | `POST /api/cron/expire-unpaid` (expire past-due website orders except pending balance requests) |
+| `shoppinher-cleanup-otps.timer` | hourly | `POST /api/cron/cleanup-otps` (expired OTP rows + old rate-limit windows) |
+
+Verify: `systemctl list-timers 'shoppinher-*'`, `journalctl -u shoppinher-email -n 50 --no-pager`. Manual test: `curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/expire-unpaid`.
+
+### Phase 2 storefront prerequisites & demo data
+
+- **SMTP** (I-02): set `SMTP_USER`/`SMTP_PASS` (Gmail App Password) in `.env.local` and restart `shoppinher`, then confirm `/api/cron/email` sends queued mail. Until then OTP is unavailable by design; the owner can disable `Require email OTP` in `/admin/storefront` or keep ordering in `catalog_only`.
+- **`tracker.shoppinher.app` DNS**: add the proxied CNAME (`cloudflared tunnel route dns shoppinher tracker.shoppinher.app` or Cloudflare dashboard). Nginx/Tunnel ingress are already updated by `provision.sh`; the host works via Host header even before public DNS propagates.
+- **Demo products**: `sudo -u shoppinher -H bash -c 'cd /opt/shoppinher && node scripts/seed-demo-storefront.mjs --publish'` copies the sample photos from `public/sample_product_images/` into `FILES_DIR/products`, creates the demo products/add-ons only when their slugs do not exist, seeds add-on counted stock, and with `--publish` switches `storefront_mode` to `ordering`. Re-running is safe and skips existing products.
+- **Turnstile** (optional): set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` and rebuild to enable the widget/siteverify; DB rate limits are always active.
+- **Official Facebook URL** (I-15): set in `/admin/settings` Shop profile (or `shop_facebook_url` setting) when confirmed by the owner.
 
 ## 12. Troubleshooting
 

@@ -39,14 +39,18 @@ export default async function SettingsPage({
     ),
   ]);
   const settings = new Map(rows.map((row) => [row.key, row.value]));
-  const storefrontMode = valueOf(settings, "storefront_mode") || "coming_soon";
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div>
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Storefront, business rules, shop profile and payment methods.
+          Business rules, shop profile and payment methods. Storefront copy and online ordering live
+          in the{" "}
+          <Link href="/admin/storefront" className="text-brand-plum underline-offset-4 hover:underline">
+            Storefront settings
+          </Link>
+          .
         </p>
       </div>
 
@@ -57,6 +61,12 @@ export default async function SettingsPage({
           <CardTitle className="text-base">Links</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2 text-sm">
+          <Link
+            href="/admin/storefront"
+            className="inline-flex h-10 items-center rounded-lg border border-border px-4 font-medium hover:bg-muted"
+          >
+            Storefront &amp; online ordering
+          </Link>
           <Link
             href="/admin/settings/payments"
             className="inline-flex h-10 items-center rounded-lg border border-border px-4 font-medium hover:bg-muted"
@@ -80,24 +90,10 @@ export default async function SettingsPage({
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Storefront &amp; business rules</CardTitle>
+          <CardTitle className="text-base">Business rules</CardTitle>
         </CardHeader>
         <CardContent>
           <form action={updateSettingsAction} className="grid gap-3 sm:grid-cols-3">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="storefront_mode" className="text-xs font-medium text-muted-foreground">
-                Storefront mode
-              </label>
-              <select
-                id="storefront_mode"
-                name="storefront_mode"
-                defaultValue={storefrontMode}
-                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-              >
-                <option value="coming_soon">Coming soon landing</option>
-                <option value="catalog_only">Catalog only (browse, order via Messenger)</option>
-              </select>
-            </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="pickup_min" className="text-xs font-medium text-muted-foreground">
                 Pickup min downpayment %
@@ -196,15 +192,6 @@ export default async function SettingsPage({
                   className="size-4 accent-primary"
                 />
                 Peak minimal emails
-              </label>
-              <label className="flex h-9 items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  name="require_email_otp"
-                  defaultChecked={boolOf(settings, "require_email_otp", true)}
-                  className="size-4 accent-primary"
-                />
-                Require email OTP
               </label>
             </div>
             <div className="sm:col-span-3">

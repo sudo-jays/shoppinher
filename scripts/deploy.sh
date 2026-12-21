@@ -72,3 +72,25 @@ if [ "$ok" -ne 1 ]; then
 fi
 
 echo "==> Deployed $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))"
+
+# Remind when host/systemd templates changed (installing them needs root).
+if [ -r /etc/nginx/sites-available/shoppinher.app.conf ] && \
+   ! cmp -s deploy/nginx/shoppinher.app.conf /etc/nginx/sites-available/shoppinher.app.conf; then
+  echo "NOTE: Nginx config template differs from the installed site."
+  echo "      Run: sudo bash scripts/provision.sh --no-deploy --no-backup"
+fi
+if [ -d /etc/systemd/system ]; then
+  units_differ=0
+  for unit in deploy/systemd/*; do
+    name="$(basename "$unit")"
+    if [ -r "/etc/systemd/system/$name" ] && ! cmp -s "$unit" "/etc/systemd/system/$name"; then
+      units_differ=1
+    elif [ ! -e "/etc/systemd/system/$name" ]; then
+      units_differ=1
+    fi
+  done
+  if [ "$units_differ" -eq 1 ]; then
+    echo "NOTE: systemd unit/timer templates differ from installed units."
+    echo "      Run: sudo bash scripts/provision.sh --no-deploy --no-backup"
+  fi
+fi

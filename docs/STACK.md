@@ -15,7 +15,7 @@
 | Database? | **Local PostgreSQL + `pg` (node-postgres)**, raw SQL, SQL functions for atomic operations; **no ORM** (no Prisma/Drizzle) · `pg` ✅ 🔒 |
 | Validation? | **Zod v4** — shared schemas; Server Actions validate every input · ✅ 🔒 |
 | Tests? | **Vitest** (unit/domain) · ✅ ; **Playwright** for critical flows · 🟡 |
-| Email? | **Nodemailer + Gmail SMTP App Password** (outbox + retry; fallback account later) · 🟡 |
+| Email? | **Nodemailer + Gmail SMTP App Password** (outbox + retry; fallback account later; installed; SMTP credentials still required on the VM) · ✅ |
 | Hosting? | **Single Linux VM**: PostgreSQL + Nginx + `next start` under systemd, published at `shoppinher.app` via **Cloudflare Tunnel**; no Docker/Supabase/Vercel (Docker evaluated 2026-12-20 — see [DEPLOYMENT.md §14](DEPLOYMENT.md#14-docker-evaluation-2026-12-20)) · ✅ tooling |
 | Deployment? | `bash scripts/deploy.sh`; backups `bash scripts/backup.sh` + systemd timer; see [DEPLOYMENT.md](DEPLOYMENT.md) · ✅ |
 | CI? | GitHub Actions: `npm ci`, lint, typecheck, test, build · ✅ |
@@ -37,13 +37,13 @@
 | ORM | None — raw SQL + SQL functions | 🔒 | Atomic business operations live in SQL functions (`next_code`, `verify_payment`, etc., per DESIGN §16.1). |
 | Auth | App-owned staff auth (Node `crypto.scrypt`, SHA-256 token hashes, `staff_sessions`, `staff_invites`) | 🟡 🔒 | See "Auth decision" below. Cookie name `shx_session`; no Auth.js/NextAuth. |
 | File storage | Local disk under `FILES_DIR` (`/var/lib/shoppinher/files`), served only via authenticated handlers | 🟡 🔒 | No S3/MinIO for MVP; never a public directory. |
-| Email | Nodemailer + Gmail SMTP App Password; `email_outbox` with retries, Peak minimal emails, fallback SMTP | 🟡 | Add `nodemailer` + `@types/nodemailer` when email work starts. |
+| Email | Nodemailer + Gmail SMTP App Password; `email_templates` + `email_outbox` with retries, Peak minimal emails, fallback SMTP | ✅ (code) / credentials owner input | `nodemailer` + `@types/nodemailer` installed for `/api/cron/email` outbox sender (D-69). Without SMTP env credentials the outbox stays queued and OTP request shows a clear unavailable message (never faked). |
 | QR generation | `qrcode` (SVG) + `@types/qrcode` | ✅ | Installed for SKU labels (FR-CAT-06); tags/order QR follow in Phase 1A. |
 | QR scanning | `@yudiel/react-qr-scanner` (camera, HTTPS) + keyboard-wedge handler | ✅ | Installed; camera scanning + `extractScanCode()` URL/wedge parsing (D-42). |
 | Images (uploads) | `browser-image-compression` → WebP (full ≤ 1200 px, thumb 400 px); `next/image` with `unoptimized` | 🟡 | Phase 1A catalog admin. |
-| Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution), Google Maps deep links for riders | 🟡 (drag-pin map) / ✅ (lat/lng + Google Maps QR) | D-51 (step 14): optional `Use my location` / manual lat/lng capture on delivery orders and Google Maps link QR on the delivery form are implemented without a new library. Leaflet + react-leaflet remain planned for the drag-pin map (storefront checkout / staff order form enhancement). |
+| Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution), Google Maps deep links for riders | ✅ | `leaflet`, `react-leaflet`, `@types/leaflet` installed for the D-69 storefront checkout map pin picker (lazy client map, divIcon marker, click/drag pin, `Use my location` + manual lat/lng fallback, OSM attribution). Staff forms still have optional lat/lng + Google Maps QR. |
 | Charts / export | Recharts, `exceljs` | 🟡 | Phase 1B/4 reports. |
-| Bot protection | Cloudflare Turnstile (free) | 🟡 | Phase 2 checkout/OTP. |
+| Bot protection | Cloudflare Turnstile (free) + DB rate limits | ✅ (rate limits) / optional Turnstile | `rate_limits` + `hit_rate_limit()` always protect OTP, lookups, tracker and payment submissions; Turnstile widget/siteverify activates only when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` are configured (D-69). |
 | Errors | Sentry free tier | 🟡 | Later; env placeholder in `.env.example`. |
 | Scheduled jobs | systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints or `psql` | ✅ (backup) 🟡 (cron) 🔒 | No `pg_cron`/`pg_net`. |
 | Testing | Vitest (domain logic, unit) + Playwright (critical flows) | Vitest ✅, Playwright 🟡 | Domain functions in `src/lib/domain/*` must have Vitest tests. |
@@ -77,4 +77,4 @@
 3. If the choice changes the design (new framework/category), update [DESIGN.md](DESIGN.md) Decision Log + Change Log and this file in the same change.
 4. Update this table (installed vs planned) when a 🟡 dependency gets installed.
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-23 (D-69: nodemailer + leaflet/react-leaflet installed).

@@ -387,7 +387,7 @@ begin
   ) values (
     v_order_no, v_branch, 'walk_in', 'ready', 'unpaid', 'pickup',
     (now() at time zone 'Asia/Manila')::date, 100, 0, 0, 'set',
-    0, 0, 'd57-test-token-' || v_order_no, now(), v_cashier
+    0, 0, public.generate_tracking_token(), now(), v_cashier
   ) returning id into v_order_id;
   insert into public.order_items (
     order_id, product_name_snap, variant_name_snap, sku_snap, qty,

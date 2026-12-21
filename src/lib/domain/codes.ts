@@ -7,6 +7,8 @@
  * reserved transactional prefixes.
  */
 
+import { isTrackingToken, parseTrackerInput } from "./tracking";
+
 export const TRANSACTION_CODE_PREFIXES = ["SH", "DL", "PU", "PY", "CA", "TR", "SL", "RP", "RM"] as const;
 export type TransactionCodePrefix = (typeof TRANSACTION_CODE_PREFIXES)[number];
 
@@ -206,6 +208,12 @@ export function extractScanCode(input: string): string | null {
   const raw = input.trim();
   if (!raw) return null;
 
+  // Canonical tracker URLs, /t/<token>, /pay/<token> and raw short tokens.
+  const tracker = parseTrackerInput(raw);
+  if (tracker && (tracker.kind !== "token" || isTrackingToken(raw))) {
+    return tracker.token;
+  }
+
   let candidate = raw;
   if (/^https?:\/\//i.test(raw) || raw.includes("/q/")) {
     const pathMatch = /\/q\/([^/?#\s]+)/i.exec(raw);
@@ -218,6 +226,7 @@ export function extractScanCode(input: string): string | null {
   }
 
   const normalized = candidate.trim().toUpperCase();
+  if (isTrackingToken(normalized)) return normalized;
   if (parseCode(normalized) !== null) return normalized;
   if (parseSku(normalized) !== null) return normalized;
   // Shelf codes (B-17) and other short internal codes are accepted as-is.

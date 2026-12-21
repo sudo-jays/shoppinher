@@ -39,7 +39,7 @@ begin
 
   -- 1. Pickup order total 500, partial verified payment 200 -> balance 300.
   select public.next_code('SH', null, 'SH', 3) into v_order_no;
-  v_tracking := 'd59-test-' || v_order_no;
+  v_tracking := public.generate_tracking_token();
   insert into public.orders (
     order_no, branch_id, source, status, payment_status, fulfillment_type,
     fulfillment_date, subtotal, discount_total, delivery_fee, delivery_fee_status,
@@ -94,7 +94,7 @@ begin
 
   -- 2. Delivery order total 600 (500 item + 100 fee), zero payment then partial.
   select public.next_code('SH', null, 'SH', 3) into v_order_no;
-  v_tracking := 'd59-test-' || v_order_no;
+  v_tracking := public.generate_tracking_token();
   insert into public.orders (
     order_no, branch_id, source, status, payment_status, fulfillment_type,
     fulfillment_date, subtotal, discount_total, delivery_fee, delivery_fee_status,
