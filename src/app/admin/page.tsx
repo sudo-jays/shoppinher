@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BarChart3,
   Boxes,
+  ClipboardCheck,
   Package,
   ScrollText,
   Settings,
@@ -74,6 +75,13 @@ export default async function AdminHomePage() {
       label: "Riders",
       description: "Rider registry, plates, default fees & photos",
       icon: Truck,
+      show: isOwner,
+    },
+    {
+      href: "/admin/checklists",
+      label: "Checklists",
+      description: "Daily checklist templates, staff progress & board",
+      icon: ClipboardCheck,
       show: isOwner,
     },
     {

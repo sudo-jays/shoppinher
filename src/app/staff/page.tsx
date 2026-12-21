@@ -15,6 +15,7 @@ import {
 
 import { Badge } from "@/components/ui/badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
+import { loadStaffChecklistSummary } from "@/lib/checklists/data";
 import {
   canAccessAdminPortal,
   canManageMaterials,
@@ -31,10 +32,12 @@ interface ModuleLink {
   description: string;
   icon: typeof ScanLine;
   accent?: boolean;
+  progressPct?: number;
 }
 
 export default async function StaffHomePage() {
-  const { staff } = await requireWorkingBranch();
+  const { staff, branch } = await requireWorkingBranch();
+  const checklistSummary = await loadStaffChecklistSummary(branch.id, staff.userId);
   const isOrders = hasAdminAccess(staff.roles);
   const isMaterials = canManageMaterials(staff.roles);
   const isAdminPortal = canAccessAdminPortal(staff.roles);
@@ -113,10 +116,17 @@ export default async function StaffHomePage() {
         ]
       : []),
     {
-      href: null,
+      href: "/staff/checklist",
       label: "Checklist",
-      description: "Opening, during & closing tasks",
+      description:
+        checklistSummary.totalItems > 0
+          ? checklistSummary.completedPct >= 100
+            ? "All done today"
+            : `${checklistSummary.checkedItems}/${checklistSummary.totalItems} done today`
+          : "Opening, during & closing tasks",
       icon: ClipboardCheck,
+      progressPct:
+        checklistSummary.totalItems > 0 ? checklistSummary.completedPct : undefined,
     },
     ...(isAdminPortal
       ? [
@@ -150,16 +160,51 @@ export default async function StaffHomePage() {
           const Icon = module.icon;
           const content = (
             <>
-              <span
-                className={cn(
-                  "flex size-11 items-center justify-center rounded-xl",
-                  module.accent
-                    ? "bg-brand-gradient text-white"
-                    : "bg-secondary text-brand-plum",
-                )}
-              >
-                <Icon className="size-5" aria-hidden="true" />
-              </span>
+              {module.progressPct !== undefined ? (
+                <span className="relative flex size-12 items-center justify-center">
+                  <svg
+                    viewBox="0 0 48 48"
+                    className="absolute inset-0 size-12 -rotate-90"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r="20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                      className="text-secondary"
+                    />
+                    <circle
+                      cx="24"
+                      cy="24"
+                      r="20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                      pathLength={100}
+                      strokeDasharray={`${Math.min(Math.max(module.progressPct, 0), 100)} 100`}
+                      className="text-primary"
+                    />
+                  </svg>
+                  <span className="relative flex size-9 items-center justify-center rounded-full bg-secondary text-brand-plum">
+                    <Icon className="size-5" aria-hidden="true" />
+                  </span>
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    "flex size-11 items-center justify-center rounded-xl",
+                    module.accent
+                      ? "bg-brand-gradient text-white"
+                      : "bg-secondary text-brand-plum",
+                  )}
+                >
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+              )}
               <span className="mt-3 block text-base font-semibold leading-tight">
                 {module.label}
               </span>

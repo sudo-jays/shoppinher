@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Boxes,
+  ClipboardCheck,
   LayoutDashboard,
   Package,
   ScrollText,
@@ -46,6 +47,13 @@ export function AdminNav({
     },
     { href: "/admin/materials", label: "Materials", icon: Boxes, exact: false, show: isMaterials },
     { href: "/admin/riders", label: "Riders", icon: Truck, exact: false, show: isOwner },
+    {
+      href: "/admin/checklists",
+      label: "Checklists",
+      icon: ClipboardCheck,
+      exact: false,
+      show: isOwner,
+    },
     { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false, show: isOwner },
     { href: "/admin/settings", label: "Settings", icon: Settings, exact: false, show: isOwner },
     { href: "/admin/audit", label: "Audit log", icon: ScrollText, exact: false, show: isOwner },
