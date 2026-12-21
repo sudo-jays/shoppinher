@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { formatPeso, roundMoney } from "@/lib/domain/costing";
 import { parseCustomerDeliveryFee } from "@/lib/domain/delivery";
 import { OVERRIDE_REASONS } from "@/lib/domain/pricing";
+import { resolveSaleCheckoutPayment } from "@/lib/domain/saleCheckout";
 import { completeSaleAction, lookupSaleCodeAction } from "@/lib/pos/actions";
 import type {
   SaleCheckoutResult,
@@ -183,8 +184,23 @@ export function SaleTerminal({
     fulfillment === "delivery" && parsedDeliveryFee.ok ? parsedDeliveryFee.value : 0;
   const total = roundMoney(Math.max(0, subtotal - discountNumber) + deliveryFeeValue);
   const effectiveAmount = amountTouched ? amountReceived : String(total);
-  const changePreview =
-    Number(effectiveAmount) >= total ? roundMoney(Number(effectiveAmount) - total) : 0;
+  const selectedMethod = methods.find((method) => method.id === methodId) ?? null;
+  const receivedNumber = Number(effectiveAmount);
+  const paymentResolution = resolveSaleCheckoutPayment({
+    fulfillment,
+    total,
+    received: Number.isFinite(receivedNumber) ? receivedNumber : Number.NaN,
+    isCash: selectedMethod?.code === "cash",
+  });
+  const numericReceived = Number.isFinite(receivedNumber) ? Math.max(receivedNumber, 0) : 0;
+  const paidPreview = paymentResolution.ok
+    ? paymentResolution.paymentAmount
+    : roundMoney(Math.min(numericReceived, total));
+  const balancePreview = paymentResolution.ok
+    ? paymentResolution.balance
+    : roundMoney(Math.max(total - numericReceived, 0));
+  const changePreview = paymentResolution.ok ? paymentResolution.change : 0;
+  const isTakeaway = fulfillment === "takeaway";
 
   const searchQuery = search.trim().toLowerCase();
   const filteredVariants = searchQuery
@@ -240,10 +256,6 @@ export function SaleTerminal({
       setError("Add at least one item to the sale.");
       return;
     }
-    if (!methodId) {
-      setError("Choose a payment method.");
-      return;
-    }
     if (fulfillment === "delivery") {
       if (!recipientName.trim() || !recipientMobile.trim() || !addressLine.trim() || !barangay.trim() || !municipality.trim()) {
         setError("Complete the recipient name, mobile, street, barangay and municipality for delivery.");
@@ -253,6 +265,21 @@ export function SaleTerminal({
         setError(parsedDeliveryFee.error);
         return;
       }
+    }
+    const received = Number(effectiveAmount);
+    const resolution = resolveSaleCheckoutPayment({
+      fulfillment,
+      total,
+      received: Number.isFinite(received) ? received : Number.NaN,
+      isCash: selectedMethod?.code === "cash",
+    });
+    if (!resolution.ok) {
+      setError(resolution.error);
+      return;
+    }
+    if (resolution.paymentAmount > 0 && !methodId) {
+      setError("Choose a payment method.");
+      return;
     }
     setSubmitting(true);
     setError(null);
@@ -310,16 +337,37 @@ export function SaleTerminal({
   }
 
   if (result?.ok) {
+    const isTakeawayResult = result.fulfillment === "takeaway";
+    const resultTitle = isTakeawayResult
+      ? "Sale complete"
+      : result.fulfillment === "pickup"
+        ? "Pickup order saved"
+        : "Delivery order saved";
     return (
       <div className="rounded-2xl border border-success/30 bg-card p-6 text-center shadow-sm">
         <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-success/10 text-success">
           <Check className="size-8" aria-hidden="true" />
         </div>
-        <h2 className="mt-3 font-heading text-2xl font-semibold">Sale complete</h2>
+        <h2 className="mt-3 font-heading text-2xl font-semibold">{resultTitle}</h2>
         <p className="mt-1 font-mono text-sm">{result.orderNo}</p>
         <p className="mt-3 text-lg font-semibold">Total {formatPeso(result.total)}</p>
+        <p className="text-base">Paid {formatPeso(result.amountPaid)}</p>
+        <p
+          className={
+            result.balance > 0
+              ? "text-base font-semibold text-warning"
+              : "text-base text-muted-foreground"
+          }
+        >
+          Balance {formatPeso(result.balance)}
+        </p>
         {result.change > 0 ? (
           <p className="text-base">Change {formatPeso(result.change)}</p>
+        ) : null}
+        {!isTakeawayResult && result.balance > 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Collect the balance in Orders when the customer picks up, or on delivery (COD).
+          </p>
         ) : null}
         <div className="mt-4 flex flex-col gap-2">
           <Link
@@ -328,6 +376,22 @@ export function SaleTerminal({
           >
             Print Acknowledgement Receipt
           </Link>
+          {!isTakeawayResult ? (
+            <>
+              <Link
+                href={`/print/order-form?order=${result.orderId}`}
+                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border px-4 text-base font-medium"
+              >
+                Print order form
+              </Link>
+              <Link
+                href={`/print/tags?order=${result.orderId}`}
+                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border px-4 text-base font-medium"
+              >
+                Print order tag
+              </Link>
+            </>
+          ) : null}
           <Button
             type="button"
             className="min-h-12 text-base"
@@ -812,8 +876,8 @@ export function SaleTerminal({
                   </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  The sale creates a confirmed delivery order and sets the shelf code. Payment now
-                  covers the total including the customer delivery fee.
+                  The sale creates a confirmed delivery order and sets the shelf code. You may
+                  collect part or none now; the remaining balance becomes COD when dispatched.
                 </p>
               </div>
             ) : null}
@@ -837,31 +901,54 @@ export function SaleTerminal({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                Amount received ₱
+              <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+                {isTakeaway ? "Amount received ₱ *" : "Amount paid now ₱"}
                 <input
                   type="number"
-                  min="0.01"
+                  min="0"
                   step="0.01"
+                  inputMode="decimal"
+                  placeholder="0.00"
                   value={effectiveAmount}
                   onChange={(event) => {
                     setAmountTouched(true);
                     setAmountReceived(event.target.value);
                   }}
-                  className="min-h-12 rounded-xl border border-input bg-background px-3 text-base text-foreground"
+                  className="min-h-12 min-w-0 rounded-xl border border-input bg-background px-3 text-base text-foreground"
                 />
               </label>
-              <div className="flex flex-col justify-end">
-                <p className="text-xs text-muted-foreground">Change</p>
-                <p className="text-lg font-semibold">{formatPeso(changePreview)}</p>
+              <div className="flex min-w-0 flex-col justify-end">
+                <p className="text-xs text-muted-foreground">
+                  {isTakeaway ? "Change" : "Balance after this sale"}
+                </p>
+                <p className="break-words text-lg font-semibold">
+                  {formatPeso(isTakeaway ? changePreview : balancePreview)}
+                </p>
               </div>
             </div>
+            {isTakeaway ? (
+              <p className="-mt-1 text-xs text-muted-foreground">
+                Take away needs full payment. Change applies only when cash received is more than
+                the total.
+              </p>
+            ) : (
+              <p className="-mt-1 break-words text-xs text-muted-foreground">
+                Paid now: {formatPeso(paidPreview)} · Balance: {formatPeso(balancePreview)}. Leave 0
+                or blank to collect later in the order.
+                {changePreview > 0 ? ` Change: ${formatPeso(changePreview)}.` : ""}
+              </p>
+            )}
+            {!paymentResolution.ok ? (
+              <p role="alert" className="break-words text-xs font-medium text-destructive">
+                {paymentResolution.error}
+              </p>
+            ) : null}
 
             <input
               value={referenceNo}
               onChange={(event) => setReferenceNo(event.target.value)}
               placeholder="Reference no. (GCash/bank)"
-              className="min-h-11 rounded-xl border border-input bg-background px-3 text-sm"
+              className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-sm"
             />
 
             <Button
@@ -870,7 +957,13 @@ export function SaleTerminal({
               onClick={() => void submitSale()}
               disabled={submitting || cart.length === 0}
             >
-              {submitting ? "Saving sale…" : `Complete sale · ${formatPeso(total)}`}
+              {submitting
+                ? "Saving sale…"
+                : isTakeaway
+                  ? `Complete sale · ${formatPeso(total)}`
+                  : balancePreview > 0
+                    ? `Save order · Balance ${formatPeso(balancePreview)}`
+                    : "Save order · Paid in full"}
             </Button>
           </div>
         </div>

@@ -16,6 +16,7 @@ import {
   normalizeMobile,
   validatePriceOverride,
 } from "@/lib/domain/pricing";
+import { resolveSaleCheckoutPayment } from "@/lib/domain/saleCheckout";
 import { logScan } from "@/lib/print/log";
 import type {
   SaleCheckoutInput,
@@ -177,15 +178,17 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
   }
   const isTakeawayInput = input.fulfillment === "takeaway";
   const isDeliveryInput = input.fulfillment === "delivery";
-  if (!UUID_RE.test(input.payment?.methodId ?? "")) {
+  const receivedInput = Number(input.payment?.amount ?? 0);
+  if (!Number.isFinite(receivedInput) || receivedInput < 0) {
+    return { ok: false, error: "Enter a valid amount received (0 or more)." };
+  }
+  const requestedPayment = roundMoney(receivedInput);
+  if (requestedPayment > 0 && !UUID_RE.test(input.payment?.methodId ?? "")) {
     return { ok: false, error: "Choose a payment method." };
   }
   const discountTotal = Number(input.discountTotal ?? 0);
   if (!Number.isFinite(discountTotal) || discountTotal < 0) {
     return { ok: false, error: "Discount must be 0 or more." };
-  }
-  if (!Number.isFinite(input.payment?.amount) || input.payment.amount <= 0) {
-    return { ok: false, error: "Enter the amount received." };
   }
   const dateParam = input.fulfillmentDate?.trim() ?? "";
   if (!isTakeawayInput && dateParam && !isValidIsoDate(dateParam)) {
@@ -223,12 +226,16 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
     const result = await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId, branchId: input.branchId });
 
-      const method = await client.query<{ id: string; name: string }>(
-        `select id, name from payment_methods
-         where id = $1 and is_active and available_in_store`,
-        [input.payment.methodId],
-      );
-      if (!method.rows[0]) throw new Error("That payment method is not available in store.");
+      let method: { id: string; name: string; code: string } | null = null;
+      if (requestedPayment > 0) {
+        const methodResult = await client.query<{ id: string; name: string; code: string }>(
+          `select id, name, code from payment_methods
+           where id = $1 and is_active and available_in_store`,
+          [input.payment.methodId],
+        );
+        method = methodResult.rows[0] ?? null;
+        if (!method) throw new Error("That payment method is not available in store.");
+      }
 
       const todayResult = await client.query<{ today: string }>(
         `select to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') as today`,
@@ -521,25 +528,50 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         [orderId],
       );
       const total = Number(totals.rows[0].total);
-      const received = Number(input.payment.amount);
-      if (received < total) {
-        throw new Error(`Payment is less than the total (₱${total.toFixed(2)}).`);
-      }
+      const resolution = resolveSaleCheckoutPayment({
+        fulfillment: input.fulfillment,
+        total,
+        received: requestedPayment,
+        isCash: method?.code === "cash",
+      });
+      if (!resolution.ok) throw new Error(resolution.error);
 
-      await client.query(
-        `select 1 from public.record_staff_payment($1, $2, 'payment', $3, $4, $5)`,
-        [
-          orderId,
-          input.payment.methodId,
-          roundMoney(total),
-          (input.payment.referenceNo ?? "").trim() || null,
-          session.userId,
-        ],
-      );
+      if (resolution.paymentAmount > 0) {
+        if (!method) throw new Error("Choose a payment method.");
+        await client.query(
+          `select 1 from public.record_staff_payment($1, $2, 'payment', $3, $4, $5)`,
+          [
+            orderId,
+            method.id,
+            resolution.paymentAmount,
+            (input.payment.referenceNo ?? "").trim() || null,
+            session.userId,
+          ],
+        );
+      }
 
       if (isTakeaway) {
         await client.query(`select consume_order_materials($1, $2)`, [orderId, session.userId]);
       }
+
+      const finalResult = await client.query<{
+        total: string;
+        amount_paid: string;
+        balance: string;
+        payment_status: string;
+      }>(
+        `select total, amount_paid, balance, payment_status from orders where id = $1`,
+        [orderId],
+      );
+      const finalOrder = finalResult.rows[0];
+      if (!finalOrder) throw new Error("Order not found.");
+      const finalTotal = Number(finalOrder.total);
+      const finalPaid = Number(finalOrder.amount_paid);
+      const finalBalance = Number(finalOrder.balance);
+      const paymentNote =
+        resolution.paymentAmount > 0 && method
+          ? `${method.name} · paid ₱${resolution.paymentAmount.toFixed(2)}`
+          : "No payment yet";
 
       await client.query(
         `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
@@ -547,7 +579,7 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         [
           orderId,
           isTakeaway ? "completed" : "confirmed",
-          `${method.rows[0].name} · ${orderFulfillmentType} · total ₱${total.toFixed(2)}`,
+          `${paymentNote} · ${orderFulfillmentType} · total ₱${finalTotal.toFixed(2)} · balance ₱${finalBalance.toFixed(2)}`,
           session.userId,
         ],
       );
@@ -555,15 +587,19 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
       return {
         orderId,
         orderNo,
-        total,
-        change: roundMoney(received - total),
+        total: finalTotal,
+        change: resolution.change,
+        amountPaid: finalPaid,
+        balance: finalBalance,
+        fulfillment: input.fulfillment,
+        paymentStatus: finalOrder.payment_status,
       };
     });
 
     revalidatePath("/staff/sale");
-    revalidatePath("/staff/sale");
     revalidatePath("/staff/orders");
-    revalidatePath("/staff/orders");
+    revalidatePath("/staff");
+    revalidatePath("/staff/payments");
     return { ok: true, ...result };
   } catch (error) {
     return { ok: false, error: errorText(error, "Could not complete the sale.") };

@@ -64,12 +64,22 @@ export interface SaleCheckoutInput {
   deliveryFee?: number | string;
   discountTotal?: number;
   payment: {
-    methodId: string;
+    methodId?: string;
     amount: number;
     referenceNo?: string;
   };
 }
 
 export type SaleCheckoutResult =
-  | { ok: true; orderId: string; orderNo: string; total: number; change: number }
+  | {
+      ok: true;
+      orderId: string;
+      orderNo: string;
+      total: number;
+      change: number;
+      amountPaid: number;
+      balance: number;
+      fulfillment: "takeaway" | "pickup" | "delivery";
+      paymentStatus: string;
+    }
   | { ok: false; error: string };
