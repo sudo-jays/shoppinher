@@ -28,6 +28,9 @@ declare
   v_order_no text;
   v_gcash uuid;
   v_advance public.cash_advances%rowtype;
+  v_rider uuid;
+  v_rp_no text;
+  v_material uuid;
 begin
   insert into public.branches (code, name, is_active)
   values ('D60T', 'D60 Test Branch', true)
@@ -209,6 +212,49 @@ begin
   perform public.sync_checklist_run(v_cashier_run);
   select completed_pct into v_pct from public.checklist_runs where id = v_cashier_run;
   if v_pct <> 10 then raise exception 'D60 TEST: expected 10%% with pending advance, got %', v_pct; end if;
+
+  -- 9b. Tags printed + rider payout auto-check their cashier rules (30%).
+  insert into public.print_log (
+    document, object_type, copies, is_reprint, printed_by, branch_id
+  ) values ('tag', 'order', 1, false, v_cashier, v_branch);
+  insert into public.riders (full_name, mobile, plate_no, default_fee, created_by)
+  values ('D60 Test Rider', '09170000600', 'D60-6000', 60, v_cashier)
+  returning id into v_rider;
+  select public.next_code('RP', null, 'RP', 3) into v_rp_no;
+  insert into public.rider_payouts (
+    payout_no, rider_id, branch_id, mode, total, paid_at, paid_by, created_by
+  ) values (
+    v_rp_no, v_rider, v_branch, 'on_the_spot', 60, now(), v_cashier, v_cashier
+  );
+  perform public.sync_checklist_run(v_cashier_run);
+  select completed_pct into v_pct from public.checklist_runs where id = v_cashier_run;
+  if v_pct <> 30 then raise exception 'D60 TEST: expected 30%% with tags+rider payout, got %', v_pct; end if;
+  if not exists (
+    select 1 from public.checklist_run_items ri
+    join public.checklist_items i on i.id = ri.item_id
+    where ri.run_id = v_cashier_run and i.auto_rule = 'todays_tags_printed'
+      and ri.auto_checked and ri.checked_at is not null
+  ) then
+    raise exception 'D60 TEST: todays_tags_printed was not auto-ticked';
+  end if;
+  if not exists (
+    select 1 from public.checklist_run_items ri
+    join public.checklist_items i on i.id = ri.item_id
+    where ri.run_id = v_cashier_run and i.auto_rule = 'riders_paid_today'
+      and ri.auto_checked and ri.checked_at is not null
+  ) then
+    raise exception 'D60 TEST: riders_paid_today was not auto-ticked';
+  end if;
+
+  -- 9c. Wastage logged today auto-ticks the florist rule (16.67%).
+  select id into v_material from public.materials order by created_at limit 1;
+  if v_material is null then raise exception 'D60 TEST: no material for wastage fixture'; end if;
+  insert into public.material_movements (
+    branch_id, material_id, type, qty, occurred_at, created_by
+  ) values (v_branch, v_material, 'wastage', -1, now(), v_florist);
+  perform public.sync_checklist_run(v_florist_run);
+  select completed_pct into v_pct from public.checklist_runs where id = v_florist_run;
+  if v_pct <> 16.67 then raise exception 'D60 TEST: expected florist 16.67%% with wastage, got %', v_pct; end if;
 
   -- 10. Checklist runs/items cannot be deleted.
   begin
