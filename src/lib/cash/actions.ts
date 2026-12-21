@@ -1,9 +1,8 @@
 "use server";
 
+import type { PoolClient } from "pg";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-
-import type { PoolClient } from "pg";
 
 import { getSession, type AuthStaff } from "@/lib/auth/session";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
@@ -18,21 +17,39 @@ import { isValidIsoDate } from "@/lib/domain/format";
 import { deleteStoredFile, saveUploadedImage } from "@/lib/files";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PAGE = "/staff/cash";
+
+const DRAWER_PAGE = "/staff/cash/drawer";
+const EXPENSE_PAGE = "/staff/cash/expense";
+const ADVANCE_PAGE = "/staff/cash/advance";
+const MY_ADVANCES_PAGE = "/staff/cash/my-advances";
+
+const REVALIDATE_PATHS = [
+  "/staff/cash",
+  DRAWER_PAGE,
+  EXPENSE_PAGE,
+  ADVANCE_PAGE,
+  MY_ADVANCES_PAGE,
+  "/staff/cash/history",
+  "/staff",
+  "/staff/payouts",
+  "/staff/payments",
+  "/admin",
+];
 
 function str(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
 }
 
-function redirectWith(key: "notice" | "error", value: string): never {
-  redirect(`${PAGE}?${key}=${encodeURIComponent(value)}`);
+function redirectWith(
+  path: string,
+  key: "notice" | "error",
+  value: string,
+): never {
+  redirect(`${path}?${key}=${encodeURIComponent(value)}`);
 }
 
 function revalidateCash(): void {
-  revalidatePath(PAGE);
-  revalidatePath("/staff");
-  revalidatePath("/staff/payouts");
-  revalidatePath("/admin");
+  for (const path of REVALIDATE_PATHS) revalidatePath(path);
 }
 
 async function requireCashStaff(): Promise<AuthStaff> {
@@ -77,13 +94,13 @@ export async function openCashSessionAction(formData: FormData): Promise<void> {
   const session = await requireCashStaff();
   const branchId = str(formData, "branch_id");
   if (!UUID_RE.test(branchId) || !hasActiveBranch(session, branchId)) {
-    redirectWith("error", "You do not have access to this branch.");
+    redirectWith(DRAWER_PAGE, "error", "You do not have access to this branch.");
   }
   const opening = parseMoneyInput(str(formData, "opening_cash"), {
     allowZero: true,
-    label: "opening cash count",
+    label: "starting cash count",
   });
-  if (!opening.ok) redirectWith("error", opening.error);
+  if (!opening.ok) redirectWith(DRAWER_PAGE, "error", opening.error);
 
   try {
     await withTransaction(async (client) => {
@@ -94,21 +111,21 @@ export async function openCashSessionAction(formData: FormData): Promise<void> {
       );
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not open the cash session."));
+    redirectWith(DRAWER_PAGE, "error", dbErrorMessage(error, "Could not open the cash drawer."));
   }
   revalidateCash();
-  redirectWith("notice", "Cash session opened.");
+  redirectWith(DRAWER_PAGE, "notice", "Cash drawer opened.");
 }
 
 export async function closeCashSessionAction(formData: FormData): Promise<void> {
   const session = await requireCashStaff();
   const sessionId = str(formData, "session_id");
-  if (!UUID_RE.test(sessionId)) redirectWith("error", "Missing cash session.");
+  if (!UUID_RE.test(sessionId)) redirectWith(DRAWER_PAGE, "error", "Missing cash session.");
   const counted = parseMoneyInput(str(formData, "counted_cash"), {
     allowZero: true,
     label: "counted cash",
   });
-  if (!counted.ok) redirectWith("error", counted.error);
+  if (!counted.ok) redirectWith(DRAWER_PAGE, "error", counted.error);
   const note = str(formData, "variance_note");
 
   try {
@@ -128,27 +145,29 @@ export async function closeCashSessionAction(formData: FormData): Promise<void> 
       );
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not close the cash session."));
+    redirectWith(DRAWER_PAGE, "error", dbErrorMessage(error, "Could not close the cash drawer."));
   }
   revalidateCash();
-  redirectWith("notice", "Cash session closed.");
+  redirectWith(DRAWER_PAGE, "notice", "Cash drawer closed.");
 }
 
 export async function recordExpenseAction(formData: FormData): Promise<void> {
   const session = await requireCashStaff();
   const branchId = str(formData, "branch_id");
   if (!UUID_RE.test(branchId) || !hasActiveBranch(session, branchId)) {
-    redirectWith("error", "You do not have access to this branch.");
+    redirectWith(EXPENSE_PAGE, "error", "You do not have access to this branch.");
   }
   const categoryId = str(formData, "category_id");
-  if (!UUID_RE.test(categoryId)) redirectWith("error", "Choose an expense category.");
+  if (!UUID_RE.test(categoryId)) redirectWith(EXPENSE_PAGE, "error", "Choose an expense category.");
   const accountId = str(formData, "paid_from_account_id");
-  if (!UUID_RE.test(accountId)) redirectWith("error", "Choose where the expense was paid from.");
+  if (!UUID_RE.test(accountId)) {
+    redirectWith(EXPENSE_PAGE, "error", "Choose where the expense was paid from.");
+  }
   const amount = parseMoneyInput(str(formData, "amount"), { label: "expense amount" });
-  if (!amount.ok) redirectWith("error", amount.error);
+  if (!amount.ok) redirectWith(EXPENSE_PAGE, "error", amount.error);
   const incurredOnRaw = str(formData, "incurred_on");
   if (incurredOnRaw && !isValidIsoDate(incurredOnRaw)) {
-    redirectWith("error", "Enter a valid expense date.");
+    redirectWith(EXPENSE_PAGE, "error", "Enter a valid expense date.");
   }
   const incurredOn = incurredOnRaw || null;
   const note = str(formData, "note");
@@ -188,29 +207,29 @@ export async function recordExpenseAction(formData: FormData): Promise<void> {
     });
   } catch (error) {
     if (savedPath) await deleteStoredFile(savedPath);
-    redirectWith("error", dbErrorMessage(error, "Could not record the expense."));
+    redirectWith(EXPENSE_PAGE, "error", dbErrorMessage(error, "Could not record the expense."));
   }
   revalidateCash();
-  redirectWith("notice", "Expense recorded.");
+  redirectWith(EXPENSE_PAGE, "notice", "Expense recorded.");
 }
 
 export async function recordCashAdvanceAction(formData: FormData): Promise<void> {
   const session = await requireCashStaff();
   const type = str(formData, "type");
-  if (!isCashAdvanceType(type)) redirectWith("error", "Choose a cash entry type.");
+  if (!isCashAdvanceType(type)) redirectWith(ADVANCE_PAGE, "error", "Choose a cash entry type.");
   const branchId = str(formData, "branch_id");
   if (!UUID_RE.test(branchId) || !hasActiveBranch(session, branchId)) {
-    redirectWith("error", "You do not have access to this branch.");
+    redirectWith(ADVANCE_PAGE, "error", "You do not have access to this branch.");
   }
   const amount = parseMoneyInput(str(formData, "amount"), { label: "amount" });
-  if (!amount.ok) redirectWith("error", amount.error);
+  if (!amount.ok) redirectWith(ADVANCE_PAGE, "error", amount.error);
   const purpose = str(formData, "purpose");
-  if (!purpose) redirectWith("error", "Enter the purpose of this cash entry.");
+  if (!purpose) redirectWith(ADVANCE_PAGE, "error", "Enter the purpose of this cash entry.");
   const counterpartyId = str(formData, "counterparty_user_id");
   const partyError = validateAdvanceCounterparty(session.userId, counterpartyId);
-  if (partyError) redirectWith("error", partyError);
+  if (partyError) redirectWith(ADVANCE_PAGE, "error", partyError);
   if (!UUID_RE.test(counterpartyId)) {
-    redirectWith("error", "Choose the counter-party who receives or gives the cash.");
+    redirectWith(ADVANCE_PAGE, "error", "Choose the counter-party who receives or gives the cash.");
   }
 
   try {
@@ -222,10 +241,11 @@ export async function recordCashAdvanceAction(formData: FormData): Promise<void>
       );
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not record the cash entry."));
+    redirectWith(ADVANCE_PAGE, "error", dbErrorMessage(error, "Could not record the cash entry."));
   }
   revalidateCash();
   redirectWith(
+    ADVANCE_PAGE,
     "notice",
     "Cash entry recorded — waiting for the counter-party to acknowledge.",
   );
@@ -234,7 +254,7 @@ export async function recordCashAdvanceAction(formData: FormData): Promise<void>
 export async function acknowledgeCashAdvanceAction(formData: FormData): Promise<void> {
   const session = await requireAnyStaff();
   const advanceId = str(formData, "advance_id");
-  if (!UUID_RE.test(advanceId)) redirectWith("error", "Missing cash entry.");
+  if (!UUID_RE.test(advanceId)) redirectWith(MY_ADVANCES_PAGE, "error", "Missing cash entry.");
   try {
     await withTransaction(async (client) => {
       const branchId = await resolveBranchIdForRow(client, "cash_advances", advanceId);
@@ -245,18 +265,22 @@ export async function acknowledgeCashAdvanceAction(formData: FormData): Promise<
       );
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not acknowledge the cash entry."));
+    redirectWith(
+      MY_ADVANCES_PAGE,
+      "error",
+      dbErrorMessage(error, "Could not acknowledge the cash entry."),
+    );
   }
   revalidateCash();
-  redirectWith("notice", "Cash entry acknowledged.");
+  redirectWith(MY_ADVANCES_PAGE, "notice", "Cash entry acknowledged.");
 }
 
 export async function disputeCashAdvanceAction(formData: FormData): Promise<void> {
   const session = await requireAnyStaff();
   const advanceId = str(formData, "advance_id");
-  if (!UUID_RE.test(advanceId)) redirectWith("error", "Missing cash entry.");
+  if (!UUID_RE.test(advanceId)) redirectWith(MY_ADVANCES_PAGE, "error", "Missing cash entry.");
   const note = str(formData, "note");
-  if (!note) redirectWith("error", "Enter a note explaining the dispute.");
+  if (!note) redirectWith(MY_ADVANCES_PAGE, "error", "Enter a note explaining the dispute.");
   try {
     await withTransaction(async (client) => {
       const branchId = await resolveBranchIdForRow(client, "cash_advances", advanceId);
@@ -271,18 +295,22 @@ export async function disputeCashAdvanceAction(formData: FormData): Promise<void
       );
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not dispute the cash entry."));
+    redirectWith(
+      MY_ADVANCES_PAGE,
+      "error",
+      dbErrorMessage(error, "Could not dispute the cash entry."),
+    );
   }
   revalidateCash();
-  redirectWith("notice", "Cash entry disputed.");
+  redirectWith(MY_ADVANCES_PAGE, "notice", "Cash entry disputed.");
 }
 
 export async function voidExpenseAction(formData: FormData): Promise<void> {
   const session = await requireOwnerStaff();
   const expenseId = str(formData, "expense_id");
-  if (!UUID_RE.test(expenseId)) redirectWith("error", "Missing expense.");
+  if (!UUID_RE.test(expenseId)) redirectWith(EXPENSE_PAGE, "error", "Missing expense.");
   const reason = str(formData, "reason");
-  if (!reason) redirectWith("error", "Enter a reason for voiding this expense.");
+  if (!reason) redirectWith(EXPENSE_PAGE, "error", "Enter a reason for voiding this expense.");
   try {
     await withTransaction(async (client) => {
       const branchId = await resolveBranchIdForRow(client, "expenses", expenseId);
@@ -298,18 +326,20 @@ export async function voidExpenseAction(formData: FormData): Promise<void> {
       ]);
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not void the expense."));
+    redirectWith(EXPENSE_PAGE, "error", dbErrorMessage(error, "Could not void the expense."));
   }
   revalidateCash();
-  redirectWith("notice", "Expense voided.");
+  redirectWith(EXPENSE_PAGE, "notice", "Expense voided.");
 }
 
 export async function voidCashAdvanceAction(formData: FormData): Promise<void> {
   const session = await requireOwnerStaff();
   const advanceId = str(formData, "advance_id");
-  if (!UUID_RE.test(advanceId)) redirectWith("error", "Missing cash entry.");
+  if (!UUID_RE.test(advanceId)) redirectWith(ADVANCE_PAGE, "error", "Missing cash entry.");
   const reason = str(formData, "reason");
-  if (!reason) redirectWith("error", "Enter a reason for voiding this cash entry.");
+  if (!reason) {
+    redirectWith(ADVANCE_PAGE, "error", "Enter a reason for voiding this cash entry.");
+  }
   try {
     await withTransaction(async (client) => {
       const branchId = await resolveBranchIdForRow(client, "cash_advances", advanceId);
@@ -325,8 +355,8 @@ export async function voidCashAdvanceAction(formData: FormData): Promise<void> {
       ]);
     });
   } catch (error) {
-    redirectWith("error", dbErrorMessage(error, "Could not void the cash entry."));
+    redirectWith(ADVANCE_PAGE, "error", dbErrorMessage(error, "Could not void the cash entry."));
   }
   revalidateCash();
-  redirectWith("notice", "Cash entry voided.");
+  redirectWith(ADVANCE_PAGE, "notice", "Cash entry voided.");
 }

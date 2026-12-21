@@ -21,28 +21,28 @@ export interface CashAdvanceTypeMeta {
 
 export const CASH_ADVANCE_TYPE_META: Record<CashAdvanceType, CashAdvanceTypeMeta> = {
   owner_withdrawal: {
-    label: "Owner withdrawal",
+    label: "Owner takes cash",
     direction: -1,
     counterparty: "owner",
-    description: "Owner takes cash from the drawer",
+    description: "Owner withdraws cash from the drawer",
   },
   owner_cash_in: {
-    label: "Owner cash in",
+    label: "Owner adds cash",
     direction: 1,
     counterparty: "owner",
-    description: "Owner adds cash / change fund to the drawer",
+    description: "Owner adds change fund to the drawer",
   },
   staff_advance: {
-    label: "Staff advance",
+    label: "Staff borrows cash",
     direction: -1,
     counterparty: "staff",
-    description: "Staff member borrows cash from the drawer",
+    description: "Cash advance given to a staff member",
   },
   staff_advance_repayment: {
-    label: "Staff advance repayment",
+    label: "Staff pays back",
     direction: 1,
     counterparty: "staff",
-    description: "Staff member repays an advance (cash or salary deduction)",
+    description: "Staff repays an advance (cash or salary deduction)",
   },
 };
 
@@ -72,10 +72,10 @@ export const CASH_MOVEMENT_TYPE_LABELS: Record<string, string> = {
   expense: "Expense",
   purchase: "Purchase",
   rider_payout: "Rider payout",
-  owner_withdrawal: "Owner withdrawal",
-  owner_cash_in: "Owner cash in",
-  staff_advance: "Staff advance",
-  staff_advance_repayment: "Staff advance repayment",
+  owner_withdrawal: "Owner takes cash",
+  owner_cash_in: "Owner adds cash",
+  staff_advance: "Staff borrows cash",
+  staff_advance_repayment: "Staff pays back",
   adjustment: "Adjustment",
   void: "Void reversal",
 };

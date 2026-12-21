@@ -177,6 +177,15 @@ export default async function PaymentsPage({
           <CardTitle className="text-base">
             Rider remittances waiting for verification ({waitingRemittances.length})
           </CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Cash remittances need an open cash drawer in that branch.{" "}
+            <Link
+              href="/staff/cash/drawer"
+              className="font-semibold text-brand-plum underline-offset-4 hover:underline"
+            >
+              Open cash drawer
+            </Link>
+          </p>
         </CardHeader>
         <CardContent>
           {waitingRemittances.length === 0 ? (

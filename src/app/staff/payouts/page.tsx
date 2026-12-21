@@ -231,8 +231,19 @@ export default async function StaffPayoutsPage({
         }
       >
         {openSession
-          ? `Open cash session started ${formatManilaDateTime(openSession.opened_at)} — payouts are recorded as a cash-out automatically.`
-          : "No open cash session for this branch: payouts will be saved without a cash-drawer movement."}
+          ? `Open cash drawer started ${formatManilaDateTime(openSession.opened_at)} — payouts are recorded as a cash-out automatically.`
+          : (
+              <>
+                No open cash drawer for this branch —{" "}
+                <Link
+                  href="/staff/cash/drawer"
+                  className="font-semibold underline underline-offset-4"
+                >
+                  open the cash drawer
+                </Link>{" "}
+                before paying rider fees.
+              </>
+            )}
       </p>
 
       <section className="min-w-0">

@@ -177,7 +177,7 @@ describe("cash advance two-party rules and labels", () => {
   });
 
   it("labels types, statuses and movement types for the UI", () => {
-    expect(advanceTypeLabel("owner_withdrawal")).toBe("Owner withdrawal");
+    expect(advanceTypeLabel("owner_withdrawal")).toBe("Owner takes cash");
     expect(advanceTypeLabel("unknown")).toBe("unknown");
     expect(advanceStatusLabel("recorded")).toBe("Waiting for acknowledgement");
     expect(advanceStatusLabel("disputed")).toBe("Disputed");
