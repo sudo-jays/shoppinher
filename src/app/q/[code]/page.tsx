@@ -327,6 +327,7 @@ export default async function QrResolverPage({
       order_no: string;
       branch_id: string;
       order_status: string;
+      rider_collect_due: string;
       recipient_name: string | null;
       recipient_mobile: string | null;
       fulfillment_date: string;
@@ -343,7 +344,7 @@ export default async function QrResolverPage({
               d.cod_amount, d.rider_fee, d.rider_fee_status, d.rider_pay_status,
               d.rider_payout_id, d.delivered_at,
               o.id as order_id, o.order_no, o.branch_id, o.status as order_status,
-              o.recipient_name, o.recipient_mobile,
+              o.rider_collect_due, o.recipient_name, o.recipient_mobile,
               to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
               r.full_name as rider_name, r.plate_no as rider_plate, r.mobile as rider_mobile,
               rp.payout_no, rp.paid_at,
@@ -394,6 +395,7 @@ export default async function QrResolverPage({
             controlNo: delivery.control_no,
             riderFee: Number(delivery.rider_fee),
             riderFeeStatus: delivery.rider_fee_status,
+            riderCollectDue: Number(delivery.rider_collect_due ?? 0),
           });
       const carrierText =
         delivery.carrier_type === "rider"

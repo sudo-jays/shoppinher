@@ -17,6 +17,7 @@ export interface PayoutDeliveryOption {
   orderNo: string;
   riderFee: number;
   riderFeeStatus: string;
+  riderCollectDue: number;
   deliveryStatus: string;
   orderStatus: string;
   recipientName: string | null;
@@ -103,6 +104,14 @@ export function PayoutSelector({
     if (candidate.riderFeeStatus !== "accepted") {
       setError(
         `${code} rider fee is not accepted yet — settle the rider fee before paying.`,
+      );
+      setPaidWarning(null);
+      setNotice(null);
+      return;
+    }
+    if (candidate.riderCollectDue > 0) {
+      setError(
+        `${code} has unremitted COD — verify the rider's remittance before paying rider fees.`,
       );
       setPaidWarning(null);
       setNotice(null);
@@ -211,7 +220,10 @@ export function PayoutSelector({
             {deliveries.map((delivery) => {
               const checked = selected.includes(delivery.id);
               const delivered = delivery.deliveryStatus === "delivered";
-              const eligible = delivered && delivery.riderFeeStatus === "accepted";
+              const eligible =
+                delivered &&
+                delivery.riderFeeStatus === "accepted" &&
+                delivery.riderCollectDue <= 0;
               return (
                 <li
                   key={delivery.id}
@@ -265,6 +277,10 @@ export function PayoutSelector({
                         ) : delivery.riderFeeStatus !== "accepted" ? (
                           <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 font-semibold text-warning">
                             Rider fee not accepted
+                          </span>
+                        ) : delivery.riderCollectDue > 0 ? (
+                          <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 font-semibold text-warning">
+                            COD remittance pending
                           </span>
                         ) : null}
                         {delivery.codAmount > 0 ? (

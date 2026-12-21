@@ -37,6 +37,9 @@ describe("rider payout rules", () => {
     expect(riderPayoutBlockReason({ ...base, riderFeeStatus: "change_requested" })).toMatch(
       /accept/,
     );
+    expect(riderPayoutBlockReason({ ...base, riderCollectDue: 100 })).toMatch(
+      /COD remittance/,
+    );
   });
 
   it("sums rider fees safely with centavo rounding", () => {

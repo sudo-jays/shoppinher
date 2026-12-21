@@ -380,6 +380,7 @@ export default async function StaffOrderViewPage({
           controlNo: order.delivery_control_no,
           riderFee: Number(order.delivery_rider_fee ?? 0),
           riderFeeStatus: order.delivery_rider_fee_status,
+          riderCollectDue,
         })
       : null;
   const canPayRider =

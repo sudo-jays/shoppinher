@@ -19,6 +19,7 @@ export interface RiderPayoutCandidate {
   controlNo: string | null;
   riderFee: number;
   riderFeeStatus?: string | null;
+  riderCollectDue?: number;
 }
 
 /**
@@ -46,6 +47,9 @@ export function riderPayoutBlockReason(candidate: RiderPayoutCandidate): string 
   }
   if (candidate.riderFeeStatus && candidate.riderFeeStatus !== "accepted") {
     return "The rider must accept the rider fee before payout.";
+  }
+  if ((candidate.riderCollectDue ?? 0) > 0) {
+    return "Verify the rider's COD remittance before paying rider fees.";
   }
   return null;
 }
