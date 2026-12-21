@@ -84,7 +84,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
       customization_notes: string | null;
     }>(
       `select product_name_snap, variant_name_snap, qty, unit_price, line_total, customization_notes
-       from order_items where order_id = $1 order by created_at, id`,
+       from order_items where order_id = $1 and voided_at is null order by created_at, id`,
       [order.id],
     ),
     query<{ payment_no: string; method_name: string; amount: string; status: string; kind: string }>(

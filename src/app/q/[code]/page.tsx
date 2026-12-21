@@ -4,6 +4,7 @@ import { ScanLine } from "lucide-react";
 
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/order/order-status-badge";
 import { OrderPipeline } from "@/components/order/order-pipeline";
+import { OrderStatusForms } from "@/components/order/order-status-forms";
 import { UnitQuickView, type ScanUnitInfo } from "@/components/scan/unit-quick-view";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,10 +20,10 @@ import {
   riderPayoutBlockReason,
 } from "@/lib/domain/delivery";
 import { formatManilaDate } from "@/lib/domain/format";
-import type { OrderStatus } from "@/lib/domain/statusGates";
+import type { OrderStatus, StatusAction } from "@/lib/domain/statusGates";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { payRiderAction } from "@/lib/delivery/actions";
-import { confirmCashPaymentAction, setOrderStatusAction } from "@/lib/orders/actions";
+import { confirmCashPaymentAction } from "@/lib/orders/actions";
 
 export const instant = false;
 
@@ -450,7 +451,7 @@ export default async function QrResolverPage({
       }>(
         `select product_name_snap, variant_name_snap, qty, item_status, customization_notes
            from order_items
-          where order_id = $1
+          where order_id = $1 and voided_at is null
           order by created_at, id`,
         [order.id],
       );
@@ -468,7 +469,39 @@ export default async function QrResolverPage({
         order.fulfillment_type === "pickup" &&
         order.status === "ready" &&
         balance === 0;
-      const canProduce = !closed && ["confirmed", "in_production"].includes(order.status);
+      const quickStatusActions: StatusAction[] = [];
+      if (order.status === "confirmed") {
+        quickStatusActions.push({
+          to: "in_production",
+          label: "Start production",
+          variant: "outline",
+          canOverride: false,
+        });
+      }
+      if (order.status === "confirmed" || order.status === "in_production") {
+        quickStatusActions.push({
+          to: "ready",
+          label: "Mark Ready",
+          variant: "outline",
+          canOverride: false,
+        });
+      }
+      if (order.status === "ready") {
+        if (canCompletePickup) {
+          quickStatusActions.push({
+            to: "completed",
+            label: "Complete pickup",
+            variant: "default",
+            canOverride: false,
+          });
+        }
+        quickStatusActions.push({
+          to: "in_production",
+          label: "Undo Ready",
+          variant: "outline",
+          canOverride: false,
+        });
+      }
       const returnTo = `/q/${encodeURIComponent(code)}`;
       return (
         <main className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-6">
@@ -604,46 +637,13 @@ export default async function QrResolverPage({
                     </button>
                   </form>
                 ) : null}
-                {canCompletePickup ? (
-                  <form action={setOrderStatusAction}>
-                    <input type="hidden" name="order_id" value={order.id} />
-                    <input type="hidden" name="return_to" value={returnTo} />
-                    <input type="hidden" name="to" value="completed" />
-                    <button
-                      type="submit"
-                      className="min-h-12 w-full rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
-                    >
-                      Complete pickup
-                    </button>
-                  </form>
-                ) : null}
-                {canProduce ? (
-                  <div className="flex flex-wrap gap-2">
-                    {order.status === "confirmed" ? (
-                      <form action={setOrderStatusAction} className="flex-1">
-                        <input type="hidden" name="order_id" value={order.id} />
-                        <input type="hidden" name="return_to" value={returnTo} />
-                        <input type="hidden" name="to" value="in_production" />
-                        <button
-                          type="submit"
-                          className="min-h-12 w-full rounded-lg border border-border px-4 text-sm font-semibold hover:bg-secondary"
-                        >
-                          Start production
-                        </button>
-                      </form>
-                    ) : null}
-                    <form action={setOrderStatusAction} className="flex-1">
-                      <input type="hidden" name="order_id" value={order.id} />
-                      <input type="hidden" name="return_to" value={returnTo} />
-                      <input type="hidden" name="to" value="ready" />
-                      <button
-                        type="submit"
-                        className="min-h-12 w-full rounded-lg border border-border px-4 text-sm font-semibold hover:bg-secondary"
-                      >
-                        Mark Ready
-                      </button>
-                    </form>
-                  </div>
+                {quickStatusActions.length > 0 ? (
+                  <OrderStatusForms
+                    orderId={order.id}
+                    returnTo={returnTo}
+                    fromStatus={order.status as OrderStatus}
+                    actions={quickStatusActions}
+                  />
                 ) : null}
                 {canSell && !canConfirmCash && balance > 0 && !closed ? (
                   <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
@@ -765,7 +765,7 @@ export default async function QrResolverPage({
       }>(
         `select product_name_snap, variant_name_snap, qty
            from order_items
-          where order_id = $1
+          where order_id = $1 and voided_at is null
           order by created_at, id`,
         [delivery.order_id],
       );

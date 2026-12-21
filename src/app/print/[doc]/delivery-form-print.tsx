@@ -202,7 +202,7 @@ export async function DeliveryFormPrint({
      left join order_item_addons a on a.order_item_id = oi.id
      left join product_variants v on v.id = a.addon_variant_id
      left join products p on p.id = v.product_id
-     where oi.order_id = any($1::uuid[])
+     where oi.order_id = any($1::uuid[]) and oi.voided_at is null
      group by oi.id
      order by oi.order_id, oi.created_at, oi.id`,
     [printable.map((row) => row.order_id)],

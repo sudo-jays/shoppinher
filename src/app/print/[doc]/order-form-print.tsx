@@ -65,7 +65,7 @@ export async function OrderFormPrint({
     customization_notes: string | null;
   }>(
     `select id, product_name_snap, variant_name_snap, qty, fulfillment_mode, customization_notes
-     from order_items where order_id = $1 order by created_at, id`,
+     from order_items where order_id = $1 and voided_at is null order by created_at, id`,
     [orderId],
   );
   const materialsResult = await query<{
@@ -78,7 +78,7 @@ export async function OrderFormPrint({
      from order_item_materials oim
      join materials m on m.id = oim.material_id
      join order_items oi on oi.id = oim.order_item_id
-     where oi.order_id = $1
+     where oi.order_id = $1 and oi.voided_at is null
      order by oim.order_item_id, m.name`,
     [orderId],
   );

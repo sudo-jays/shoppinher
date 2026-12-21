@@ -189,7 +189,7 @@ export async function loadReportSummary(filters: ReportFilters): Promise<ReportS
                 coalesce(sum(oi.unit_cost_snap * oi.qty), 0)::text as cogs
          from order_items oi
          join orders o on o.id = oi.order_id
-         where ${COMPLETED_ORDER_SCOPE}`,
+         where ${COMPLETED_ORDER_SCOPE} and oi.voided_at is null`,
         params,
       ),
       query<{ rider_fees: string }>(
@@ -269,7 +269,7 @@ export async function loadReportData(filters: ReportFilters): Promise<ReportData
               coalesce(sum(oi.unit_cost_snap * oi.qty), 0)::text as cogs
        from order_items oi
        join orders o on o.id = oi.order_id
-       where ${COMPLETED_ORDER_SCOPE}`,
+       where ${COMPLETED_ORDER_SCOPE} and oi.voided_at is null`,
       params,
     ),
     query<{ rider_fees: string }>(
@@ -300,7 +300,7 @@ export async function loadReportData(filters: ReportFilters): Promise<ReportData
               coalesce(sum((
                 select coalesce(sum(oi.unit_cost_snap * oi.qty), 0)
                 from order_items oi
-                where oi.order_id = o.id
+                where oi.order_id = o.id and oi.voided_at is null
               )), 0)::text as cogs,
               coalesce(sum((
                 select coalesce(sum(d.rider_fee), 0)
@@ -346,7 +346,7 @@ export async function loadReportData(filters: ReportFilters): Promise<ReportData
        left join product_variants v on v.id = oi.variant_id
        left join products p on p.id = v.product_id
        left join categories c on c.id = p.category_id
-       where ${COMPLETED_ORDER_SCOPE}
+       where ${COMPLETED_ORDER_SCOPE} and oi.voided_at is null
        group by coalesce(c.name, 'Uncategorized')
        order by sum(oi.line_total) desc, category_name`,
       params,
@@ -389,7 +389,7 @@ export async function loadReportData(filters: ReportFilters): Promise<ReportData
                 oi.qty, oi.line_total, oi.unit_cost_snap
          from order_items oi
          join orders o on o.id = oi.order_id
-         where ${COMPLETED_ORDER_SCOPE}
+         where ${COMPLETED_ORDER_SCOPE} and oi.voided_at is null
        ) s
        group by s.variant_key
        order by sum(s.line_total) desc, max(s.product_name_snap), max(s.variant_name_snap)
@@ -415,7 +415,7 @@ export async function loadReportData(filters: ReportFilters): Promise<ReportData
               oi.override_reason, oi.override_note
        from order_items oi
        join orders o on o.id = oi.order_id
-       where ${COMPLETED_ORDER_SCOPE} and oi.override_reason is not null
+       where ${COMPLETED_ORDER_SCOPE} and oi.override_reason is not null and oi.voided_at is null
        order by o.completed_at desc, o.order_no, oi.created_at
        limit 50`,
       params,
@@ -605,7 +605,7 @@ export async function loadReportOrderRows(filters: ReportFilters): Promise<Repor
             o.other_charges, o.total, o.amount_paid, o.balance,
             coalesce((
               select sum(oi.unit_cost_snap * oi.qty)
-              from order_items oi where oi.order_id = o.id
+              from order_items oi where oi.order_id = o.id and oi.voided_at is null
             ), 0)::text as cogs,
             coalesce((
               select sum(d.rider_fee)

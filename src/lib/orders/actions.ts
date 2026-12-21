@@ -930,7 +930,7 @@ export async function fulfillItemFromUnitAction(formData: FormData): Promise<voi
         fulfillment_mode: string;
       }>(
         `select id, variant_id, qty, fulfillment_mode from order_items
-         where id = $1 and order_id = $2 for update`,
+         where id = $1 and order_id = $2 and voided_at is null for update`,
         [orderItemId, orderId],
       );
       const item = itemResult.rows[0];
@@ -1209,4 +1209,350 @@ export async function changeOrderFulfillmentAction(
       nextType === "delivery" ? "Fulfillment updated to delivery." : "Fulfillment updated to pickup.",
     )}`,
   );
+}
+
+export async function addOrderItemAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const itemKind = str(formData, "item_kind");
+  const unitId = str(formData, "unit_id");
+  const variantId = str(formData, "variant_id");
+  const back = orderId ? `/staff/orders/${orderId}` : "/staff/orders";
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
+  if (!["unit", "variant"].includes(itemKind)) {
+    fail(back, "Choose a product or stock unit.");
+  }
+
+  let addedLabel = "";
+  try {
+    addedLabel = await withTransaction(async (client) => {
+      const orderResult = await client.query<{
+        id: string;
+        branch_id: string;
+        status: string;
+        source: string;
+        fulfillment_type: string;
+      }>(
+        `select id, branch_id, status, source, fulfillment_type
+           from orders where id = $1 for update`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      if (!["confirmed", "in_production", "ready"].includes(order.status)) {
+        throw new Error(
+          "Items can only be added while the order is confirmed, in production or ready.",
+        );
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
+
+      if (order.status === "ready") {
+        await client.query(
+          `select 1 from public.set_order_status($1, 'in_production', $2, $3, $4, $5, $6, false)`,
+          [
+            orderId,
+            session.userId,
+            session.roles.includes("owner"),
+            session.roles.includes("cashier"),
+            session.roles.includes("florist"),
+            "Item added — reopened production",
+          ],
+        );
+      }
+
+      const qty = itemKind === "unit" ? 1 : Number(str(formData, "qty") || "1");
+      if (!Number.isFinite(qty) || qty <= 0 || qty > 1000) {
+        throw new Error("Quantity must be greater than 0 and at most 1000.");
+      }
+      const priceRaw = str(formData, "unit_price");
+      const overrideReason = str(formData, "override_reason") || null;
+      const overrideNote = str(formData, "override_note") || null;
+      let label = "";
+
+      if (itemKind === "unit") {
+        if (!UUID_RE.test(unitId)) throw new Error("Choose a stock unit.");
+        const unitResult = await client.query<{
+          id: string;
+          unit_code: string;
+          status: string;
+          branch_id: string;
+          variant_id: string;
+          unit_cost: string;
+          variant_name: string;
+          sku: string;
+          product_name: string;
+          price: string;
+          is_addon: boolean;
+        }>(
+          `select pu.id, pu.unit_code, pu.status, pu.branch_id, pu.variant_id, pu.unit_cost,
+                  v.name as variant_name, v.sku, p.name as product_name, v.price, p.is_addon
+             from product_units pu
+             join product_variants v on v.id = pu.variant_id
+             join products p on p.id = v.product_id
+            where pu.id = $1
+            for update of pu`,
+          [unitId],
+        );
+        const unit = unitResult.rows[0];
+        if (!unit) throw new Error("Stock unit not found.");
+        if (unit.branch_id !== order.branch_id) throw new Error("That unit belongs to another branch.");
+        if (unit.status !== "in_stock") {
+          throw new Error(`Unit ${unit.unit_code} is not available (${unit.status}).`);
+        }
+        if (unit.is_addon) {
+          throw new Error("Add-on products use counted quantity, not serialized units.");
+        }
+        const catalogPrice = Number(unit.price);
+        const unitPrice = priceRaw ? Number(priceRaw) : catalogPrice;
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+          throw new Error("Enter a valid unit price.");
+        }
+        const overrideError = validatePriceOverride(
+          catalogPrice,
+          unitPrice,
+          overrideReason,
+          overrideNote,
+        );
+        if (overrideError) throw new Error(overrideError);
+
+        const inserted = await client.query<{ id: string }>(
+          `insert into order_items (
+             order_id, variant_id, product_name_snap, variant_name_snap, sku_snap, qty,
+             catalog_price, unit_price, override_reason, override_note, line_total,
+             unit_cost_snap, fulfillment_mode, product_unit_id, item_status, created_by
+           ) values ($1,$2,$3,$4,$5,1,$6,$7,$8,$9,$10,$11,'from_unit',$12,'ready',$13)
+           returning id`,
+          [
+            orderId,
+            unit.variant_id,
+            unit.product_name,
+            unit.variant_name,
+            unit.sku,
+            catalogPrice,
+            roundMoney(unitPrice),
+            roundMoney(unitPrice) === roundMoney(catalogPrice) ? null : overrideReason,
+            roundMoney(unitPrice) === roundMoney(catalogPrice) ? null : overrideNote,
+            lineTotal(1, unitPrice),
+            unit.unit_cost,
+            unit.id,
+            session.userId,
+          ],
+        );
+        const itemId = inserted.rows[0].id;
+        await client.query(
+          `update product_units set status = 'sold', sold_order_item_id = $2 where id = $1`,
+          [unit.id, itemId],
+        );
+        await client.query(
+          `insert into finished_movements (
+             branch_id, variant_id, product_unit_id, type, qty, unit_cost,
+             ref_type, ref_id, reason, created_by
+           ) values ($1,$2,$3,'sold',-1,$4,'order_item',$5,'Added to order from stock unit',$6)`,
+          [order.branch_id, unit.variant_id, unit.id, unit.unit_cost, itemId, session.userId],
+        );
+        label = `${unit.product_name} — ${unit.variant_name} (${unit.unit_code})`;
+      } else {
+        if (!UUID_RE.test(variantId)) throw new Error("Choose a product/variant.");
+        const variantResult = await client.query<{
+          id: string;
+          sku: string;
+          name: string;
+          price: string;
+          misc_cost: string;
+          manual_unit_cost: string | null;
+          product_name: string;
+          is_addon: boolean;
+        }>(
+          `select v.id, v.sku, v.name, v.price, v.misc_cost, v.manual_unit_cost,
+                  p.name as product_name, p.is_addon
+             from product_variants v
+             join products p on p.id = v.product_id
+            where v.id = $1 and v.is_active and p.status = 'active'`,
+          [variantId],
+        );
+        const variant = variantResult.rows[0];
+        if (!variant) throw new Error("Product variant is not active.");
+        const catalogPrice = Number(variant.price);
+        const unitPrice = priceRaw ? Number(priceRaw) : catalogPrice;
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+          throw new Error("Enter a valid unit price.");
+        }
+        const overrideError = validatePriceOverride(
+          catalogPrice,
+          unitPrice,
+          overrideReason,
+          overrideNote,
+        );
+        if (overrideError) throw new Error(overrideError);
+        const recipeResult = await client.query<{ quantity: string; unit_cost: string }>(
+          `select ri.quantity, m.unit_cost
+             from recipe_items ri join materials m on m.id = ri.material_id
+            where ri.variant_id = $1`,
+          [variant.id],
+        );
+        const recipeLines: RecipeLine[] = recipeResult.rows.map((row) => ({
+          quantity: Number(row.quantity),
+          unitCost: Number(row.unit_cost),
+        }));
+        const unitCost = variantUnitCost({
+          isAddon: variant.is_addon,
+          miscCost: Number(variant.misc_cost),
+          manualUnitCost:
+            variant.manual_unit_cost === null ? null : Number(variant.manual_unit_cost),
+          recipe: recipeLines,
+        });
+        const inserted = await client.query<{ id: string }>(
+          `insert into order_items (
+             order_id, variant_id, product_name_snap, variant_name_snap, sku_snap, qty,
+             catalog_price, unit_price, override_reason, override_note, line_total,
+             unit_cost_snap, fulfillment_mode, item_status, created_by
+           ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',$14)
+           returning id`,
+          [
+            orderId,
+            variant.id,
+            variant.product_name,
+            variant.name,
+            variant.sku,
+            qty,
+            catalogPrice,
+            roundMoney(unitPrice),
+            roundMoney(unitPrice) === roundMoney(catalogPrice) ? null : overrideReason,
+            roundMoney(unitPrice) === roundMoney(catalogPrice) ? null : overrideNote,
+            lineTotal(qty, unitPrice),
+            unitCost,
+            variant.is_addon ? "counted" : "made_to_order",
+            session.userId,
+          ],
+        );
+        const itemId = inserted.rows[0].id;
+        if (!variant.is_addon) {
+          await client.query(
+            `insert into order_item_materials (order_item_id, material_id, qty, created_by)
+             select $1, ri.material_id, ri.quantity * $2, $3
+               from recipe_items ri
+              where ri.variant_id = $4
+             on conflict (order_item_id, material_id) do nothing`,
+            [itemId, qty, session.userId, variant.id],
+          );
+        }
+        label = `${variant.product_name} — ${variant.name}`;
+      }
+
+      const recalc = await client.query<{ total: string; amount_paid: string }>(
+        `select total, amount_paid from public.recalc_order_totals($1)`,
+        [orderId],
+      );
+      const total = Number(recalc.rows[0]?.total ?? 0);
+      const amountPaid = Number(recalc.rows[0]?.amount_paid ?? 0);
+      if (order.source === "website") {
+        let minRequired = 0;
+        if (order.fulfillment_type === "delivery") {
+          minRequired = total;
+        } else {
+          const pctResult = await client.query<{ pct: string }>(
+            `select coalesce((value #>> '{}')::numeric, 50)::text as pct
+               from settings where key = 'pickup_min_downpayment_pct'`,
+          );
+          const pct = Number(pctResult.rows[0]?.pct ?? 50);
+          minRequired = Math.ceil((total * pct) / 100);
+        }
+        await client.query(
+          `update orders set min_payment_required = $2, refund_due = $3 > $4 where id = $1`,
+          [orderId, roundMoney(minRequired), amountPaid, total],
+        );
+      } else {
+        await client.query(
+          `update orders set refund_due = $2 > $3 where id = $1`,
+          [orderId, amountPaid, total],
+        );
+      }
+
+      await client.query(
+        `insert into order_events (order_id, type, note, actor_kind, actor_user_id)
+         values ($1, 'item_added', $2, 'staff', $3)`,
+        [orderId, `${label} added to order`, session.userId],
+      );
+      return label;
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not add the item to the order."));
+  }
+
+  revalidatePath(back);
+  revalidatePath(`/staff/orders/${orderId}`);
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/production");
+  revalidatePath("/staff/production/stock");
+  done(back, `${addedLabel} added to the order.`);
+}
+
+export async function removeOrderItemAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const itemId = str(formData, "item_id");
+  const reason = str(formData, "reason") || null;
+  const back = orderId ? `/staff/orders/${orderId}` : "/staff/orders";
+  if (!UUID_RE.test(orderId) || !UUID_RE.test(itemId)) fail(back, "Missing order item.");
+  try {
+    await withTransaction(async (client) => {
+      const orderResult = await client.query<{ branch_id: string }>(
+        `select branch_id from orders where id = $1`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
+      await client.query(
+        `select 1 from public.remove_order_item($1, $2, $3, $4)`,
+        [orderId, itemId, reason, session.userId],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not remove the item."));
+  }
+  revalidatePath(back);
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/production");
+  revalidatePath("/staff/production/stock");
+  done(back, "Item removed from the order.");
+}
+
+export async function undoOrderItemUnitAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const itemId = str(formData, "item_id");
+  const back = orderId ? `/staff/orders/${orderId}` : "/staff/orders";
+  if (!UUID_RE.test(orderId) || !UUID_RE.test(itemId)) fail(back, "Missing order item.");
+  try {
+    await withTransaction(async (client) => {
+      const orderResult = await client.query<{ branch_id: string }>(
+        `select branch_id from orders where id = $1`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
+      await client.query(
+        `select 1 from public.undo_order_item_unit($1, $2, $3)`,
+        [orderId, itemId, session.userId],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not undo the unit fulfillment."));
+  }
+  revalidatePath(back);
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/production");
+  revalidatePath("/staff/production/stock");
+  done(back, "Unit fulfillment undone — line is back to made-to-order.");
 }

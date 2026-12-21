@@ -73,7 +73,7 @@ export default async function StaffOrdersPage({
             o.balance_requested_at,
             c.full_name as buyer_name, o.recipient_name,
             ts.letter as slot_letter, ts.color_hex as slot_color, ts.label as slot_label,
-            (select count(*) from order_items oi where oi.order_id = o.id) as item_count
+            (select count(*) from order_items oi where oi.order_id = o.id and oi.voided_at is null) as item_count
      from orders o
      left join customers c on c.id = o.customer_id
      left join time_slots ts on ts.id = o.slot_id

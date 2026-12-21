@@ -100,7 +100,7 @@ export async function TagsPrint({
 
   const itemsResult = await query<TagItem>(
     `select order_id, product_name_snap, variant_name_snap, qty
-     from order_items where order_id = any($1::uuid[])
+     from order_items where order_id = any($1::uuid[]) and voided_at is null
      order by order_id, created_at, id`,
     [orders.map((o) => o.id)],
   );

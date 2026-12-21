@@ -195,6 +195,7 @@ export async function loadForecastData(
        where o.branch_id = $1
          and o.fulfillment_date between $2::date and $3::date
          and o.status in ('confirmed', 'in_production')
+         and oi.voided_at is null
          and oi.fulfillment_mode = 'made_to_order'
          and oi.item_status <> 'ready'
        group by oim.material_id

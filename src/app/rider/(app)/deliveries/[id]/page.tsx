@@ -115,7 +115,7 @@ export default async function RiderDeliveryDetailPage({
       customization_notes: string | null;
     }>(
       `select id, product_name_snap, variant_name_snap, qty, customization_notes
-         from order_items where order_id = $1 order by created_at, id`,
+         from order_items where order_id = $1 and voided_at is null order by created_at, id`,
       [id],
     ),
     query<{ id: string; path: string }>(

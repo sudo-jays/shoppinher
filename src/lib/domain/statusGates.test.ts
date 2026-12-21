@@ -8,6 +8,7 @@ import {
   orderStage,
   STATUS_TRANSITIONS,
   type StatusActionContext,
+ statusActionRequiresConfirm,
 } from "./statusGates";
 
 const base: StatusActionContext = {
@@ -27,7 +28,7 @@ describe("status gates", () => {
     const ops = availableStatusActions({ ...base, roles: ["florist"] });
     expect(ops.map((a) => a.to)).toEqual(["in_production", "ready"]);
     const ready = availableStatusActions({ ...base, status: "ready", roles: ["florist"] });
-    expect(ready.map((a) => a.to)).toEqual([]);
+    expect(ready.map((a) => a.to)).toEqual(["in_production"]);
   });
 
   it("blocks dispatch until fee and carrier are satisfied; balance becomes COD", () => {
@@ -150,5 +151,27 @@ describe("status gates", () => {
       "out_for_delivery",
       "completed",
     ]);
+  });
+
+  it("allows undoing Ready back to In production and flags high-impact confirmations", () => {
+    const undo = availableStatusActions({
+      status: "ready",
+      roles: ["florist"],
+      fulfillmentType: "pickup",
+      deliveryFeeStatus: "not_applicable",
+      balance: 0,
+      minPaymentRequired: 0,
+      amountPaid: 0,
+      hasCarrier: false,
+      hasVerifiedPayments: false,
+    });
+    const undoAction = undo.find((action) => action.to === "in_production");
+    expect(undoAction?.label).toBe("Undo Ready");
+    expect(statusActionRequiresConfirm("ready", { to: "in_production" })).toBe(true);
+    expect(statusActionRequiresConfirm("confirmed", { to: "ready" })).toBe(true);
+    expect(statusActionRequiresConfirm("ready", { to: "out_for_delivery" })).toBe(true);
+    expect(statusActionRequiresConfirm("ready", { to: "completed" })).toBe(true);
+    expect(statusActionRequiresConfirm("ready", { to: "cancelled" })).toBe(true);
+    expect(statusActionRequiresConfirm("confirmed", { to: "in_production" })).toBe(false);
   });
 });

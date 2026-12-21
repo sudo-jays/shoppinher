@@ -4,7 +4,9 @@ import { CheckCircle2, Clock, Hammer, Package } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
 import { CopyButton } from "@/components/order/copy-button";
+import { AddOrderItems } from "@/components/order/add-order-items";
 import { FulfillFromStock, type StockUnitOption } from "@/components/order/fulfill-from-stock";
+import { OrderItemActions } from "@/components/order/order-item-actions";
 import { FulfillmentEditor } from "@/components/order/fulfillment-editor";
 import { OrderActionButtons } from "@/components/order/order-action-buttons";
 import { PaymentHistory, type PaymentHistoryItem } from "@/components/order/payment-history";
@@ -43,6 +45,7 @@ import {
   setDeliveryFeeAction,
 } from "@/lib/orders/actions";
 import { cn } from "@/lib/utils";
+import { loadSaleData } from "@/lib/pos/data";
 import { ScheduleForm } from "./schedule-form";
 
 export const instant = false;
@@ -226,7 +229,7 @@ export default async function StaffOrderViewPage({
                 oi.customization_notes, pu.unit_code
          from order_items oi
          left join product_units pu on pu.id = oi.product_unit_id
-         where oi.order_id = $1 order by oi.created_at, oi.id`,
+         where oi.order_id = $1 and oi.voided_at is null order by oi.created_at, oi.id`,
         [id],
       ),
       query<PaymentHistoryRow>(
@@ -402,9 +405,14 @@ export default async function StaffOrderViewPage({
     hasVerifiedPayments,
   });
   const productionActions =
-    status === "confirmed" || status === "in_production"
+    status === "confirmed" || status === "in_production" || status === "ready"
       ? actions.filter((a) => a.to === "in_production" || a.to === "ready")
       : [];
+  const canEditItems = canManage && ["confirmed", "in_production"].includes(status);
+  const addItemsData =
+    canManage && ["confirmed", "in_production", "ready"].includes(status)
+      ? await loadSaleData(order.branch_id)
+      : null;
   const otherActions = actions.filter((a) => !productionActions.includes(a));
   const fulfillmentActions = otherActions.filter((a) => a.to !== "cancelled");
   const cancelActions = otherActions.filter((a) => a.to === "cancelled");
@@ -633,17 +641,18 @@ export default async function StaffOrderViewPage({
                     <p className="text-xs text-muted-foreground">
                       {status === "confirmed"
                         ? "Not started yet — start production when work begins, or mark Ready when it is done."
-                        : "In production — mark Ready when finished. Recipe materials are consumed once when Ready."}
+                        : status === "ready"
+                          ? "Ready was marked. Undo Ready returns this order to In production and reverses the recipe materials / counted add-ons consumed."
+                          : "In production — mark Ready when finished. Recipe materials are consumed once when Ready."}
                     </p>
                     <OrderStatusForms
                       orderId={order.id}
                       returnTo={`/staff/orders/${order.id}`}
+                      fromStatus={status}
                       actions={productionActions}
                     />
                   </div>
-                ) : status === "ready" ||
-                  status === "out_for_delivery" ||
-                  status === "completed" ? (
+                ) : status === "out_for_delivery" || status === "completed" ? (
                   <p className="mt-3 flex items-center gap-2 text-sm font-medium text-success">
                     <CheckCircle2 className="size-4" aria-hidden="true" />
                     Production is finished for this order.
@@ -697,6 +706,7 @@ export default async function StaffOrderViewPage({
                     <OrderActionButtons
                       orderId={order.id}
                       returnTo={`/staff/orders/${order.id}`}
+                      fromStatus={status}
                       actions={fulfillmentActions}
                     />
                   </div>
@@ -709,13 +719,25 @@ export default async function StaffOrderViewPage({
                 <OrderActionButtons
                   orderId={order.id}
                   returnTo={`/staff/orders/${order.id}`}
+                  fromStatus={status}
                   actions={cancelActions}
                 />
               </div>
             ) : null}
 
             <div className="mt-4 border-t border-border pt-4">
-              <h3 className="text-sm font-semibold">Items ({items.length})</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Items ({items.length})</h3>
+                {addItemsData ? (
+                  <AddOrderItems
+                    orderId={order.id}
+                    branchId={order.branch_id}
+                    orderStatus={status}
+                    variants={addItemsData.variants}
+                    stockUnits={addItemsData.stockUnits}
+                  />
+                ) : null}
+              </div>
               <ul className="mt-3 flex flex-col divide-y divide-border/70">
                 {items.map((item) => (
                   <li key={item.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
@@ -772,6 +794,7 @@ export default async function StaffOrderViewPage({
 
                     {canManage &&
                     item.fulfillment_mode !== "from_unit" &&
+                    item.item_status !== "ready" &&
                     Number(item.qty) === 1 &&
                     item.variant_id &&
                     ["confirmed", "in_production"].includes(status) ? (
@@ -782,6 +805,24 @@ export default async function StaffOrderViewPage({
                         variantName={item.variant_name_snap}
                         units={unitsByVariant.get(item.variant_id) ?? []}
                       />
+                    ) : null}
+                    {canEditItems &&
+                    (item.fulfillment_mode === "from_unit" ||
+                      item.item_status !== "ready") ? (
+                      <div className="flex flex-wrap gap-2">
+                        {item.fulfillment_mode === "from_unit" ? (
+                          <OrderItemActions
+                            orderId={order.id}
+                            itemId={item.id}
+                            mode="undo_unit"
+                          />
+                        ) : null}
+                        <OrderItemActions
+                          orderId={order.id}
+                          itemId={item.id}
+                          mode="remove"
+                        />
+                      </div>
                     ) : null}
                   </li>
                 ))}

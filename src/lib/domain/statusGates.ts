@@ -55,7 +55,7 @@ export const STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   awaiting_payment: ["confirmed", "expired", "cancelled"],
   confirmed: ["in_production", "ready", "completed", "cancelled"],
   in_production: ["ready", "cancelled"],
-  ready: ["out_for_delivery", "completed", "cancelled"],
+  ready: ["in_production", "out_for_delivery", "completed", "cancelled"],
   out_for_delivery: ["completed", "ready"],
   completed: [],
   cancelled: [],
@@ -143,8 +143,8 @@ export function availableStatusActions(context: StatusActionContext): StatusActi
       quoted: "Send quote",
       awaiting_payment: "Awaiting payment",
       confirmed: "Confirm",
-      in_production: "Start production",
-      ready: "Mark Ready",
+      in_production: context.status === "ready" ? "Undo Ready" : "Start production",
+      ready: context.status === "out_for_delivery" ? "Return to Ready" : "Mark Ready",
       out_for_delivery: "Out for delivery",
       completed: context.status === "ready" ? "Complete pickup" : "Mark delivered",
       cancelled: "Cancel order",
@@ -161,6 +161,16 @@ export function availableStatusActions(context: StatusActionContext): StatusActi
     });
   }
   return actions;
+}
+
+/** High-impact transitions that must be confirmed in a dialog before submit. */
+export function statusActionRequiresConfirm(
+  fromStatus: OrderStatus,
+  action: Pick<StatusAction, "to" | "blockedBy">,
+): boolean {
+  if (action.blockedBy) return true;
+  if (action.to === "in_production" && fromStatus === "ready") return true;
+  return ["ready", "out_for_delivery", "completed", "cancelled"].includes(action.to);
 }
 
 export type ProductionTone = "warning" | "info" | "success" | "danger" | "muted";

@@ -82,7 +82,7 @@ export async function ReceiptPrint({
       override_reason: string | null;
     }>(
       `select product_name_snap, variant_name_snap, qty, unit_price, catalog_price, line_total, override_reason
-       from order_items where order_id = $1 order by created_at, id`,
+       from order_items where order_id = $1 and voided_at is null order by created_at, id`,
       [orderId],
     ),
     query<{ payment_no: string; method_name: string; amount: string; reference_no: string | null; kind: string }>(
