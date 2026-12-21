@@ -1022,6 +1022,12 @@ export default async function StaffOrderViewPage({
                   <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
                     <div>
                       <h3 className="text-sm font-semibold">Delivery fee</h3>
+                      {order.delivery_fee_status === "pending" ? (
+                        <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning">
+                          Customer delivery fee is still pending. Set it below, or approve a
+                          rider-requested fee to use that amount as the customer fee.
+                        </p>
+                      ) : null}
                       {presetsResult.rows.length > 0 ? (
                         <div className="mt-2 flex flex-wrap gap-2">
                           {presetsResult.rows.map((preset) => (
@@ -1052,6 +1058,7 @@ export default async function StaffOrderViewPage({
                             type="number"
                             min={0}
                             step="0.01"
+                            placeholder="Enter 0 for free delivery"
                             defaultValue={
                               order.delivery_fee_status === "set" ? order.delivery_fee : ""
                             }
@@ -1085,8 +1092,8 @@ export default async function StaffOrderViewPage({
                         </div>
                       </form>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        Rider fee is a shop cost and never changes the customer total. Changing it
-                        resets it for the rider to accept.
+                        Rider fee is a shop cost and never changes the customer total once the
+                        customer fee is set. Changing it resets it for the rider to accept.
                       </p>
                       {order.delivery_rider_fee_status === "change_requested" ? (
                         <div className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs">
@@ -1101,6 +1108,12 @@ export default async function StaffOrderViewPage({
                               : ""}
                             . Approve it below or enter a different fee above.
                           </p>
+                          {order.delivery_fee_status === "pending" ? (
+                            <p className="mt-1 font-medium text-warning">
+                              Customer delivery fee is pending — approving will also set the
+                              customer fee to this amount and recalculate the total.
+                            </p>
+                          ) : null}
                           <form action={approveRiderFeeAction} className="mt-2">
                             <input type="hidden" name="order_id" value={order.id} />
                             <input

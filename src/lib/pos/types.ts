@@ -61,6 +61,7 @@ export interface SaleCheckoutInput {
   barangay?: string;
   municipality?: string;
   landmark?: string;
+  deliveryFee?: number | string;
   discountTotal?: number;
   payment: {
     methodId: string;

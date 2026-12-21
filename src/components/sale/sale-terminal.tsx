@@ -7,6 +7,7 @@ import { Camera, Check, Minus, Plus, ScanLine, Search, Trash2, X } from "lucide-
 import { ScanCamera } from "@/components/scan-camera";
 import { Button } from "@/components/ui/button";
 import { formatPeso, roundMoney } from "@/lib/domain/costing";
+import { parseCustomerDeliveryFee } from "@/lib/domain/delivery";
 import { OVERRIDE_REASONS } from "@/lib/domain/pricing";
 import { completeSaleAction, lookupSaleCodeAction } from "@/lib/pos/actions";
 import type {
@@ -70,6 +71,7 @@ export function SaleTerminal({
   const [barangay, setBarangay] = useState("");
   const [municipality, setMunicipality] = useState("");
   const [landmark, setLandmark] = useState("");
+  const [deliveryFee, setDeliveryFee] = useState("");
   const [discount, setDiscount] = useState("0");
   const [methodId, setMethodId] = useState(methods[0]?.id ?? "");
   const [amountTouched, setAmountTouched] = useState(false);
@@ -176,7 +178,10 @@ export function SaleTerminal({
     }, 0),
   );
   const discountNumber = Number(discount) || 0;
-  const total = roundMoney(Math.max(0, subtotal - discountNumber));
+  const parsedDeliveryFee = parseCustomerDeliveryFee(deliveryFee);
+  const deliveryFeeValue =
+    fulfillment === "delivery" && parsedDeliveryFee.ok ? parsedDeliveryFee.value : 0;
+  const total = roundMoney(Math.max(0, subtotal - discountNumber) + deliveryFeeValue);
   const effectiveAmount = amountTouched ? amountReceived : String(total);
   const changePreview =
     Number(effectiveAmount) >= total ? roundMoney(Number(effectiveAmount) - total) : 0;
@@ -244,6 +249,10 @@ export function SaleTerminal({
         setError("Complete the recipient name, mobile, street, barangay and municipality for delivery.");
         return;
       }
+      if (!parsedDeliveryFee.ok) {
+        setError(parsedDeliveryFee.error);
+        return;
+      }
     }
     setSubmitting(true);
     setError(null);
@@ -269,6 +278,7 @@ export function SaleTerminal({
       barangay: fulfillment === "delivery" ? barangay.trim() : undefined,
       municipality: fulfillment === "delivery" ? municipality.trim() : undefined,
       landmark: fulfillment === "delivery" ? landmark.trim() || undefined : undefined,
+      deliveryFee: fulfillment === "delivery" ? deliveryFee.trim() : undefined,
       discountTotal: discountNumber,
       payment: {
         methodId,
@@ -296,6 +306,7 @@ export function SaleTerminal({
     setBarangay("");
     setMunicipality("");
     setLandmark("");
+    setDeliveryFee("");
   }
 
   if (result?.ok) {
@@ -647,6 +658,12 @@ export function SaleTerminal({
                 className="h-10 w-28 rounded-lg border border-input bg-background px-2 text-right text-sm"
               />
             </label>
+            {fulfillment === "delivery" ? (
+              <div className="mt-2 flex justify-between">
+                <span className="text-muted-foreground">Delivery fee</span>
+                <span>{formatPeso(deliveryFeeValue)}</span>
+              </div>
+            ) : null}
             <div className="mt-2 flex justify-between text-base font-semibold">
               <span>Total</span>
               <span>{formatPeso(total)}</span>
@@ -773,10 +790,30 @@ export function SaleTerminal({
                     aria-label="Landmark"
                     className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:col-span-2 sm:text-sm"
                   />
+                  <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground sm:col-span-2">
+                    Customer delivery fee ₱ *
+                    <input
+                      value={deliveryFee}
+                      onChange={(event) => {
+                        setDeliveryFee(event.target.value);
+                        setAmountTouched(false);
+                      }}
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="e.g. 150 (enter 0 for free delivery)"
+                      aria-label="Customer delivery fee"
+                      className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base text-foreground sm:text-sm"
+                    />
+                    <span className="text-[11px] text-muted-foreground">
+                      Required for delivery; enter 0 only for free delivery. The rider fee is a shop
+                      cost and is set later on the order.
+                    </span>
+                  </label>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  The sale creates a confirmed delivery order and sets the shelf code. Delivery fee
-                  is set later on the order; payment now covers the items total.
+                  The sale creates a confirmed delivery order and sets the shelf code. Payment now
+                  covers the total including the customer delivery fee.
                 </p>
               </div>
             ) : null}

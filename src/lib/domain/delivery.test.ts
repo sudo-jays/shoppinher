@@ -6,6 +6,7 @@ import {
   normalizePlateNo,
   paidStubMessage,
   parseCoordinates,
+  parseCustomerDeliveryFee,
   payoutTotal,
   riderPayoutBlockReason,
   type RiderPayoutCandidate,
@@ -59,6 +60,28 @@ describe("rider payout rules", () => {
     expect(paidStubMessage({ paidAt: null, paidBy: null })).toBe(
       "PAID on an unknown date by staff",
     );
+  });
+});
+
+describe("customer delivery fee validation", () => {
+  it("accepts explicit positive and zero fees with centavo rounding", () => {
+    expect(parseCustomerDeliveryFee("150")).toEqual({ ok: true, value: 150 });
+    expect(parseCustomerDeliveryFee(" 120.456 ")).toEqual({ ok: true, value: 120.46 });
+    expect(parseCustomerDeliveryFee("0")).toEqual({ ok: true, value: 0 });
+    expect(parseCustomerDeliveryFee(75)).toEqual({ ok: true, value: 75 });
+  });
+
+  it("rejects blank, negative and non-numeric fees", () => {
+    for (const raw of ["", "   ", null, undefined]) {
+      const result = parseCustomerDeliveryFee(raw);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatch(/customer delivery fee/i);
+    }
+    for (const raw of ["-1", "-0.01", "abc", "Infinity", "NaN"]) {
+      const result = parseCustomerDeliveryFee(raw);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error).toMatch(/valid customer delivery fee/i);
+    }
   });
 });
 

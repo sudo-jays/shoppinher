@@ -6,6 +6,32 @@ import { formatManilaDateTime } from "./format";
 export type RiderPayStatus = "unpaid" | "paid";
 export type PayoutMode = "on_the_spot" | "end_of_day";
 
+export type CustomerDeliveryFeeResult =
+  | { ok: true; value: number }
+  | { ok: false; error: string };
+
+/**
+ * FR-DLV-02 / D-55: the customer delivery fee must be explicitly entered when a
+ * delivery order is created or the fee is set. Blank is never treated as 0;
+ * an explicit 0 is allowed only when free delivery is intended.
+ */
+export function parseCustomerDeliveryFee(
+  raw: string | number | null | undefined,
+): CustomerDeliveryFeeResult {
+  const text = raw === null || raw === undefined ? "" : String(raw).trim();
+  if (!text) {
+    return {
+      ok: false,
+      error: "Enter the customer delivery fee (enter 0 for free delivery).",
+    };
+  }
+  const value = Number(text);
+  if (!Number.isFinite(value) || value < 0) {
+    return { ok: false, error: "Enter a valid customer delivery fee (0 or more)." };
+  }
+  return { ok: true, value: roundMoney(value) };
+}
+
 export const PAYOUT_MODE_LABELS: Record<PayoutMode, string> = {
   on_the_spot: "On the spot",
   end_of_day: "End of day",

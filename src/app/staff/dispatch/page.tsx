@@ -37,6 +37,7 @@ interface DispatchRow {
   rider_fee: string | null;
   rider_fee_status: string | null;
   rider_fee_proposed: string | null;
+  delivery_fee_status: string;
   rider_fee_note: string | null;
   cod_amount: string | null;
   delivery_status: string | null;
@@ -88,7 +89,7 @@ export default async function DispatchBoardPage({
   const [rowsResult, slotsResult, ridersResult] = await Promise.all([
     query<DispatchRow>(
       `select o.id as order_id, o.order_no, o.shelf_no, o.status as order_status,
-              o.payment_status, o.balance, o.rider_collect_due,
+              o.payment_status, o.balance, o.rider_collect_due, o.delivery_fee_status,
               to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
               o.recipient_name, o.recipient_mobile, c.full_name as buyer_name,
               d.id as delivery_id, d.control_no, d.carrier_type, d.rider_id,
@@ -378,6 +379,12 @@ export default async function DispatchBoardPage({
                               {row.rider_fee_note ? ` · “${row.rider_fee_note}”` : ""}. Approve
                               below or set a different fee.
                             </p>
+                            {row.delivery_fee_status === "pending" ? (
+                              <p className="mt-1 font-medium text-warning">
+                                Customer delivery fee is pending — approving also sets the customer
+                                fee to this amount.
+                              </p>
+                            ) : null}
                             <form action={approveRiderFeeAction} className="mt-2">
                               <input type="hidden" name="order_id" value={row.order_id} />
                               <input type="hidden" name="return_to" value={currentQuery} />

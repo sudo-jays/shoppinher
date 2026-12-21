@@ -8,6 +8,7 @@ import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { query, withTransaction } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { extractScanCode } from "@/lib/domain/codes";
+import { parseCustomerDeliveryFee } from "@/lib/domain/delivery";
 import { roundMoney, variantUnitCost, type RecipeLine } from "@/lib/domain/costing";
 import { isValidIsoDate } from "@/lib/domain/format";
 import {
@@ -197,6 +198,7 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
   let barangay: string | null = null;
   let municipality: string | null = null;
   let landmark: string | null = null;
+  let deliveryFee = 0;
   if (isDeliveryInput) {
     recipientName = (input.recipientName ?? "").trim() || null;
     const rawRecipientMobile = (input.recipientMobile ?? "").trim();
@@ -212,6 +214,9 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
     if (!addressLine) return { ok: false, error: "Street address is required for delivery." };
     if (!barangay) return { ok: false, error: "Barangay is required for delivery." };
     if (!municipality) return { ok: false, error: "Municipality/city is required for delivery." };
+    const customerFee = parseCustomerDeliveryFee(input.deliveryFee);
+    if (!customerFee.ok) return { ok: false, error: customerFee.error };
+    deliveryFee = customerFee.value;
   }
 
   try {
@@ -418,10 +423,10 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         `insert into orders (
            order_no, branch_id, source, customer_id, status, payment_status,
            fulfillment_type, fulfillment_date, slot_id, recipient_name, recipient_mobile,
-           discount_total, delivery_fee_status, min_payment_required, tracking_token,
+           discount_total, delivery_fee, delivery_fee_status, min_payment_required, tracking_token,
            confirmed_at, completed_at, created_by
-         ) values ($1,$2,'walk_in',$3,$4,'unpaid',$5,$6,$7,$8,$9,$10,$11,0,$12,
-           now(), case when $4 = 'completed' then now() else null end, $13)
+         ) values ($1,$2,'walk_in',$3,$4,'unpaid',$5,$6,$7,$8,$9,$10,$11,$12,0,$13,
+           now(), case when $4 = 'completed' then now() else null end, $14)
          returning id`,
         [
           orderNo,
@@ -434,7 +439,8 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
           recipientName,
           recipientMobile,
           roundMoney(discountTotal),
-          isDeliveryInput ? "pending" : "not_applicable",
+          isDeliveryInput ? deliveryFee : 0,
+          isDeliveryInput ? "set" : "not_applicable",
           trackingToken,
           session.userId,
         ],

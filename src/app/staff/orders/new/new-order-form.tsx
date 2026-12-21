@@ -50,6 +50,7 @@ interface OrderDraft {
   landmark: string;
   lat: string;
   lng: string;
+  deliveryFee: string;
   cardMessage: string;
   specialInstructions: string;
   internalNotes: string;
@@ -106,6 +107,7 @@ export function NewOrderForm({
     landmark: "",
     lat: "",
     lng: "",
+    deliveryFee: "",
     cardMessage: "",
     specialInstructions: "",
     internalNotes: "",
@@ -149,8 +151,13 @@ export function NewOrderForm({
     }, 0),
   );
   const discount = Number(draft.discountTotal) || 0;
-  const total = roundMoney(Math.max(0, subtotal - discount));
   const isDelivery = draft.fulfillmentType === "delivery";
+  const parsedDeliveryFee = Number(draft.deliveryFee);
+  const deliveryFee =
+    isDelivery && draft.deliveryFee.trim() !== "" && Number.isFinite(parsedDeliveryFee)
+      ? roundMoney(Math.max(0, parsedDeliveryFee))
+      : 0;
+  const total = roundMoney(Math.max(0, subtotal - discount) + deliveryFee);
 
   function setField<K extends keyof OrderDraft>(key: K, value: OrderDraft[K]) {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -409,6 +416,24 @@ export function NewOrderForm({
                       className={FIELD}
                     />
                   </label>
+                  <label className="flex min-w-0 flex-col gap-1 sm:col-span-2">
+                    <span className={LABEL}>Customer delivery fee ₱ *</span>
+                    <input
+                      name="delivery_fee"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={draft.deliveryFee}
+                      onChange={(event) => setField("deliveryFee", event.target.value)}
+                      placeholder="e.g. 150 (enter 0 for free delivery)"
+                      required
+                      className={FIELD}
+                    />
+                    <span className="text-[11px] text-muted-foreground">
+                      Required for delivery. Enter 0 only for free delivery. The rider fee is a shop
+                      cost and is set separately on the order.
+                    </span>
+                  </label>
                   <div className="min-w-0 rounded-xl border border-border/70 bg-background p-3 sm:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className={LABEL}>
@@ -467,8 +492,8 @@ export function NewOrderForm({
                   </div>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Delivery fee stays pending until staff sets it on the order. Address is saved
-                  with the delivery record.
+                  The customer delivery fee is added to the order total now. Address is saved with
+                  the delivery record.
                 </p>
               </div>
             ) : (
@@ -730,15 +755,16 @@ export function NewOrderForm({
                   className="h-10 w-28 rounded-lg border border-input bg-background px-2 text-right text-sm"
                 />
               </label>
+              {isDelivery ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Delivery fee</dt>
+                  <dd>{formatPeso(deliveryFee)}</dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-3 border-t border-border pt-2 text-base font-semibold">
-                <dt>Items total</dt>
+                <dt>Total</dt>
                 <dd>{formatPeso(total)}</dd>
               </div>
-              {isDelivery ? (
-                <p className="text-xs text-muted-foreground">
-                  Delivery fee is set later by staff — total will update when the fee is set.
-                </p>
-              ) : null}
             </dl>
 
             <Button type="submit" className="mt-4 min-h-12 w-full text-base" disabled={isPending}>

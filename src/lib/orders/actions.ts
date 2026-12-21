@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 
 import { hasAdminAccess, normalizeEmail } from "@/lib/domain/access";
 import { extractScanCode } from "@/lib/domain/codes";
-import { parseCoordinates } from "@/lib/domain/delivery";
+import { parseCoordinates, parseCustomerDeliveryFee } from "@/lib/domain/delivery";
 import { isValidIsoDate } from "@/lib/domain/format";
 import { roundMoney, variantUnitCost, type RecipeLine } from "@/lib/domain/costing";
 import {
@@ -91,6 +91,7 @@ export async function createOrderAction(
   const specialInstructions = str(formData, "special_instructions") || null;
   const internalNotes = str(formData, "internal_notes") || null;
   const discountTotal = Number(str(formData, "discount_total") || "0");
+  let deliveryFee = 0;
 
   if (!["facebook", "phone", "walk_in", "other"].includes(source)) {
     return err("Choose a valid order source.");
@@ -149,6 +150,9 @@ export async function createOrderAction(
     deliveryBarangay = barangay;
     deliveryMunicipality = municipality;
     deliveryLandmark = landmark;
+    const customerFee = parseCustomerDeliveryFee(str(formData, "delivery_fee"));
+    if (!customerFee.ok) return err(customerFee.error);
+    deliveryFee = customerFee.value;
   }
   if (!Number.isFinite(discountTotal) || discountTotal < 0) {
     return err("Discount must be 0 or more.");
@@ -265,8 +269,8 @@ export async function createOrderAction(
            delivery_fee_status, other_charges, min_payment_required, tracking_token,
            confirmed_at, internal_notes, fb_conversation_url, created_by
          ) values (
-           $1,$2,$3,$4,'confirmed','unpaid',$5,$6,$7,$8,$9,$10,$11,$12,0,$13,0,0,$14,
-           now(),$15,$16,$17
+           $1,$2,$3,$4,'confirmed','unpaid',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,0,$15,
+           now(),$16,$17,$18
          ) returning id`,
         [
           orderNo,
@@ -281,7 +285,8 @@ export async function createOrderAction(
           cardMessage,
           specialInstructions,
           roundMoney(discountTotal),
-          fulfillmentType === "delivery" ? "pending" : "not_applicable",
+          fulfillmentType === "delivery" ? deliveryFee : 0,
+          fulfillmentType === "delivery" ? "set" : "not_applicable",
           trackingToken,
           internalNotes,
           fbUrl,
@@ -656,7 +661,7 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const orderId = str(formData, "order_id");
   const back = `/staff/orders/${orderId}`;
-  const customerFee = Number(str(formData, "delivery_fee"));
+  const customerFeeResult = parseCustomerDeliveryFee(str(formData, "delivery_fee"));
   const riderFeeRaw = str(formData, "rider_fee");
   let riderFee: number | null = null;
   if (riderFeeRaw !== "") {
@@ -665,7 +670,8 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
     riderFee = roundMoney(parsed);
   }
   if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
-  if (!Number.isFinite(customerFee) || customerFee < 0) fail(back, "Enter a valid delivery fee.");
+  if (!customerFeeResult.ok) fail(back, customerFeeResult.error);
+  const customerFee = customerFeeResult.value;
 
   try {
     await withTransaction(async (client) => {
@@ -755,11 +761,19 @@ export async function approveRiderFeeAction(formData: FormData): Promise<void> {
   );
   if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   let approvedFee = 0;
+  let feePromoted = false;
   try {
-    approvedFee = await withTransaction(async (client) => {
+    const result = await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId });
-      const orderResult = await client.query<{ branch_id: string }>(
-        `select branch_id from orders where id = $1`,
+      const orderResult = await client.query<{
+        branch_id: string;
+        delivery_fee_status: string;
+        delivery_rider_fee_status: string | null;
+      }>(
+        `select o.branch_id, o.delivery_fee_status, d.rider_fee_status as delivery_rider_fee_status
+           from orders o
+           left join deliveries d on d.order_id = o.id
+          where o.id = $1`,
         [orderId],
       );
       const order = orderResult.rows[0];
@@ -767,19 +781,31 @@ export async function approveRiderFeeAction(formData: FormData): Promise<void> {
       if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
         throw new Error("You do not have access to this order's branch.");
       }
-      const result = await client.query<{ rider_fee: string }>(
+      const approved = await client.query<{ rider_fee: string }>(
         `select rider_fee from public.staff_approve_rider_fee($1, $2)`,
         [orderId, session.userId],
       );
-      return Number(result.rows[0]?.rider_fee ?? 0);
+      return {
+        fee: Number(approved.rows[0]?.rider_fee ?? 0),
+        promoted:
+          order.delivery_fee_status === "pending" &&
+          order.delivery_rider_fee_status !== "accepted",
+      };
     });
+    approvedFee = result.fee;
+    feePromoted = result.promoted;
   } catch (error) {
     fail(back, dbErrorMessage(error, "Could not approve the rider fee."));
   }
   revalidatePath(back);
   revalidatePath(`/staff/orders/${orderId}`);
   revalidatePath("/staff/dispatch");
-  done(back, `Rider fee ₱${approvedFee.toFixed(2)} approved.`);
+  done(
+    back,
+    feePromoted
+      ? `Rider fee ₱${approvedFee.toFixed(2)} approved and customer delivery fee set to ₱${approvedFee.toFixed(2)}.`
+      : `Rider fee ₱${approvedFee.toFixed(2)} approved.`,
+  );
 }
 
 export async function setDeliveryCarrierAction(formData: FormData): Promise<void> {
