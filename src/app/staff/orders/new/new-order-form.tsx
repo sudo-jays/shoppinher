@@ -5,6 +5,12 @@ import { useActionState, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  evaluateSlotCapacity,
+  slotCapacityKey,
+  slotCapacityWarning,
+  type CapacityRuleMap,
+} from "@/lib/domain/capacity";
 import { formatPeso, roundMoney } from "@/lib/domain/costing";
 import { lineTotal, OVERRIDE_REASONS } from "@/lib/domain/pricing";
 import { createOrderAction, type CreateOrderState } from "@/lib/orders/actions";
@@ -68,6 +74,7 @@ export function NewOrderForm({
   slots,
   today,
   initialVariantId,
+  capacity,
 }: {
   branchId: string;
   branchLabel: string;
@@ -75,6 +82,7 @@ export function NewOrderForm({
   slots: SlotOption[];
   today: string;
   initialVariantId?: string | null;
+  capacity: CapacityRuleMap;
 }) {
   const initialVariant =
     variants.find((variant) => variant.id === initialVariantId) ?? variants[0];
@@ -158,6 +166,15 @@ export function NewOrderForm({
       ? roundMoney(Math.max(0, parsedDeliveryFee))
       : 0;
   const total = roundMoney(Math.max(0, subtotal - discount) + deliveryFee);
+  const capacitySnapshot = draft.slotId
+    ? capacity[slotCapacityKey(draft.fulfillmentDate, draft.slotId)]
+    : undefined;
+  const capacityWarning = slotCapacityWarning(
+    evaluateSlotCapacity(
+      capacitySnapshot?.maxOrders ?? null,
+      capacitySnapshot?.currentCount ?? 0,
+    ),
+  );
 
   function setField<K extends keyof OrderDraft>(key: K, value: OrderDraft[K]) {
     setDraft((prev) => ({ ...prev, [key]: value }));
@@ -348,6 +365,15 @@ export function NewOrderForm({
                 </select>
               </label>
             </div>
+
+            {capacityWarning ? (
+              <p
+                role="status"
+                className="mt-3 rounded-xl border border-warning/40 bg-warning/15 px-3 py-2 text-sm font-medium text-warning"
+              >
+                {capacityWarning}
+              </p>
+            ) : null}
 
             {isDelivery ? (
               <div className="mt-4 rounded-xl border border-border bg-muted/40 p-3">

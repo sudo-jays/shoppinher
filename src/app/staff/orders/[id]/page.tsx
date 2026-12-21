@@ -18,6 +18,7 @@ import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusForms } from "@/components/order/order-status-forms";
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireWorkingBranch } from "@/lib/auth/session";
+import { loadCapacityMap } from "@/lib/capacity/data";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { formatPeso } from "@/lib/domain/costing";
@@ -37,12 +38,12 @@ import {
   approveRiderFeeAction,
   confirmCashPaymentAction,
   recordPaymentAction,
-  reassignOrderScheduleAction,
   requestBalanceAction,
   setDeliveryCarrierAction,
   setDeliveryFeeAction,
 } from "@/lib/orders/actions";
 import { cn } from "@/lib/utils";
+import { ScheduleForm } from "./schedule-form";
 
 export const instant = false;
 
@@ -199,6 +200,7 @@ export default async function StaffOrderViewPage({
     ridersResult,
     deliveryProofsResult,
     deliveryRemittancesResult,
+    capacity,
   ] = await Promise.all([
       query<{
         id: string;
@@ -296,6 +298,7 @@ export default async function StaffOrderViewPage({
           limit 5`,
         [order.delivery_id],
       ),
+      loadCapacityMap(order.branch_id),
     ]);
   const deliveryProofs = deliveryProofsResult.rows;
   const deliveryRemittances = deliveryRemittancesResult.rows;
@@ -973,50 +976,13 @@ export default async function StaffOrderViewPage({
                     Fulfillment type is locked once the order is dispatched or completed.
                   </p>
                 )}
-                <form
-                  action={reassignOrderScheduleAction}
-                  className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-3"
-                >
-                  <input type="hidden" name="order_id" value={order.id} />
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    Fulfillment date
-                    <input
-                      name="fulfillment_date"
-                      type="date"
-                      defaultValue={order.fulfillment_date}
-                      required
-                      className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    Delivery / pickup time
-                    <select
-                      name="slot_id"
-                      defaultValue={order.slot_id ?? ""}
-                      required
-                      className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
-                    >
-                      {slotsResult.rows.map((slot) => (
-                        <option key={slot.id} value={slot.id}>
-                          {slot.label.toLowerCase() === "open time"
-                            ? slot.label
-                            : `${slot.letter} · ${slot.label}`}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="flex items-end">
-                    <button
-                      type="submit"
-                      className="min-h-10 w-full rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
-                    >
-                      Save schedule
-                    </button>
-                  </div>
-                  <p className="text-xs text-muted-foreground sm:col-span-3">
-                    Changing the date or slot reassigns the shelf code and flags the tag outdated.
-                  </p>
-                </form>
+                <ScheduleForm
+                  orderId={order.id}
+                  currentDate={order.fulfillment_date}
+                  currentSlotId={order.slot_id ?? ""}
+                  slots={slotsResult.rows}
+                  capacity={capacity}
+                />
 
                 {fulfillmentType === "delivery" ? (
                   <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">

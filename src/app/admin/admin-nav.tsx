@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   BarChart3,
   Boxes,
+  CalendarDays,
   ClipboardCheck,
   LayoutDashboard,
   Package,
@@ -57,6 +58,13 @@ export function AdminNav({
       show: isMaterials,
     },
     { href: "/admin/riders", label: "Riders", icon: Truck, exact: false, show: isOwner },
+    {
+      href: "/admin/capacity",
+      label: "Capacity",
+      icon: CalendarDays,
+      exact: false,
+      show: isOwner,
+    },
     {
       href: "/admin/checklists",
       label: "Checklists",

@@ -69,6 +69,12 @@ export default async function SettingsPage({
           >
             Rider registry
           </Link>
+          <Link
+            href="/admin/capacity"
+            className="inline-flex h-10 items-center rounded-lg border border-border px-4 font-medium hover:bg-muted"
+          >
+            Slot capacity
+          </Link>
         </CardContent>
       </Card>
 

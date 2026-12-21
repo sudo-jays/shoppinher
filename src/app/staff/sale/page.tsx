@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import { SaleTerminal } from "@/components/sale/sale-terminal";
 import { requireWorkingBranch } from "@/lib/auth/session";
+import { loadCapacityMap } from "@/lib/capacity/data";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { loadSaleData } from "@/lib/pos/data";
 
@@ -15,7 +16,7 @@ export default async function StaffSalePage({
   const { staff, branch } = await requireWorkingBranch();
   if (!hasAdminAccess(staff.roles)) redirect("/staff");
   const params = await searchParams;
-  const data = await loadSaleData();
+  const [data, capacity] = await Promise.all([loadSaleData(), loadCapacityMap(branch.id)]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -32,6 +33,7 @@ export default async function StaffSalePage({
         slots={data.slots}
         methods={data.methods}
         today={data.today}
+        capacity={capacity}
         initialScanCode={typeof params.scan === "string" ? params.scan : undefined}
       />
     </div>

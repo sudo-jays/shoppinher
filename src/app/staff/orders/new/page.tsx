@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireWorkingBranch } from "@/lib/auth/session";
+import { loadCapacityMap } from "@/lib/capacity/data";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { NewOrderForm } from "./new-order-form";
@@ -23,7 +24,7 @@ export default async function NewOrderPage({
       ? params.variant
       : null;
 
-  const [variantsResult, slotsResult, todayResult] = await Promise.all([
+  const [variantsResult, slotsResult, todayResult, capacity] = await Promise.all([
     query<{
       id: string;
       price: string;
@@ -48,6 +49,7 @@ export default async function NewOrderPage({
     query<{ today: string }>(
       `select to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') as today`,
     ),
+    loadCapacityMap(branch.id),
   ]);
 
   const variants = variantsResult.rows.map((row) => ({
@@ -91,6 +93,7 @@ export default async function NewOrderPage({
               slots={slots}
               today={today}
               initialVariantId={prefillVariant}
+              capacity={capacity}
             />
           )}
         </CardContent>

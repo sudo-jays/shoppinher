@@ -5,6 +5,7 @@ import {
   Banknote,
   BarChart3,
   Boxes,
+  CalendarDays,
   ClipboardCheck,
   ClipboardList,
   HandCoins,
@@ -163,6 +164,13 @@ export default async function AdminHomePage() {
       label: "Riders",
       description: "Rider registry, plates, default fees & photos",
       icon: Truck,
+      show: isOwner,
+    },
+    {
+      href: "/admin/capacity",
+      label: "Slot capacity",
+      description: "Optional max orders per branch, date and time slot",
+      icon: CalendarDays,
       show: isOwner,
     },
     {

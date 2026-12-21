@@ -6,6 +6,12 @@ import { Camera, Check, Minus, Plus, ScanLine, Search, Trash2, X } from "lucide-
 
 import { ScanCamera } from "@/components/scan-camera";
 import { Button } from "@/components/ui/button";
+import {
+  evaluateSlotCapacity,
+  slotCapacityKey,
+  slotCapacityWarning,
+  type CapacityRuleMap,
+} from "@/lib/domain/capacity";
 import { formatPeso, roundMoney } from "@/lib/domain/costing";
 import { parseCustomerDeliveryFee } from "@/lib/domain/delivery";
 import { OVERRIDE_REASONS } from "@/lib/domain/pricing";
@@ -43,6 +49,7 @@ export function SaleTerminal({
   slots,
   methods,
   today,
+  capacity,
   initialScanCode,
 }: {
   layout: "mobile" | "desktop";
@@ -51,6 +58,7 @@ export function SaleTerminal({
   slots: SaleSlotOption[];
   methods: SalePaymentMethodOption[];
   today: string;
+  capacity: CapacityRuleMap;
   initialScanCode?: string;
 }) {
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -201,6 +209,19 @@ export function SaleTerminal({
     : roundMoney(Math.max(total - numericReceived, 0));
   const changePreview = paymentResolution.ok ? paymentResolution.change : 0;
   const isTakeaway = fulfillment === "takeaway";
+  const capacitySnapshot =
+    fulfillment !== "takeaway" && slotId
+      ? capacity[slotCapacityKey(pickupDate || today, slotId)]
+      : undefined;
+  const capacityWarning =
+    fulfillment !== "takeaway"
+      ? slotCapacityWarning(
+          evaluateSlotCapacity(
+            capacitySnapshot?.maxOrders ?? null,
+            capacitySnapshot?.currentCount ?? 0,
+          ),
+        )
+      : null;
 
   const searchQuery = search.trim().toLowerCase();
   const filteredVariants = searchQuery
@@ -763,6 +784,7 @@ export function SaleTerminal({
             </div>
 
             {fulfillment !== "takeaway" ? (
+              <>
               <div className="grid min-w-0 grid-cols-2 gap-2">
                 <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
                   {fulfillment === "delivery" ? "Delivery date" : "Pickup date"}
@@ -791,6 +813,15 @@ export function SaleTerminal({
                   </select>
                 </label>
               </div>
+              {capacityWarning ? (
+                <p
+                  role="status"
+                  className="rounded-xl border border-warning/40 bg-warning/15 px-3 py-2 text-sm font-medium text-warning"
+                >
+                  {capacityWarning}
+                </p>
+              ) : null}
+              </>
             ) : null}
 
             <input
