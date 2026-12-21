@@ -96,8 +96,11 @@ begin
   if v_count <> 16 then
     raise exception 'D60 TEST: multi-role staff expected 16 items, got %', v_count;
   end if;
-  select round(avg(completed_pct), 2) into v_pct from public.checklist_runs
-   where branch_id = v_branch and user_id = v_multi and run_date = v_date;
+  select round((count(*) filter (where ri.checked_at is not null)) * 100.0 / count(*), 2)
+    into v_pct
+    from public.checklist_run_items ri
+    join public.checklist_runs r on r.id = ri.run_id
+   where r.branch_id = v_branch and r.user_id = v_multi and r.run_date = v_date;
   if v_pct <> 12.5 then
     raise exception 'D60 TEST: multi-role combined progress expected 12.5%%, got %', v_pct;
   end if;
