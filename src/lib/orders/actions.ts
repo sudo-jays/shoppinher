@@ -964,11 +964,11 @@ export async function changeOrderFulfillmentAction(
              fulfillment_type = 'delivery',
              recipient_name = $2,
              recipient_mobile = $3,
-             delivery_fee = case when $5 then 0 else delivery_fee end,
-             delivery_fee_status = case when $5 then 'pending' else delivery_fee_status end,
-             tag_outdated = case when $5 then true else tag_outdated end
+             delivery_fee = case when $4 then 0 else delivery_fee end,
+             delivery_fee_status = case when $4 then 'pending' else delivery_fee_status end,
+             tag_outdated = case when $4 then true else tag_outdated end
            where id = $1`,
-          [orderId, recipientNameRaw, recipientMobile, addressLine, changed],
+          [orderId, recipientNameRaw, recipientMobile, changed],
         );
         await client.query(
           `insert into deliveries (
