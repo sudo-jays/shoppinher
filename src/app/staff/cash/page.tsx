@@ -132,8 +132,8 @@ export default async function StaffCashHomePage() {
 
       <section aria-label="Cash at a glance" className="grid gap-3 sm:grid-cols-2">
         {canManage ? (
-          <Card>
-            <CardContent className="flex flex-col gap-1.5">
+          <Card className="min-w-0">
+            <CardContent className="flex min-w-0 flex-col gap-1.5">
               <p className="text-xs font-medium text-muted-foreground">Cash drawer</p>
               <p
                 className={cn(
@@ -145,16 +145,16 @@ export default async function StaffCashHomePage() {
               </p>
               {openSession ? (
                 <>
-                  <p className="text-sm font-medium">
+                  <p className="break-words text-sm font-medium">
                     Expected cash: {formatPeso(Number(openSession.expected_cash))}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="break-words text-xs text-muted-foreground">
                     Opened {formatManilaDateTime(openSession.opened_at)} by{" "}
                     {openSession.opened_by_name ?? "staff"}
                   </p>
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">
+                <p className="break-words text-xs text-muted-foreground">
                   {lastClosed
                     ? `Last closed ${
                         lastClosed.closed_at
@@ -168,8 +168,8 @@ export default async function StaffCashHomePage() {
           </Card>
         ) : null}
 
-        <Card>
-          <CardContent className="flex flex-col gap-1.5">
+        <Card className="min-w-0">
+          <CardContent className="flex min-w-0 flex-col gap-1.5">
             <p className="text-xs font-medium text-muted-foreground">
               {canManage ? "My advances" : "Waiting for my acknowledgement"}
             </p>
@@ -187,12 +187,12 @@ export default async function StaffCashHomePage() {
                   ? `${data.pendingCount} waiting`
                   : "None"}
             </p>
-            <p className="text-sm font-medium">
+            <p className="break-words text-sm font-medium">
               {canManage
                 ? `Your advance balance: ${formatPeso(data.myBalance)}`
                 : `My advance balance: ${formatPeso(data.myBalance)}`}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="break-words text-xs text-muted-foreground">
               {data.pendingCount > 0
                 ? "Acknowledge or dispute entries where you are the counter-party."
                 : "Staff advances minus repayments, excluding voided entries."}
@@ -201,16 +201,16 @@ export default async function StaffCashHomePage() {
         </Card>
       </section>
 
-      <section>
+      <section className="min-w-0">
         <h2 className="text-base font-semibold">What do you need to do?</h2>
-        <div className="mt-2 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+        <div className="mt-2 grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4 lg:gap-4">
           {actions.map((action) => {
             const Icon = action.icon;
             return (
               <Link
                 key={action.href}
                 href={action.href}
-                className="group flex min-h-[128px] flex-col rounded-2xl border border-border bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md lg:min-h-[150px]"
+                className="group flex min-h-[128px] min-w-0 flex-col rounded-2xl border border-border bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md lg:min-h-[150px]"
               >
                 <span
                   className={cn(
@@ -222,14 +222,14 @@ export default async function StaffCashHomePage() {
                 >
                   <Icon className="size-5" aria-hidden="true" />
                 </span>
-                <span className="mt-3 flex items-center gap-1 text-base font-semibold leading-tight">
-                  {action.label}
+                <span className="mt-3 flex min-w-0 items-start gap-1 text-base font-semibold leading-tight">
+                  <span className="min-w-0 break-words">{action.label}</span>
                   <ChevronRight
-                    className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                    className="mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
                     aria-hidden="true"
                   />
                 </span>
-                <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+                <span className="mt-0.5 block break-words text-xs leading-snug text-muted-foreground">
                   {action.description}
                 </span>
               </Link>

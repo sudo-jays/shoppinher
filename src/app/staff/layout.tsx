@@ -22,7 +22,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         canAdmin={canAdmin}
       />
       <StaffDesktopNav canSell={canSell} canTransfer={canTransfer} />
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 py-4 pb-24 lg:max-w-6xl lg:px-6 lg:py-6 lg:pb-10 print:max-w-none print:p-0">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col px-4 py-4 pb-[calc(6rem+env(safe-area-inset-bottom,0px))] lg:max-w-6xl lg:px-6 lg:py-6 lg:pb-10 print:max-w-none print:p-0">
         {children}
       </main>
       <PortalBottomNav canSell={canSell} />

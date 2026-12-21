@@ -1,6 +1,7 @@
 import { CheckCircle2, HandCoins } from "lucide-react";
 
 import { AdvanceStatusBadge } from "@/components/cash/advance-status-badge";
+import { Badge } from "@/components/ui/badge";
 import {
   CASH_DANGER_BTN,
   CASH_FIELD,
@@ -62,10 +63,10 @@ export default async function MyAdvancesPage({
 
       <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
 
-      <Card>
-        <CardContent className="flex flex-col gap-1.5">
+      <Card className="min-w-0">
+        <CardContent className="flex min-w-0 flex-col gap-1.5">
           <p className="text-sm font-medium text-muted-foreground">Your advance balance</p>
-          <p className="font-heading text-3xl font-semibold tracking-tight">
+          <p className="break-words font-heading text-3xl font-semibold tracking-tight">
             {formatPeso(data.myBalance)}
           </p>
           <p className={CASH_HELPER}>
@@ -99,30 +100,32 @@ export default async function MyAdvancesPage({
                 return (
                   <li
                     key={advance.id}
-                    className="rounded-2xl border border-warning/40 bg-warning/5 p-3.5 text-sm"
+                    className="min-w-0 rounded-2xl border border-warning/40 bg-warning/5 p-3.5 text-sm"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-mono text-xs font-semibold text-brand-plum-strong">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-mono text-xs font-semibold text-brand-plum-strong">
                           {advance.entry_no} · {advance.branch_code}
                         </p>
-                        <p className="mt-0.5 font-semibold">
+                        <p className="mt-0.5 break-words font-semibold">
                           {advanceTypeLabel(advance.type)} · {formatPeso(Number(advance.amount))}
                         </p>
-                        <p className="mt-0.5 text-muted-foreground">{advance.purpose}</p>
-                        <p className={`mt-1 ${CASH_HELPER}`}>
+                        <p className="mt-0.5 break-words text-muted-foreground">
+                          {advance.purpose}
+                        </p>
+                        <p className={`mt-1 break-words ${CASH_HELPER}`}>
                           Recorded by {advance.recorded_by_name ?? "staff"} ·{" "}
                           {formatManilaDateTime(advance.created_at)}
                         </p>
                       </div>
                       {overdue ? (
-                        <p className="shrink-0">
-                          <AdvanceStatusBadge status={advance.status} overdue />
-                        </p>
+                        <span className="shrink-0">
+                          <Badge variant="destructive">Over 24 h</Badge>
+                        </span>
                       ) : null}
                     </div>
-                    <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-start">
-                      <form action={acknowledgeCashAdvanceAction}>
+                    <div className="mt-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
+                      <form action={acknowledgeCashAdvanceAction} className="min-w-0">
                         <input type="hidden" name="advance_id" value={advance.id} />
                         <button type="submit" className={`${CASH_PRIMARY_BTN} w-full sm:w-auto`}>
                           <CheckCircle2 className="size-4" aria-hidden="true" />
@@ -133,7 +136,10 @@ export default async function MyAdvancesPage({
                         <summary className="inline-flex min-h-12 cursor-pointer items-center rounded-xl border border-border bg-background px-4 text-sm font-semibold hover:bg-secondary">
                           Dispute…
                         </summary>
-                        <form action={disputeCashAdvanceAction} className="mt-2 flex flex-col gap-2">
+                        <form
+                          action={disputeCashAdvanceAction}
+                          className="mt-2 flex min-w-0 flex-col gap-2"
+                        >
                           <input type="hidden" name="advance_id" value={advance.id} />
                           <textarea
                             name="note"
@@ -172,17 +178,17 @@ export default async function MyAdvancesPage({
               {recent.map((advance) => (
                 <li
                   key={advance.id}
-                  className="rounded-2xl border border-border bg-card p-3.5 text-sm"
+                  className="min-w-0 rounded-2xl border border-border bg-card p-3.5 text-sm"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-mono text-xs font-semibold text-brand-plum-strong">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-mono text-xs font-semibold text-brand-plum-strong">
                         {advance.entry_no} · {advance.branch_code}
                       </p>
-                      <p className="mt-0.5 font-semibold">
+                      <p className="mt-0.5 break-words font-semibold">
                         {advanceTypeLabel(advance.type)} · {formatPeso(Number(advance.amount))}
                       </p>
-                      <p className="mt-0.5 text-muted-foreground">{advance.purpose}</p>
+                      <p className="mt-0.5 break-words text-muted-foreground">{advance.purpose}</p>
                     </div>
                     <AdvanceStatusBadge status={advance.status} />
                   </div>
@@ -192,12 +198,12 @@ export default async function MyAdvancesPage({
                     </p>
                   ) : null}
                   {advance.dispute_note ? (
-                    <p className="mt-1 text-xs text-destructive">
+                    <p className="mt-1 break-words text-xs text-destructive">
                       Dispute note: {advance.dispute_note}
                     </p>
                   ) : null}
                   {advance.void_reason ? (
-                    <p className={`mt-1 ${CASH_HELPER}`}>
+                    <p className={`mt-1 break-words ${CASH_HELPER}`}>
                       Voided by {advance.voided_by_name ?? "owner"}: {advance.void_reason}
                     </p>
                   ) : null}

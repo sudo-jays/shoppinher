@@ -52,21 +52,21 @@ function RecentExpenses({
                   key={expense.id}
                   className={
                     voided
-                      ? "rounded-2xl border border-border bg-card p-3.5 text-sm opacity-70"
-                      : "rounded-2xl border border-border bg-card p-3.5 text-sm shadow-sm"
+                      ? "min-w-0 rounded-2xl border border-border bg-card p-3.5 text-sm opacity-70"
+                      : "min-w-0 rounded-2xl border border-border bg-card p-3.5 text-sm shadow-sm"
                   }
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words font-semibold">
                         {expense.category_name} · {formatPeso(Number(expense.amount))}
                       </p>
-                      <p className={`mt-0.5 ${CASH_HELPER}`}>
+                      <p className={`break-words ${CASH_HELPER}`}>
                         {formatManilaDate(expense.incurred_on)} · {expense.account_name} ·{" "}
                         {expense.created_by_name ?? "staff"} ·{" "}
                         {formatManilaDateTime(expense.created_at)}
                       </p>
-                      {expense.note ? <p className="mt-1">{expense.note}</p> : null}
+                      {expense.note ? <p className="break-words">{expense.note}</p> : null}
                     </div>
                     {voided ? <Badge variant="outline">Voided</Badge> : null}
                   </div>
@@ -82,7 +82,7 @@ function RecentExpenses({
                     </Link>
                   ) : null}
                   {voided ? (
-                    <p className={`mt-1 ${CASH_HELPER}`}>
+                    <p className={`mt-1 break-words ${CASH_HELPER}`}>
                       Voided by {expense.voided_by_name}
                       {expense.voided_at
                         ? ` on ${formatManilaDateTime(expense.voided_at)}`
@@ -97,7 +97,7 @@ function RecentExpenses({
                       </summary>
                       <form
                         action={voidExpenseAction}
-                        className="mt-2 flex flex-col gap-2 sm:flex-row"
+                        className="mt-2 flex min-w-0 flex-col gap-2 sm:flex-row"
                       >
                         <input type="hidden" name="expense_id" value={expense.id} />
                         <input
@@ -106,7 +106,10 @@ function RecentExpenses({
                           placeholder="Reason for voiding"
                           className={CASH_FIELD}
                         />
-                        <button type="submit" className={`${CASH_DANGER_BTN} sm:w-auto`}>
+                        <button
+                          type="submit"
+                          className={`${CASH_DANGER_BTN} w-full sm:w-auto`}
+                        >
                           Void expense
                         </button>
                       </form>
@@ -174,10 +177,10 @@ export default async function CashExpensePage({
             <form
               action={recordExpenseAction}
               encType="multipart/form-data"
-              className="flex flex-col gap-3"
+              className="flex min-w-0 flex-col gap-3"
             >
               <input type="hidden" name="branch_id" value={branch.id} />
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Category *</span>
                 <select
                   name="category_id"
@@ -192,8 +195,8 @@ export default async function CashExpensePage({
                   ))}
                 </select>
               </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1">
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                <label className="flex min-w-0 flex-col gap-1">
                   <span className={CASH_LABEL}>Amount *</span>
                   <input
                     name="amount"
@@ -206,7 +209,7 @@ export default async function CashExpensePage({
                     className={CASH_FIELD}
                   />
                 </label>
-                <label className="flex flex-col gap-1">
+                <label className="flex min-w-0 flex-col gap-1">
                   <span className={CASH_LABEL}>Date *</span>
                   <input
                     name="incurred_on"
@@ -217,7 +220,7 @@ export default async function CashExpensePage({
                   />
                 </label>
               </div>
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Paid from *</span>
                 <select
                   name="paid_from_account_id"
@@ -255,11 +258,11 @@ export default async function CashExpensePage({
                   </span>
                 )}
               </label>
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Note</span>
                 <input name="note" placeholder="What was it for?" className={CASH_FIELD} />
               </label>
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Receipt photo</span>
                 <input
                   name="receipt"

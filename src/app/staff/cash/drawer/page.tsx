@@ -59,6 +59,7 @@ export default async function CashDrawerPage({
     return amount < 0 ? sum - amount : sum;
   }, 0);
   const suggestedOpening = lastClosed?.counted_cash ? Number(lastClosed.counted_cash) : 0;
+  const cashOutDisplay = cashOut === 0 ? formatPeso(0) : `−${formatPeso(cashOut)}`;
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
@@ -78,7 +79,7 @@ export default async function CashDrawerPage({
       <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
 
       {openSession ? (
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Wallet className="size-4 text-brand-plum" aria-hidden="true" />
@@ -91,29 +92,29 @@ export default async function CashDrawerPage({
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-2xl border border-border bg-background p-3">
+              <div className="min-w-0 rounded-2xl border border-border bg-background p-3">
                 <dt className="text-xs font-medium text-muted-foreground">Starting cash</dt>
-                <dd className="mt-0.5 font-heading text-lg font-semibold">
+                <dd className="mt-0.5 break-words font-heading text-lg font-semibold">
                   {formatPeso(openingCash)}
                 </dd>
               </div>
-              <div className="rounded-2xl border border-border bg-background p-3">
+              <div className="min-w-0 rounded-2xl border border-border bg-background p-3">
                 <dt className="text-xs font-medium text-muted-foreground">Cash in</dt>
-                <dd className="mt-0.5 font-heading text-lg font-semibold text-success">
+                <dd className="mt-0.5 break-words font-heading text-lg font-semibold text-success">
                   {signedPeso(cashIn)}
                 </dd>
               </div>
-              <div className="rounded-2xl border border-border bg-background p-3">
+              <div className="min-w-0 rounded-2xl border border-border bg-background p-3">
                 <dt className="text-xs font-medium text-muted-foreground">Cash out</dt>
-                <dd className="mt-0.5 font-heading text-lg font-semibold">
-                  −{formatPeso(cashOut)}
+                <dd className="mt-0.5 break-words font-heading text-lg font-semibold">
+                  {cashOutDisplay}
                 </dd>
               </div>
-              <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3">
+              <div className="min-w-0 rounded-2xl border border-primary/30 bg-primary/5 p-3">
                 <dt className="text-xs font-medium text-brand-plum-strong">
                   Expected cash in drawer
                 </dt>
-                <dd className="mt-0.5 font-heading text-lg font-semibold text-brand-plum-strong">
+                <dd className="mt-0.5 break-words font-heading text-lg font-semibold text-brand-plum-strong">
                   {formatPeso(expectedCash)}
                 </dd>
               </div>
@@ -138,12 +139,16 @@ export default async function CashDrawerPage({
                         key={movement.id}
                         className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-2.5 text-sm"
                       >
-                        <div className="min-w-0">
-                          <p className="font-semibold">{movementTypeLabel(movement.type)}</p>
+                        <div className="min-w-0 flex-1">
+                          <p className="break-words font-semibold">
+                            {movementTypeLabel(movement.type)}
+                          </p>
                           {description ? (
-                            <p className="text-xs text-muted-foreground">{description}</p>
+                            <p className="break-words text-xs text-muted-foreground">
+                              {description}
+                            </p>
                           ) : null}
-                          <p className={CASH_HELPER}>
+                          <p className={`break-words ${CASH_HELPER}`}>
                             {movement.created_by_name ?? "system"} ·{" "}
                             {formatManilaDateTime(movement.created_at)}
                           </p>
@@ -151,8 +156,8 @@ export default async function CashDrawerPage({
                         <p
                           className={
                             amount >= 0
-                              ? "font-heading text-base font-semibold text-success"
-                              : "font-heading text-base font-semibold"
+                              ? "shrink-0 font-heading text-base font-semibold text-success"
+                              : "shrink-0 font-heading text-base font-semibold"
                           }
                         >
                           {signedPeso(amount)}
@@ -166,11 +171,11 @@ export default async function CashDrawerPage({
 
             <form
               action={closeCashSessionAction}
-              className="flex flex-col gap-3 rounded-2xl border border-border bg-background p-4"
+              className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-background p-4"
             >
               <h2 className="text-sm font-semibold">Count &amp; close drawer</h2>
               <input type="hidden" name="session_id" value={openSession.id} />
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Cash counted at closing *</span>
                 <input
                   name="counted_cash"
@@ -187,7 +192,7 @@ export default async function CashDrawerPage({
                   note is required when it is not zero.
                 </span>
               </label>
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Difference note (required if counted ≠ expected)</span>
                 <textarea
                   name="variance_note"
@@ -229,9 +234,9 @@ export default async function CashDrawerPage({
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <p>No cash drawer is open for {branch.code}. Open one before taking cash.</p>
             </div>
-            <form action={openCashSessionAction} className="flex flex-col gap-3">
+            <form action={openCashSessionAction} className="flex min-w-0 flex-col gap-3">
               <input type="hidden" name="branch_id" value={branch.id} />
-              <label className="flex flex-col gap-1">
+              <label className="flex min-w-0 flex-col gap-1">
                 <span className={CASH_LABEL}>Starting cash counted *</span>
                 <input
                   name="opening_cash"

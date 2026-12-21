@@ -60,16 +60,16 @@ export default async function CashHistoryPage() {
                 return (
                   <li
                     key={session.id}
-                    className="rounded-2xl border border-border bg-card p-3.5 text-sm shadow-sm"
+                    className="min-w-0 rounded-2xl border border-border bg-card p-3.5 text-sm shadow-sm"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-semibold">
                           {session.closed_at
                             ? formatManilaDateTime(session.closed_at)
                             : "Closed session"}
                         </p>
-                        <p className={CASH_HELPER}>
+                        <p className={`break-words ${CASH_HELPER}`}>
                           Opened{" "}
                           {formatManilaDateTime(session.opened_at)} by{" "}
                           {session.opened_by_name ?? "staff"} · Closed by{" "}
@@ -78,32 +78,34 @@ export default async function CashHistoryPage() {
                           {session.movement_count === 1 ? "" : "s"}
                         </p>
                       </div>
-                      <p className={`font-heading text-base font-semibold ${varianceTone}`}>
+                      <p
+                        className={`shrink-0 font-heading text-base font-semibold ${varianceTone}`}
+                      >
                         {signedPeso(variance)}
                       </p>
                     </div>
-                    <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                      <div className="rounded-xl border border-border bg-background p-2.5">
-                        <dt className="text-muted-foreground">Starting cash</dt>
-                        <dd className="mt-0.5 font-semibold">
+                    <dl className="mt-2 grid gap-2 text-xs sm:grid-cols-3">
+                      <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-background p-2.5 sm:flex-col sm:items-start">
+                        <dt className="shrink-0 text-muted-foreground">Starting cash</dt>
+                        <dd className="min-w-0 break-words text-right font-semibold sm:text-left">
                           {formatPeso(Number(session.opening_cash))}
                         </dd>
                       </div>
-                      <div className="rounded-xl border border-border bg-background p-2.5">
-                        <dt className="text-muted-foreground">Expected</dt>
-                        <dd className="mt-0.5 font-semibold">
+                      <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-background p-2.5 sm:flex-col sm:items-start">
+                        <dt className="shrink-0 text-muted-foreground">Expected</dt>
+                        <dd className="min-w-0 break-words text-right font-semibold sm:text-left">
                           {formatPeso(Number(session.expected_cash ?? 0))}
                         </dd>
                       </div>
-                      <div className="rounded-xl border border-border bg-background p-2.5">
-                        <dt className="text-muted-foreground">Counted</dt>
-                        <dd className="mt-0.5 font-semibold">
+                      <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-background p-2.5 sm:flex-col sm:items-start">
+                        <dt className="shrink-0 text-muted-foreground">Counted</dt>
+                        <dd className="min-w-0 break-words text-right font-semibold sm:text-left">
                           {formatPeso(Number(session.counted_cash ?? 0))}
                         </dd>
                       </div>
                     </dl>
                     {session.variance_note ? (
-                      <p className={`mt-2 ${CASH_HELPER}`}>
+                      <p className={`mt-2 break-words ${CASH_HELPER}`}>
                         Variance note: {session.variance_note}
                       </p>
                     ) : null}
@@ -136,11 +138,13 @@ export default async function CashHistoryPage() {
                   return (
                     <li
                       key={row.user_id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-3 text-sm"
+                      className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3.5 py-3 text-sm"
                     >
-                      <div className="min-w-0">
-                        <p className="font-semibold">{row.full_name}</p>
-                        <p className={CASH_HELPER}>{rolesText(row.roles) || "No roles"}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-semibold">{row.full_name}</p>
+                        <p className={`break-words ${CASH_HELPER}`}>
+                          {rolesText(row.roles) || "No roles"}
+                        </p>
                       </div>
                       <p
                         className={

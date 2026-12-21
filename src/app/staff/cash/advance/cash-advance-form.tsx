@@ -37,12 +37,12 @@ export function CashAdvanceForm({
   const noPeople = people.length === 0;
 
   return (
-    <form action={recordCashAdvanceAction} className="flex flex-col gap-4">
+    <form action={recordCashAdvanceAction} className="flex min-w-0 flex-col gap-4">
       <input type="hidden" name="branch_id" value={branchId} />
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset className="flex min-w-0 flex-col gap-2">
         <legend className={CASH_LABEL}>What happened? *</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-2 sm:grid-cols-2">
           {CASH_ADVANCE_TYPES.map((value) => {
             const item = CASH_ADVANCE_TYPE_META[value];
             const selected = type === value;
@@ -51,8 +51,8 @@ export function CashAdvanceForm({
                 key={value}
                 className={
                   selected
-                    ? "flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border-2 border-primary bg-primary/5 px-3 py-2"
-                    : "flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border border-border bg-background px-3 py-2 hover:bg-secondary"
+                    ? "flex min-h-14 min-w-0 cursor-pointer flex-col justify-center rounded-xl border-2 border-primary bg-primary/5 px-3 py-2"
+                    : "flex min-h-14 min-w-0 cursor-pointer flex-col justify-center rounded-xl border border-border bg-background px-3 py-2 hover:bg-secondary"
                 }
               >
                 <input
@@ -63,8 +63,8 @@ export function CashAdvanceForm({
                   onChange={() => setType(value)}
                   className="sr-only"
                 />
-                <span className="text-sm font-semibold">{item.label}</span>
-                <span className="text-xs text-muted-foreground">{item.description}</span>
+                <span className="break-words text-sm font-semibold">{item.label}</span>
+                <span className="break-words text-xs text-muted-foreground">{item.description}</span>
               </label>
             );
           })}
@@ -79,7 +79,7 @@ export function CashAdvanceForm({
         </p>
       ) : (
         <>
-          <label className="flex flex-col gap-1">
+          <label className="flex min-w-0 flex-col gap-1">
             <span className={CASH_LABEL}>
               {meta.counterparty === "owner" ? "Which owner? *" : "Which staff member? *"}
             </span>
@@ -105,8 +105,8 @@ export function CashAdvanceForm({
             </span>
           </label>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1">
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <label className="flex min-w-0 flex-col gap-1">
               <span className={CASH_LABEL}>Amount *</span>
               <input
                 name="amount"
@@ -119,7 +119,7 @@ export function CashAdvanceForm({
                 className={CASH_FIELD}
               />
             </label>
-            <label className="flex flex-col gap-1">
+            <label className="flex min-w-0 flex-col gap-1">
               <span className={CASH_LABEL}>Purpose *</span>
               <input
                 name="purpose"
