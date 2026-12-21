@@ -214,7 +214,7 @@ export async function produceUnitsAction(formData: FormData): Promise<void> {
   const variantId = str(formData, "variant_id");
   const qty = Number(str(formData, "qty"));
   const back = "/staff/display";
-  if (!branchId || !variantId) fail(back, "Choose a variant.");
+  if (!UUID_RE.test(branchId) || !UUID_RE.test(variantId)) fail(back, "Choose a variant.");
   if (!Number.isInteger(qty) || qty < 1 || qty > 200) {
     fail(back, "Quantity must be between 1 and 200.");
   }
@@ -240,7 +240,62 @@ export async function produceUnitsAction(formData: FormData): Promise<void> {
   } catch (error) {
     fail(back, dbErrorMessage(error, "Could not produce display units."));
   }
+  revalidatePath("/staff/display");
+  revalidatePath("/admin/products");
+  revalidatePath("/staff/transfers");
   redirect(`/print/unit-labels?batch=${batchId}&paper=half`);
+}
+
+export async function recordCountedStockAction(formData: FormData): Promise<void> {
+  const session = await getSession();
+  if (!session) redirect("/login");
+  const branchId = str(formData, "branch_id");
+  const variantId = str(formData, "variant_id");
+  const type = str(formData, "type");
+  const rawQty = str(formData, "qty");
+  const reason = str(formData, "reason") || null;
+  const back = "/staff/display";
+
+  if (!UUID_RE.test(branchId)) fail(back, "Missing branch.");
+  if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
+    fail(back, "You do not have access to that branch.");
+  }
+  if (!UUID_RE.test(variantId)) fail(back, "Choose an add-on product.");
+  if (!["receive", "produce", "waste", "return", "adjust"].includes(type)) {
+    fail(back, "Choose a counted stock action.");
+  }
+  const qty = Number(rawQty);
+  if (!rawQty || !Number.isFinite(qty) || qty === 0) {
+    fail(back, "Enter a quantity (not zero).");
+  }
+  if (type !== "adjust" && qty < 0) {
+    fail(back, "Quantity must be greater than 0.");
+  }
+  if (type === "waste" && !reason) fail(back, "Enter a reason for wastage.");
+  if (type === "adjust" && !reason) fail(back, "Enter a reason for the adjustment.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId, branchId });
+      await client.query(
+        `select public.record_counted_stock_movement($1, $2, $3, $4, $5, $6)`,
+        [branchId, variantId, type, Math.round(qty * 1000) / 1000, reason, session.userId],
+      );
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not update counted stock."));
+  }
+  revalidatePath("/staff/display");
+  revalidatePath("/admin/products");
+  revalidatePath("/staff/transfers");
+  done(
+    back,
+    type === "waste"
+      ? "Wastage recorded."
+      : type === "adjust"
+        ? "Counted stock adjusted."
+        : "Counted stock updated.",
+  );
 }
 
 export async function createTransferAction(formData: FormData): Promise<void> {

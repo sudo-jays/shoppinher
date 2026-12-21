@@ -14,7 +14,6 @@ import {
   Settings,
   ShoppingCart,
   Store,
-  Tags,
   Truck,
   Users,
   Wallet,
@@ -133,16 +132,9 @@ export default async function AdminHomePage() {
     },
     {
       href: "/admin/products",
-      label: "Catalog",
-      description: "Categories, products, variants, recipes & images",
+      label: "Catalog & labels",
+      description: "Products, variants, recipes, stock & generic SKU labels",
       icon: Package,
-      show: isOwner,
-    },
-    {
-      href: "/admin/products/sku-labels",
-      label: "SKU labels",
-      description: "Generate generic tracked label batches & printing",
-      icon: Tags,
       show: isOwner || isMaterials,
     },
     {

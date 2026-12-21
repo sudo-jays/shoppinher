@@ -731,7 +731,8 @@ export default async function QrResolverPage({
      from product_variants v
      join products p on p.id = v.product_id
      join categories c on c.id = p.category_id
-     where v.is_active and p.status = 'active'
+     where v.is_active and p.status = 'active' and p.is_addon = false
+       and exists (select 1 from recipe_items ri where ri.variant_id = v.id)
      order by c.sort_order, p.name, v.sort_order, v.variant_no`,
   );
 
@@ -742,18 +743,20 @@ export default async function QrResolverPage({
         <ScanLine className="size-4" aria-hidden="true" />
         Unassigned generic SKU label
       </div>
-      <h1 className="font-heading text-2xl font-semibold">Which bouquet is this?</h1>
+      <h1 className="font-heading text-2xl font-semibold">Assign this label</h1>
       <p className="text-sm text-muted-foreground">
-        Label <span className="font-mono font-semibold">{label.code}</span> will be linked to the
-        product you choose and added to inventory at{" "}
-        <span className="font-medium">{branch.code}</span>.
+        Choose the product/variant for label{" "}
+        <span className="font-mono font-semibold">{label.code}</span>. Assigning consumes the
+        recipe materials from <span className="font-medium">{branch.code}</span> stock and adds 1
+        serialized unit to product inventory.
       </p>
 
       <Card>
         <CardContent className="pt-4">
           {variantsResult.rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No active products yet. Ask the owner to activate products in the catalog first.
+              No active products with recipes yet. Ask the owner to activate a product and add
+              its recipe in the Catalog first.
             </p>
           ) : (
             <form action={assignSkuLabelAction} className="flex flex-col gap-3">
@@ -779,7 +782,7 @@ export default async function QrResolverPage({
                 type="submit"
                 className="min-h-12 rounded-lg bg-primary px-4 text-base font-medium text-primary-foreground hover:bg-primary-hover"
               >
-                Assign &amp; add to inventory
+                Assign label &amp; make 1 unit
               </button>
             </form>
           )}

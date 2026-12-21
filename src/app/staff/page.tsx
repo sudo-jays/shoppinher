@@ -101,8 +101,8 @@ export default async function StaffHomePage() {
     },
     {
       href: "/staff/display",
-      label: "Make display",
-      description: "Produce & label display pieces",
+      label: "Production & stock",
+      description: "Make units, assign labels & see product stock",
       icon: Wrench,
     },
     ...(isMaterials

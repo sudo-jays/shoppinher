@@ -13,7 +13,6 @@ import {
   Settings,
   ShoppingCart,
   Store,
-  Tags,
   Truck,
   Users,
 } from "lucide-react";
@@ -41,11 +40,10 @@ export function AdminNav({
   const items = [
     { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true, show: true },
     { href: "/admin/reports", label: "Reports", icon: BarChart3, exact: false, show: isOwner },
-    { href: "/admin/products", label: "Catalog", icon: Package, exact: false, show: isOwner },
     {
-      href: "/admin/products/sku-labels",
-      label: "SKU labels",
-      icon: Tags,
+      href: "/admin/products",
+      label: "Catalog",
+      icon: Package,
       exact: false,
       show: isOwner || isMaterials,
     },

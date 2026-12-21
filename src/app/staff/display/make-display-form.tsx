@@ -23,7 +23,9 @@ export function MakeDisplayForm({
   const [variantId, setVariantId] = useState(variants[0]?.id ?? "");
   const [qty, setQty] = useState("1");
   const variant = variants.find((v) => v.id === variantId);
-  const quantity = Math.max(0, Number(qty) || 0);
+  const numericQty = Number(qty);
+  const quantity = Math.max(0, Number.isFinite(numericQty) ? numericQty : 0);
+  const qtyValid = Number.isInteger(numericQty) && numericQty >= 1 && numericQty <= 200;
   const shortfalls =
     variant?.recipe.filter((item) => item.onHand < item.qty * quantity) ?? [];
 
@@ -88,7 +90,11 @@ export function MakeDisplayForm({
               );
             })}
           </ul>
-          {shortfalls.length > 0 ? (
+          {!qtyValid ? (
+            <p className="mt-2 text-xs font-medium text-destructive">
+              Enter a whole quantity from 1 to 200.
+            </p>
+          ) : shortfalls.length > 0 ? (
             <p className="mt-2 text-xs font-medium text-destructive">
               Not enough materials on hand for this quantity.
             </p>
@@ -97,7 +103,11 @@ export function MakeDisplayForm({
       ) : null}
 
       <div>
-        <Button type="submit" className="min-h-12 px-5" disabled={variants.length === 0}>
+        <Button
+          type="submit"
+          className="min-h-12 px-5"
+          disabled={variants.length === 0 || !qtyValid || shortfalls.length > 0}
+        >
           Make units &amp; print labels
         </Button>
       </div>

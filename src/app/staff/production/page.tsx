@@ -89,7 +89,7 @@ export default async function ProductionPage() {
           href="/staff/display"
           className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-4 text-sm font-medium"
         >
-          Make display pieces
+          Production &amp; stock
         </Link>
       </div>
 

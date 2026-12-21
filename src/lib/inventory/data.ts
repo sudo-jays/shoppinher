@@ -233,3 +233,173 @@ export async function loadForecastData(
     };
   });
 }
+
+export interface ProductionVariantStock {
+  variantId: string;
+  productId: string;
+  productName: string;
+  variantName: string;
+  sku: string;
+  categoryCode: string;
+  isAddon: boolean;
+  price: number;
+  unitCost: number;
+  inStockUnits: number;
+  inTransitUnits: number;
+  producedToday: number;
+  producedTotal: number;
+  soldUnits: number;
+  wastedUnits: number;
+  countedOnHand: number;
+}
+
+export interface RecentProductionUnit {
+  id: string;
+  unitCode: string;
+  labelCode: string | null;
+  productName: string;
+  variantName: string;
+  sku: string;
+  status: string;
+  unitCost: string;
+  producedAt: Date | string;
+  producedByName: string | null;
+}
+
+export interface ProductionInventoryData {
+  variants: ProductionVariantStock[];
+  recentUnits: RecentProductionUnit[];
+  unassignedLabelCount: number;
+  totals: {
+    inStockUnits: number;
+    producedToday: number;
+    countedOnHand: number;
+  };
+}
+
+/** D-65: production/stock inventory for one branch (serialized + counted). */
+export async function loadProductionInventory(
+  branchId: string,
+): Promise<ProductionInventoryData> {
+  const [variantsResult, recentResult, labelResult] = await Promise.all([
+    query<{
+      variant_id: string;
+      product_id: string;
+      product_name: string;
+      variant_name: string;
+      sku: string;
+      category_code: string;
+      is_addon: boolean;
+      price: string;
+      unit_cost: string;
+      in_stock_units: number;
+      in_transit_units: number;
+      produced_today: number;
+      produced_total: number;
+      sold_units: number;
+      wasted_units: number;
+      counted_on_hand: string;
+    }>(
+      `select v.id as variant_id, p.id as product_id, p.name as product_name,
+              v.name as variant_name, v.sku, c.code as category_code, p.is_addon,
+              v.price,
+              round(case
+                when p.is_addon then coalesce(v.manual_unit_cost, 0) + coalesce(v.misc_cost, 0)
+                else coalesce((
+                  select sum(ri.quantity * m.unit_cost)
+                  from recipe_items ri join materials m on m.id = ri.material_id
+                  where ri.variant_id = v.id
+                ), 0) + coalesce(v.misc_cost, 0)
+              end, 2)::text as unit_cost,
+              coalesce(us.in_stock_units, 0)::int as in_stock_units,
+              coalesce(us.in_transit_units, 0)::int as in_transit_units,
+              coalesce(us.produced_today, 0)::int as produced_today,
+              coalesce(us.produced_total, 0)::int as produced_total,
+              coalesce(us.sold_units, 0)::int as sold_units,
+              coalesce(us.wasted_units, 0)::int as wasted_units,
+              coalesce(cs.on_hand, 0)::text as counted_on_hand
+       from product_variants v
+       join products p on p.id = v.product_id
+       join categories c on c.id = p.category_id
+       left join lateral (
+         select count(*) filter (where pu.status = 'in_stock') as in_stock_units,
+                count(*) filter (where pu.status = 'in_transit') as in_transit_units,
+                count(*) filter (
+                  where (pu.produced_at at time zone 'Asia/Manila')::date =
+                        (now() at time zone 'Asia/Manila')::date
+                ) as produced_today,
+                count(*) as produced_total,
+                count(*) filter (where pu.status = 'sold') as sold_units,
+                count(*) filter (where pu.status = 'wasted') as wasted_units
+         from product_units pu
+         where pu.branch_id = $1 and pu.variant_id = v.id
+       ) us on true
+       left join lateral (
+         select coalesce(sum(fm.qty), 0) as on_hand
+         from finished_movements fm
+         where fm.branch_id = $1
+           and fm.variant_id = v.id
+           and fm.product_unit_id is null
+       ) cs on true
+       where v.is_active and p.status = 'active'
+       order by c.sort_order, p.name, v.sort_order, v.variant_no`,
+      [branchId],
+    ),
+    query<RecentProductionUnit>(
+      `select pu.id, pu.unit_code,
+              sl.code as label_code,
+              p.name as product_name, v.name as variant_name, v.sku,
+              pu.status, pu.unit_cost, pu.produced_at,
+              sp.full_name as produced_by_name
+       from product_units pu
+       join product_variants v on v.id = pu.variant_id
+       join products p on p.id = v.product_id
+       left join sku_labels sl
+         on sl.product_unit_id = pu.id and sl.status = 'assigned'
+       left join staff_profiles sp on sp.user_id = pu.produced_by
+       where pu.branch_id = $1
+       order by pu.produced_at desc, pu.created_at desc
+       limit 30`,
+      [branchId],
+    ),
+    query<{ count: number }>(
+      `select count(*)::int as count from sku_labels where status = 'unassigned'`,
+    ),
+  ]);
+
+  const variants: ProductionVariantStock[] = variantsResult.rows.map((row) => ({
+    variantId: row.variant_id,
+    productId: row.product_id,
+    productName: row.product_name,
+    variantName: row.variant_name,
+    sku: row.sku,
+    categoryCode: row.category_code,
+    isAddon: row.is_addon,
+    price: Number(row.price),
+    unitCost: Number(row.unit_cost),
+    inStockUnits: row.in_stock_units,
+    inTransitUnits: row.in_transit_units,
+    producedToday: row.produced_today,
+    producedTotal: row.produced_total,
+    soldUnits: row.sold_units,
+    wastedUnits: row.wasted_units,
+    countedOnHand: Number(row.counted_on_hand),
+  }));
+
+  return {
+    variants,
+    recentUnits: recentResult.rows,
+    unassignedLabelCount: labelResult.rows[0]?.count ?? 0,
+    totals: {
+      inStockUnits: variants
+        .filter((variant) => !variant.isAddon)
+        .reduce((sum, variant) => sum + variant.inStockUnits, 0),
+      producedToday: variants
+        .filter((variant) => !variant.isAddon)
+        .reduce((sum, variant) => sum + variant.producedToday, 0),
+      countedOnHand: variants
+        .filter((variant) => variant.isAddon)
+        .reduce((sum, variant) => sum + variant.countedOnHand, 0),
+    },
+  };
+}

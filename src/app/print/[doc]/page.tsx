@@ -199,7 +199,7 @@ export default async function PrintDocPage({
       ? "/staff/display"
       : "/staff/production"
     : batchFilter
-      ? "/admin/products/sku-labels"
+      ? "/admin/products#labels"
       : productFilter
         ? `/admin/products/${productFilter}`
         : "/admin/products";
