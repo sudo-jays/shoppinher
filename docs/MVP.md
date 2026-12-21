@@ -36,6 +36,8 @@ Target dates from DESIGN §15: Phase 1 live and rehearsed by **Feb 7, 2027**; on
 ### MVP-3 — Peak readiness (Phase 1B)
 **Scope:** FR-INV-04/06/09/11, FR-ORD-09/14, FR-POS-02 (units), FR-DLV-01/04..14 (staff + rider portal/remittance, D-52), FR-FIN-01..06, FR-STF-*, FR-RPT-01..03; DESIGN §16.2 steps 13–18 (display units/transfers, riders/dispatch/payouts/rider portal, cash sessions/advances, checklists, dashboard/forecast/capacity/purchases, rehearsal seed).
 
+**Progress:** dashboard + daily sales link + cash session report (step 17a, D-62) done 2026-12-21; purchases/forecast (17b), slot capacity (17c), and rehearsal (18) remain.
+
 **Done when:** Valentine's rehearsal passes in DESIGN §15 — 200 seeded orders across 2 branches and 4 batches, bulk print, dispatch, pay riders both ways, transfer units to POP1, close both cash sessions with 0 unexplained variance.
 
 ## Post-MVP (do not start early)
@@ -58,4 +60,4 @@ Target dates from DESIGN §15: Phase 1 live and rehearsed by **Feb 7, 2027**; on
 3. Read the FR IDs and tables in DESIGN for that module only.
 4. Follow [AGENTS.md](../AGENTS.md) workflow and Definition of Done; update the handoff when finished.
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-21.

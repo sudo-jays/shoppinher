@@ -14,6 +14,28 @@ export type OrderStatus =
   | "cancelled"
   | "expired";
 
+/** Orders still in the operational pipeline (not completed, cancelled or expired). */
+export const ACTIVE_ORDER_STATUSES: readonly OrderStatus[] = [
+  "quote_pending",
+  "quoted",
+  "awaiting_payment",
+  "confirmed",
+  "in_production",
+  "ready",
+  "out_for_delivery",
+];
+
+/** Dashboard display order, from newest quote to fulfillment. */
+export const DASHBOARD_ORDER_STATUSES: readonly OrderStatus[] = [
+  "confirmed",
+  "in_production",
+  "ready",
+  "out_for_delivery",
+  "awaiting_payment",
+  "quoted",
+  "quote_pending",
+];
+
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   quote_pending: "Quote pending",
   quoted: "Quoted",

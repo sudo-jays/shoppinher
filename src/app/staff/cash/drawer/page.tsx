@@ -13,25 +13,18 @@ import {
   signedPeso,
 } from "@/components/cash/styles";
 import { closeCashSessionAction, openCashSessionAction } from "@/lib/cash/actions";
-import { loadDrawerData, type CashMovementView } from "@/lib/cash/data";
+import { loadDrawerData } from "@/lib/cash/data";
 import { hasAdminAccess } from "@/lib/domain/access";
-import { computeExpectedCash, movementTypeLabel } from "@/lib/domain/cash";
+import {
+  computeExpectedCash,
+  describeCashMovement,
+  movementTypeLabel,
+  summarizeCashMovements,
+} from "@/lib/domain/cash";
 import { formatPeso } from "@/lib/domain/costing";
 import { formatManilaDateTime } from "@/lib/domain/format";
 
 export const instant = false;
-
-function movementDescription(movement: CashMovementView): string {
-  if (movement.expense_category || movement.expense_note) {
-    return [movement.expense_category, movement.expense_note].filter(Boolean).join(" · ");
-  }
-  if (movement.advance_entry_no) {
-    return [movement.advance_entry_no, movement.advance_purpose].filter(Boolean).join(" · ");
-  }
-  if (movement.payment_no) return movement.payment_no;
-  if (movement.payout_no) return movement.payout_no;
-  return movement.ref_type ?? "";
-}
 
 export default async function CashDrawerPage({
   searchParams,
@@ -50,14 +43,9 @@ export default async function CashDrawerPage({
     openingCash,
     data.movements.map((movement) => ({ amount: movement.amount })),
   );
-  const cashIn = data.movements.reduce((sum, movement) => {
-    const amount = Number(movement.amount);
-    return amount > 0 ? sum + amount : sum;
-  }, 0);
-  const cashOut = data.movements.reduce((sum, movement) => {
-    const amount = Number(movement.amount);
-    return amount < 0 ? sum - amount : sum;
-  }, 0);
+  const summary = summarizeCashMovements(data.movements);
+  const cashIn = summary.totalIn;
+  const cashOut = summary.totalOut;
   const suggestedOpening = lastClosed?.counted_cash ? Number(lastClosed.counted_cash) : 0;
   const cashOutDisplay = cashOut === 0 ? formatPeso(0) : `−${formatPeso(cashOut)}`;
 
@@ -133,7 +121,7 @@ export default async function CashDrawerPage({
                 <ul className="flex flex-col gap-2">
                   {data.movements.map((movement) => {
                     const amount = Number(movement.amount);
-                    const description = movementDescription(movement);
+                    const description = describeCashMovement(movement);
                     return (
                       <li
                         key={movement.id}

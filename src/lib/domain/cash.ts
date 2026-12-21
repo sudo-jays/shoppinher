@@ -260,6 +260,96 @@ export function isAdvanceAcknowledgementOverdue(
   return now.getTime() - created > ADVANCE_ACK_OVERDUE_MS;
 }
 
+export interface CashMovementSummaryGroup {
+  type: string;
+  label: string;
+  count: number;
+  cashIn: number;
+  cashOut: number;
+  net: number;
+}
+
+export interface CashMovementSummary {
+  totalIn: number;
+  totalOut: number;
+  net: number;
+  groups: CashMovementSummaryGroup[];
+}
+
+/**
+ * FR-RPT-03: group session cash movements by type with positive cash-in and
+ * cash-out totals. `cashOut` is a positive magnitude; `net` keeps the sign.
+ */
+export function summarizeCashMovements(
+  movements: readonly { type: string; amount: number | string }[],
+): CashMovementSummary {
+  const map = new Map<
+    string,
+    { count: number; cashIn: number; cashOut: number; net: number }
+  >();
+  for (const movement of movements) {
+    const type = movement.type || "unknown";
+    const amount = movementAmount(movement.amount);
+    const entry = map.get(type) ?? { count: 0, cashIn: 0, cashOut: 0, net: 0 };
+    entry.count += 1;
+    if (amount >= 0) entry.cashIn += amount;
+    else entry.cashOut += -amount;
+    entry.net += amount;
+    map.set(type, entry);
+  }
+
+  const order = Object.keys(CASH_MOVEMENT_TYPE_LABELS);
+  const groups: CashMovementSummaryGroup[] = [...map.entries()]
+    .map(([type, entry]) => ({
+      type,
+      label: movementTypeLabel(type),
+      count: entry.count,
+      cashIn: roundMoney(entry.cashIn),
+      cashOut: roundMoney(entry.cashOut),
+      net: roundMoney(entry.net),
+    }))
+    .sort((a, b) => {
+      const aIndex = order.indexOf(a.type);
+      const bIndex = order.indexOf(b.type);
+      if (aIndex === -1 && bIndex === -1) return a.type.localeCompare(b.type);
+      if (aIndex === -1) return 1;
+      if (bIndex === -1) return -1;
+      return aIndex - bIndex;
+    });
+
+  const totalIn = roundMoney(groups.reduce((sum, group) => sum + group.cashIn, 0));
+  const totalOut = roundMoney(groups.reduce((sum, group) => sum + group.cashOut, 0));
+  return {
+    totalIn,
+    totalOut,
+    net: roundMoney(totalIn - totalOut),
+    groups,
+  };
+}
+
+export interface CashMovementDescriptionFields {
+  expense_category?: string | null;
+  expense_note?: string | null;
+  advance_entry_no?: string | null;
+  advance_purpose?: string | null;
+  payment_no?: string | null;
+  payout_no?: string | null;
+  ref_type?: string | null;
+}
+
+/** Plain-language reference line for a cash movement card (shared by drawer/report). */
+export function describeCashMovement(movement: CashMovementDescriptionFields): string {
+  if (movement.expense_category || movement.expense_note) {
+    return [movement.expense_category, movement.expense_note].filter(Boolean).join(" · ");
+  }
+  if (movement.advance_entry_no) {
+    return [movement.advance_entry_no, movement.advance_purpose].filter(Boolean).join(" · ");
+  }
+  if (movement.payment_no) return movement.payment_no;
+  if (movement.payout_no) return movement.payout_no;
+  return movement.ref_type ?? "";
+}
+
 export function movementTypeLabel(type: string): string {
   return CASH_MOVEMENT_TYPE_LABELS[type] ?? type;
 }

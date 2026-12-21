@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { History, Wallet } from "lucide-react";
+import { ArrowRight, History, Wallet } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -109,6 +110,13 @@ export default async function CashHistoryPage() {
                         Variance note: {session.variance_note}
                       </p>
                     ) : null}
+                    <Link
+                      href={`/staff/cash/history/${session.id}`}
+                      className="mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-sm font-semibold text-brand-plum transition-colors hover:bg-secondary"
+                    >
+                      View session report
+                      <ArrowRight className="size-4" aria-hidden="true" />
+                    </Link>
                   </li>
                 );
               })}

@@ -162,6 +162,11 @@ export interface HistoryData {
   staffBalances: StaffBalanceRow[];
 }
 
+export interface CashSessionReportData {
+  session: CashSessionView;
+  movements: CashMovementView[];
+}
+
 const SESSION_SELECT = `
   cs.id, cs.branch_id, cs.status, cs.opened_at, cs.opening_cash,
   op.full_name as opened_by_name, cs.closed_at, cl.full_name as closed_by_name,
@@ -176,6 +181,20 @@ const ADVANCE_SELECT = `
   ca.reverses_id, rv.entry_no as reverses_entry_no, ca.created_at,
   ca.branch_id, b.code as branch_code, ca.cash_session_id
 `;
+
+const MOVEMENT_SELECT = `
+  select cm.id, cm.type, cm.amount, cm.ref_type, cm.ref_id, cm.created_at,
+         sp.full_name as created_by_name,
+         p.payment_no, rp.payout_no,
+         e.note as expense_note, ec.name as expense_category,
+         ca.entry_no as advance_entry_no, ca.purpose as advance_purpose
+  from cash_movements cm
+  left join staff_profiles sp on sp.user_id = cm.created_by
+  left join payments p on cm.ref_type = 'payment' and p.id = cm.ref_id
+  left join rider_payouts rp on cm.ref_type = 'rider_payout' and rp.id = cm.ref_id
+  left join expenses e on cm.ref_type = 'expense' and e.id = cm.ref_id
+  left join expense_categories ec on ec.id = e.category_id
+  left join cash_advances ca on cm.ref_type = 'cash_advance' and ca.id = cm.ref_id`;
 
 const ADVANCE_FROM = `
   from cash_advances ca
@@ -285,18 +304,7 @@ export async function loadDrawerData(branch: AuthBranch): Promise<DrawerData> {
       [branch.id],
     ),
     query<CashMovementView>(
-      `select cm.id, cm.type, cm.amount, cm.ref_type, cm.ref_id, cm.created_at,
-              sp.full_name as created_by_name,
-              p.payment_no, rp.payout_no,
-              e.note as expense_note, ec.name as expense_category,
-              ca.entry_no as advance_entry_no, ca.purpose as advance_purpose
-       from cash_movements cm
-       left join staff_profiles sp on sp.user_id = cm.created_by
-       left join payments p on cm.ref_type = 'payment' and p.id = cm.ref_id
-       left join rider_payouts rp on cm.ref_type = 'rider_payout' and rp.id = cm.ref_id
-       left join expenses e on cm.ref_type = 'expense' and e.id = cm.ref_id
-       left join expense_categories ec on ec.id = e.category_id
-       left join cash_advances ca on cm.ref_type = 'cash_advance' and ca.id = cm.ref_id
+      `${MOVEMENT_SELECT}
        where cm.session_id = (
          select id from cash_sessions
           where branch_id = $1 and status = 'open'
@@ -415,6 +423,29 @@ export async function loadMyAdvancesData(staff: AuthStaff): Promise<MyAdvancesDa
     loadMyBalance(staff.userId),
   ]);
   return { myAdvances: myAdvancesResult.rows, myBalance };
+}
+
+export async function loadCashSessionReport(
+  branchId: string,
+  sessionId: string,
+): Promise<CashSessionReportData | null> {
+  const sessionResult = await query<CashSessionView>(
+    `select ${SESSION_SELECT}
+     from cash_sessions cs
+     left join staff_profiles op on op.user_id = cs.opened_by
+     left join staff_profiles cl on cl.user_id = cs.closed_by
+     where cs.id = $2 and cs.branch_id = $1`,
+    [branchId, sessionId],
+  );
+  const session = sessionResult.rows[0];
+  if (!session) return null;
+  const movementsResult = await query<CashMovementView>(
+    `${MOVEMENT_SELECT}
+     where cm.session_id = $1
+     order by cm.created_at, cm.id`,
+    [sessionId],
+  );
+  return { session, movements: movementsResult.rows };
 }
 
 export async function loadHistoryData(

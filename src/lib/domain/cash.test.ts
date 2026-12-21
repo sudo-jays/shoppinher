@@ -11,10 +11,12 @@ import {
   checkSessionClose,
   computeCashVariance,
   computeExpectedCash,
+  describeCashMovement,
   isAdvanceAcknowledgementOverdue,
   isCashAdvanceType,
   movementTypeLabel,
   parseMoneyInput,
+  summarizeCashMovements,
   validateAdvanceCounterparty,
   varianceNoteRequired,
 } from "./cash";
@@ -184,5 +186,85 @@ describe("cash advance two-party rules and labels", () => {
     expect(movementTypeLabel("rider_payout")).toBe("Rider payout");
     expect(movementTypeLabel("void")).toBe("Void reversal");
     expect(movementTypeLabel("weird")).toBe("weird");
+  });
+});
+
+describe("cash session movement summary (FR-RPT-03)", () => {
+  it("groups cash-ins and cash-outs by movement type with signed net", () => {
+    const summary = summarizeCashMovements([
+      { type: "sale", amount: "500.00" },
+      { type: "sale", amount: 250.5 },
+      { type: "refund", amount: -100 },
+      { type: "expense", amount: -80.25 },
+      { type: "void", amount: 80.25 },
+      { type: "owner_withdrawal", amount: -200 },
+    ]);
+    expect(summary.totalIn).toBe(830.75);
+    expect(summary.totalOut).toBe(380.25);
+    expect(summary.net).toBe(450.5);
+    expect(summary.groups).toEqual([
+      {
+        type: "sale",
+        label: "Cash sale",
+        count: 2,
+        cashIn: 750.5,
+        cashOut: 0,
+        net: 750.5,
+      },
+      {
+        type: "refund",
+        label: "Cash refund",
+        count: 1,
+        cashIn: 0,
+        cashOut: 100,
+        net: -100,
+      },
+      {
+        type: "expense",
+        label: "Expense",
+        count: 1,
+        cashIn: 0,
+        cashOut: 80.25,
+        net: -80.25,
+      },
+      {
+        type: "owner_withdrawal",
+        label: "Owner takes cash",
+        count: 1,
+        cashIn: 0,
+        cashOut: 200,
+        net: -200,
+      },
+      {
+        type: "void",
+        label: "Void reversal",
+        count: 1,
+        cashIn: 80.25,
+        cashOut: 0,
+        net: 80.25,
+      },
+    ]);
+  });
+
+  it("returns zero totals for an empty session", () => {
+    expect(summarizeCashMovements([])).toEqual({
+      totalIn: 0,
+      totalOut: 0,
+      net: 0,
+      groups: [],
+    });
+  });
+
+  it("describes movement references in plain language", () => {
+    expect(
+      describeCashMovement({ expense_category: "Meals", expense_note: "Lunch" }),
+    ).toBe("Meals · Lunch");
+    expect(
+      describeCashMovement({ advance_entry_no: "CA-1", advance_purpose: "Change fund" }),
+    ).toBe("CA-1 · Change fund");
+    expect(describeCashMovement({ payment_no: "PY-1" })).toBe("PY-1");
+    expect(describeCashMovement({ payout_no: "RP-1" })).toBe("RP-1");
+    expect(describeCashMovement({ ref_type: "adjustment" })).toBe("adjustment");
+    expect(describeCashMovement({})).toBe("");
   });
 });

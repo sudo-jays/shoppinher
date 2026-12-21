@@ -131,30 +131,103 @@ const VERIFIED_PAYMENT_SCOPE = `p.status = 'verified'
   and p.paid_at < (($2::date + 1)::timestamp at time zone 'Asia/Manila')
   and p.branch_id = any($3::uuid[])`;
 
-function emptyReportData(): ReportData {
+function emptyReportSummary(): ReportSummary {
   const metrics = computeProfitMetrics({ grossSales: 0, refunds: 0, cogs: 0 });
   return {
-    summary: {
-      orderCount: 0,
-      unitsSold: 0,
-      grossSales: metrics.grossSales,
-      refunds: metrics.refunds,
-      netSales: metrics.netSales,
-      cogs: metrics.cogs,
-      grossProfit: metrics.grossProfit,
-      grossMarginPct: metrics.grossMarginPct,
-      discounts: 0,
-      itemSales: 0,
-      deliveryFees: 0,
-      riderFees: 0,
-      averageOrderValue: 0,
-    },
+    orderCount: 0,
+    unitsSold: 0,
+    grossSales: metrics.grossSales,
+    refunds: metrics.refunds,
+    netSales: metrics.netSales,
+    cogs: metrics.cogs,
+    grossProfit: metrics.grossProfit,
+    grossMarginPct: metrics.grossMarginPct,
+    discounts: 0,
+    itemSales: 0,
+    deliveryFees: 0,
+    riderFees: 0,
+    averageOrderValue: 0,
+  };
+}
+
+function emptyReportData(): ReportData {
+  return {
+    summary: emptyReportSummary(),
     daily: [],
     bySource: [],
     byCategory: [],
     byPaymentMethod: [],
     topProducts: [],
     overrides: [],
+  };
+}
+
+/** Lightweight summary-only query (same formulas as FR-RPT-02) for dashboard KPIs. */
+export async function loadReportSummary(filters: ReportFilters): Promise<ReportSummary> {
+  if (filters.branchIds.length === 0) return emptyReportSummary();
+  const params = [filters.from, filters.to, filters.branchIds];
+  const [orderSummaryResult, itemSummaryResult, riderSummaryResult, refundSummaryResult] =
+    await Promise.all([
+      query<{
+        order_count: number;
+        gross_sales: string;
+        item_sales: string;
+        discounts: string;
+        delivery_fees: string;
+      }>(
+        `select count(*)::int as order_count,
+                coalesce(sum(o.total), 0)::text as gross_sales,
+                coalesce(sum(o.subtotal), 0)::text as item_sales,
+                coalesce(sum(o.discount_total), 0)::text as discounts,
+                coalesce(sum(case when o.delivery_fee_status = 'set' then o.delivery_fee else 0 end), 0)::text as delivery_fees
+         from orders o
+         where ${COMPLETED_ORDER_SCOPE}`,
+        params,
+      ),
+      query<{ units_sold: string; cogs: string }>(
+        `select coalesce(sum(oi.qty), 0)::text as units_sold,
+                coalesce(sum(oi.unit_cost_snap * oi.qty), 0)::text as cogs
+         from order_items oi
+         join orders o on o.id = oi.order_id
+         where ${COMPLETED_ORDER_SCOPE}`,
+        params,
+      ),
+      query<{ rider_fees: string }>(
+        `select coalesce(sum(d.rider_fee), 0)::text as rider_fees
+         from deliveries d
+         join orders o on o.id = d.order_id
+         where ${COMPLETED_ORDER_SCOPE}`,
+        params,
+      ),
+      query<{ refunds: string }>(
+        `select coalesce(sum(p.amount), 0)::text as refunds
+         from payments p
+         where p.kind = 'refund' and ${VERIFIED_PAYMENT_SCOPE}`,
+        params,
+      ),
+    ]);
+  const orderSummary = orderSummaryResult.rows[0];
+  const itemSummary = itemSummaryResult.rows[0];
+  const orderCount = Number(orderSummary?.order_count ?? 0);
+  const metrics = computeProfitMetrics({
+    grossSales: Number(orderSummary?.gross_sales ?? 0),
+    refunds: Number(refundSummaryResult.rows[0]?.refunds ?? 0),
+    cogs: Number(itemSummary?.cogs ?? 0),
+  });
+  return {
+    orderCount,
+    unitsSold: Number(itemSummary?.units_sold ?? 0),
+    grossSales: metrics.grossSales,
+    refunds: metrics.refunds,
+    netSales: metrics.netSales,
+    cogs: metrics.cogs,
+    grossProfit: metrics.grossProfit,
+    grossMarginPct: metrics.grossMarginPct,
+    discounts: Number(orderSummary?.discounts ?? 0),
+    itemSales: Number(orderSummary?.item_sales ?? 0),
+    deliveryFees: Number(orderSummary?.delivery_fees ?? 0),
+    riderFees: Number(riderSummaryResult.rows[0]?.rider_fees ?? 0),
+    averageOrderValue: averageOrderValue(metrics.netSales, orderCount),
   };
 }
 
