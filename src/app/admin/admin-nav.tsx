@@ -10,6 +10,7 @@ import {
   Settings,
   Store,
   Tags,
+  Truck,
   Users,
 } from "lucide-react";
 
@@ -42,6 +43,7 @@ export function AdminNav({
       show: isOwner || isMaterials,
     },
     { href: "/admin/materials", label: "Materials", icon: Boxes, exact: false, show: isMaterials },
+    { href: "/admin/riders", label: "Riders", icon: Truck, exact: false, show: isOwner },
     { href: "/admin/staff", label: "Staff & access", icon: Users, exact: false, show: isOwner },
     { href: "/admin/settings", label: "Settings", icon: Settings, exact: false, show: isOwner },
     { href: "/admin/audit", label: "Audit log", icon: ScrollText, exact: false, show: isOwner },

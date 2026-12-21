@@ -7,7 +7,9 @@ import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { serverEnv } from "@/lib/env";
 import { PrintButton } from "./print-button";
+import { DeliveryFormPrint } from "./delivery-form-print";
 import { OrderFormPrint } from "./order-form-print";
+import { PayoutSlipPrint } from "./payout-slip-print";
 import { ReceiptPrint } from "./receipt-print";
 import { TagsPrint } from "./tags-print";
 import { TransferSlipPrint } from "./transfer-slip-print";
@@ -83,6 +85,12 @@ export default async function PrintDocPage({
   }
   if (doc === "transfer-slip") {
     return <TransferSlipPrint staff={staff} searchParams={sp} />;
+  }
+  if (doc === "delivery-form") {
+    return <DeliveryFormPrint staff={staff} branch={branch} searchParams={sp} />;
+  }
+  if (doc === "payout-slip") {
+    return <PayoutSlipPrint staff={staff} searchParams={sp} />;
   }
   if (doc !== "sku-labels" && doc !== "unit-labels") notFound();
   const isUnitLabels = doc === "unit-labels";

@@ -21,7 +21,9 @@ import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { formatPeso } from "@/lib/domain/costing";
+import { paidStubMessage, riderPayoutBlockReason } from "@/lib/domain/delivery";
 import { displayName, formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
+import { payRiderAction } from "@/lib/delivery/actions";
 import {
   availableStatusActions,
   canChangeFulfillmentType,
@@ -114,6 +116,20 @@ export default async function StaffOrderViewPage({
     delivery_barangay: string | null;
     delivery_municipality: string | null;
     delivery_landmark: string | null;
+    delivery_id: string | null;
+    delivery_rider_id: string | null;
+    delivery_rider_name: string | null;
+    delivery_rider_plate: string | null;
+    delivery_rider_mobile: string | null;
+    delivery_rider_pay_status: string | null;
+    delivery_rider_payout_id: string | null;
+    delivery_payout_no: string | null;
+    delivery_payout_paid_at: Date | string | null;
+    delivery_paid_by_name: string | null;
+    delivery_paid_by_email: string | null;
+    delivery_cod_amount: string | null;
+    delivery_lat: string | null;
+    delivery_lng: string | null;
   }>(
     `select o.id, o.order_no, o.branch_id, o.source, o.status, o.payment_status,
             o.fulfillment_type, to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
@@ -129,12 +145,23 @@ export default async function StaffOrderViewPage({
             d.courier_ref as delivery_courier_ref, d.control_no as delivery_control_no,
             d.status as delivery_status, d.rider_fee as delivery_rider_fee,
             d.address_line as delivery_address_line, d.barangay as delivery_barangay,
-            d.municipality as delivery_municipality, d.landmark as delivery_landmark
+            d.municipality as delivery_municipality, d.landmark as delivery_landmark,
+            d.id as delivery_id, d.rider_id as delivery_rider_id,
+            r.full_name as delivery_rider_name, r.plate_no as delivery_rider_plate,
+            r.mobile as delivery_rider_mobile,
+            d.rider_pay_status as delivery_rider_pay_status,
+            d.rider_payout_id as delivery_rider_payout_id,
+            rp.payout_no as delivery_payout_no, rp.paid_at as delivery_payout_paid_at,
+            sp.full_name as delivery_paid_by_name, sp.email as delivery_paid_by_email,
+            d.cod_amount as delivery_cod_amount, d.lat as delivery_lat, d.lng as delivery_lng
      from orders o
      join branches b on b.id = o.branch_id
      left join time_slots ts on ts.id = o.slot_id
      left join customers c on c.id = o.customer_id
      left join deliveries d on d.order_id = o.id
+     left join riders r on r.id = d.rider_id
+     left join rider_payouts rp on rp.id = d.rider_payout_id
+     left join staff_profiles sp on sp.user_id = rp.paid_by
      where o.id = $1`,
     [id],
   );
@@ -271,6 +298,27 @@ export default async function StaffOrderViewPage({
   const balance = Number(order.balance);
   const hasVerifiedPayments = payments.some((p) => p.status === "verified");
   const hasCarrier = Boolean(order.delivery_carrier_type);
+  const deliveryCarrierLabel = order.delivery_carrier_type
+    ? order.delivery_carrier_type === "rider"
+      ? [order.delivery_rider_name ?? "Rider", order.delivery_rider_plate]
+          .filter(Boolean)
+          .join(" · ")
+      : [order.delivery_courier_name, order.delivery_courier_ref].filter(Boolean).join(" · ")
+    : null;
+  const riderPaid = order.delivery_rider_pay_status === "paid";
+  const payoutBlockReason =
+    order.delivery_id && !riderPaid
+      ? riderPayoutBlockReason({
+          status: order.delivery_status ?? "pending",
+          carrierType: order.delivery_carrier_type,
+          riderId: order.delivery_rider_id,
+          riderPayStatus: order.delivery_rider_pay_status ?? "unpaid",
+          controlNo: order.delivery_control_no,
+          riderFee: Number(order.delivery_rider_fee ?? 0),
+        })
+      : null;
+  const canPayRider =
+    canManage && Boolean(order.delivery_id) && !riderPaid && !payoutBlockReason;
   const status = order.status as OrderStatus;
   const fulfillmentType = order.fulfillment_type;
   const actions = availableStatusActions({
@@ -344,6 +392,14 @@ export default async function StaffOrderViewPage({
               >
                 Print receipt
               </Link>
+              {order.fulfillment_type === "delivery" && order.delivery_control_no ? (
+                <Link
+                  href={`/print/delivery-form?order=${order.id}`}
+                  className="inline-flex h-10 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
+                >
+                  Delivery form
+                </Link>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -444,9 +500,9 @@ export default async function StaffOrderViewPage({
                     <p className="mt-1 text-muted-foreground">
                       Carrier:{" "}
                       {hasCarrier
-                        ? `${order.delivery_carrier_type} · ${
-                            order.delivery_courier_name ?? "Rider"
-                          }${order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""}`
+                        ? `${order.delivery_carrier_type} · ${deliveryCarrierLabel}${
+                            order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""
+                          }`
                         : "not assigned"}
                     </p>
                   </>
@@ -797,6 +853,8 @@ export default async function StaffOrderViewPage({
                     barangay={order.delivery_barangay}
                     municipality={order.delivery_municipality}
                     landmark={order.delivery_landmark}
+                    lat={order.delivery_lat}
+                    lng={order.delivery_lng}
                   />
                 ) : (
                   <p className="mt-3 rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
@@ -914,9 +972,9 @@ export default async function StaffOrderViewPage({
                       <p className="mt-1 text-xs text-muted-foreground">
                         Current:{" "}
                         {hasCarrier
-                          ? `${order.delivery_carrier_type} · ${
-                              order.delivery_courier_name ?? "Rider"
-                            }${order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""}`
+                          ? `${order.delivery_carrier_type} · ${deliveryCarrierLabel}${
+                              order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""
+                            }`
                           : "not assigned"}
                       </p>
                       <form
@@ -939,7 +997,7 @@ export default async function StaffOrderViewPage({
                           Rider
                           <select
                             name="rider_id"
-                            defaultValue=""
+                            defaultValue={order.delivery_rider_id ?? ""}
                             className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
                           >
                             <option value="">—</option>
@@ -975,6 +1033,93 @@ export default async function StaffOrderViewPage({
                           </button>
                         </div>
                       </form>
+                    </div>
+
+                    <div className="border-t border-border pt-4">
+                      <h3 className="text-sm font-semibold">Delivery form &amp; rider payout</h3>
+                      {order.delivery_id ? (
+                        riderPaid ? (
+                          <div className="mt-2 rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
+                            <p className="font-semibold">
+                              {paidStubMessage({
+                                paidAt: order.delivery_payout_paid_at,
+                                paidBy:
+                                  order.delivery_paid_by_name ?? order.delivery_paid_by_email,
+                              })}
+                            </p>
+                            <p className="mt-0.5 text-xs">
+                              Fee {formatPeso(Number(order.delivery_rider_fee ?? 0))}
+                              {order.delivery_payout_no
+                                ? ` · Payout ${order.delivery_payout_no}`
+                                : ""}
+                            </p>
+                            {order.delivery_rider_payout_id ? (
+                              <Link
+                                href={`/print/payout-slip?payout=${order.delivery_rider_payout_id}`}
+                                className="mt-2 inline-flex min-h-10 items-center rounded-lg border border-success/40 bg-background px-3 text-xs font-semibold text-success"
+                              >
+                                View payout slip
+                              </Link>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="mt-2 flex flex-col gap-2">
+                            <p className="text-xs text-muted-foreground">
+                              Rider fee {formatPeso(Number(order.delivery_rider_fee ?? 0))}
+                              {order.delivery_rider_name
+                                ? ` · ${order.delivery_rider_name}${
+                                    order.delivery_rider_plate
+                                      ? ` (${order.delivery_rider_plate})`
+                                      : ""
+                                  }`
+                                : ""}
+                            </p>
+                            {canPayRider ? (
+                              <form action={payRiderAction}>
+                                <input
+                                  type="hidden"
+                                  name="delivery_id"
+                                  value={order.delivery_id}
+                                />
+                                <input type="hidden" name="mode" value="on_the_spot" />
+                                <input
+                                  type="hidden"
+                                  name="return_to"
+                                  value={`/staff/orders/${order.id}`}
+                                />
+                                <button
+                                  type="submit"
+                                  className="min-h-11 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+                                >
+                                  Pay rider now · {formatPeso(Number(order.delivery_rider_fee ?? 0))}
+                                </button>
+                              </form>
+                            ) : (
+                              <p className="rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-warning">
+                                {payoutBlockReason ??
+                                  "Only an owner or cashier can pay riders."}
+                              </p>
+                            )}
+                          </div>
+                        )
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          No delivery record yet — set the delivery fee or assign a carrier first.
+                        </p>
+                      )}
+                      {order.delivery_control_no ? (
+                        <Link
+                          href={`/print/delivery-form?order=${order.id}`}
+                          className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-border bg-background px-3.5 text-sm font-medium hover:bg-muted"
+                        >
+                          Print delivery form &amp; claim stub
+                        </Link>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Assign a rider or courier to issue the DL control number and print the
+                          delivery form.
+                        </p>
+                      )}
                     </div>
                   </div>
                 ) : null}

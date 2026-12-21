@@ -537,9 +537,10 @@ Login → choose branch → checklist (Opening) → work via Scan/New Sale/Today
 | Cash advance | `CA-YYMMDD-NNN` | `CA-270214-003` | per day |
 | Transfer | `TR-YYMMDD-NNN` | `TR-270213-002` | per day |
 | Generic SKU label | `SL-YYMMDD-NNNN` | `SL-270210-0031` | per day |
+| Rider payout | `RP-YYMMDD-NNN` | `RP-270214-003` | per day |
 
 All counters come from a single Postgres function `next_code(scope, key)` using a row-locked `counters` table — no duplicates under load. Codes are uppercase, digits only after the prefix, recognized by regex:
-`^(SH|DL|PU|PY|CA|TR|SL)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR`, `SL` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
+`^(SH|DL|PU|PY|CA|TR|SL|RP)-\d{6}-\d{n,}$` where *n* is the minimum width above (sequence grows beyond it, never truncates), and SKU `^[A-Z]{2}-\d{4}-\d{2}$` (category codes `SH`, `DL`, `PU`, `PY`, `CA`, `TR`, `SL`, `RP` reserved). Implemented in `src/lib/domain/codes.ts` (format/parse) and SQL `next_code()` (issue).
 
 **Why the batch is not in the Order No. (answer to "should we include a batch number?")**: the Order No. must never change, but an order's date/slot (its batch) can be rescheduled. Instead the **tag** carries the batch (color + letter) and a short **shelf code** (`B-17`) that is unique for that branch and day and is reassigned — with a "Tag outdated → reprint" flag — if the order is rescheduled.
 
@@ -620,6 +621,7 @@ Shop logo, branch address & contact · **"ACKNOWLEDGEMENT RECEIPT — This is no
 ```
 
 - Rider keeps the stub until paid; staff scan the stub QR to pay. The system is the source of truth for paid/unpaid (FR-DLV-09).
+- Scanning an already-paid stub blocks payment and shows **“PAID on <date> by <staff>” in red**; the SQL payout function also rejects double payment.
 - No map pin → Google Maps QR omitted.
 
 ### 9.7 Order form (production copy, half-letter)
@@ -960,8 +962,8 @@ Each job is a systemd timer (or cron entry) on the VM calling a secured `/api/cr
 /t/[token]             tracker
 /my-orders             find my orders (OTP)
 /q/[code]              universal QR resolver
-/staff                 staff portal (all roles): scan, sale, orders (+ full order view), payments, production, display, transfers, checklist, cash, etc.
-/admin                 Admin portal: catalog, SKU labels, materials, staff & access, settings, audit (administrative only)
+/staff                 staff portal (all roles): scan, sale, orders (+ full order view), dispatch, rider payouts, payments, production, display, transfers, checklist, cash, etc.
+/admin                 Admin portal: catalog, SKU labels, materials, riders, staff & access, settings, audit (administrative only)
 /print/[doc]           tag, unit-labels, sku-labels, receipt, order-form, delivery-form, batch-sheet, payout-slip, transfer-slip, paper-form
 /api/cron/*            secured job endpoints
 ```
@@ -1090,7 +1092,7 @@ shoppinher/
 1. Start every session with [docs/AI_HANDOFF.md](AI_HANDOFF.md) and [AGENTS.md](../AGENTS.md); then read the relevant FR IDs and table names here and only the docs you need ([STACK.md](STACK.md), [UI.md](UI.md), [MVP.md](MVP.md)). Cite FR IDs and table names exactly in prompts.
 2. **Schema first**: migration in `db/migrations/` (tables + triggers + functions) → `npm run db:migrate` → domain functions + tests → server actions → UI.
 3. Pure business logic lives in `src/lib/domain/*` with Vitest tests: `codes.ts`, `pricing.ts`, `costing.ts`, `paymentRules.ts`, `statusGates.ts`, `shelf.ts`.
-4. Atomic operations are **SQL functions** called from server-only code (`select * from fn(...)`): `next_code`, `confirm_order`, `set_order_status`, `record_payment`, `verify_payment`, `produce_units`, `complete_sale`, `pay_riders`, `record_cash_advance`, `void_entry`.
+4. Atomic operations are **SQL functions** called from server-only code (`select * from fn(...)`): `next_code`, `confirm_order`, `set_order_status`, `record_payment`, `verify_payment`, `produce_units`, `complete_sale`, `assign_delivery_carrier`, `pay_riders`, `record_cash_advance`, `void_entry`.
 5. Never trust client totals; recompute server-side.
 6. One module per session; finish with tests + a manual check on a phone.
 7. Keep names from the [Glossary](#appendix-c--glossary).
@@ -1178,6 +1180,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | D-46 | **Order view & sale polish (owner review 2026-12-21)**: one single adaptive order-stage pill (`OrderStatusBadge`, labels depend on pickup vs delivery) replaces the duplicated status/production pills; payment state has distinct icon/color pill (`PaymentStatusBadge`) plus separate Balance-requested / Tag-outdated pills. Production progress uses a modern connected stepper with stages adapting to pickup (4) vs delivery (5). Customer & fulfillment details sit above the Production card; fulfillment actions move to a top action group, with Cancel order (and gate overrides) opening an accessible dialog requiring a reason. Public order tracking is implemented at `/t/<token>` (masked contact, payment summary, 4/5-stage flow, balance QR payment methods, Messenger reference instructions) and receipts QR to it. Sale search only shows results after typing, with a **View all products** dialog grid. Navigation uses high-contrast active pills/tabs | Owner review 2026-12-21 |
 | D-45 | **Single staff portal + dedicated Admin portal (no duplicated back office)**: every staff role lands on the adaptive staff portal (`/staff`) — operational work (Scan, Sale/POS, Orders including full order view, Payments, Production, Make display, Transfers) lives only there, with one unified Sale screen (no separate POS route). `/admin` becomes the **Admin portal** holding only administrative functions (Catalog, SKU labels, Materials/materials ledger, Staff & access, Settings, Audit log) and is reached from the staff portal; old `/admin/orders*`, `/admin/payments`, `/admin/pos` URLs redirect to their staff routes. The full order view and quick view are unified into one responsive `/staff/orders/[id]` page with organized cards, a visible production status pill + pipeline, and production actions in their own card. Sign-out moves into a user-name dropdown (with branch/user info and switch-branch link) instead of a standalone header button | Owner review 2026-12-21 |
 | D-44 | **Adaptive staff portal + persistent camera permission**: the staff portal is not a phone layout stretched on desktop — phones keep the bottom tab bar and single-column cards, while `lg` desktop uses a wide container, horizontal section nav, multi-column module/card grids and side-by-side sale terminal. Camera scanning checks the Permissions API before opening the camera: granted permission auto-starts without a prompt; otherwise the user explicitly taps Start camera once, avoiding repeat permission prompts on every mount/navigation | Owner design change 2026-12-21 |
+| D-51 | **Riders, dispatch, delivery forms & rider payouts (MVP-3 step 14)**: rider registry is owner-managed in the Admin portal at `/admin/riders` (name, mobile, plate, optional photo, default fee, active) and riders never log in. The working-branch dispatch board at `/staff/dispatch` groups delivery orders for a date by slot/color and assigns an in-house rider or third-party courier (name, booking ref, fee) through the atomic SQL function `assign_delivery_carrier`, which issues the `DL-YYMMDD-NNN` control number on first assignment and blocks changes after completion or payout. Delivery forms at `/print/delivery-form` (single order or bulk by date/slot) print the delivery copy plus perforated rider claim stub with the DL QR, COD amount, and a Google Maps QR when a lat/lng pin was captured in the order form or fulfillment editor (`Use my location` / manual coordinates; the Leaflet drag-pin UI remains optional enhancement). Rider payouts use `rider_payouts` with new code `RP-YYMMDD-NNN` and atomic SQL `pay_riders`: one delivery on the spot or several end-of-day deliveries for the same rider/branch, only after the delivery is marked delivered; the function marks deliveries paid and rejects double payment (`PAID on <date> by <staff>`), and scans of paid stubs at `/q/DL-…` or `/staff/payouts` show that warning in red with no pay action. Payout action is linked to the branch's open cash session (created in migration `0009` with `cash_movements` append-only guard) and records a negative `rider_payout` movement when a session is open; full cash-session UI/expenses/advances remain step 15. Printable payout slip at `/print/payout-slip` | MVP-3 step 14 implementation 2026-12-21 |
 
 ---
 
@@ -1227,6 +1230,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | 0.17 | 2026-12-21 | New-order workflow refinement (D-48): responsive controlled 4-step order form + sticky summary, draft preserved on validation errors, delivery address/recipient/mobile validation stored on deliveries, date/discount/FB-link validation, fulfillment type change pickup↔delivery with fee reset/tag-outdated/refund-due/audit, Fulfill-from-stock dialog with QR camera/wedge scan + in-stock search, refund ceiling validation |
 | 0.15 | 2026-12-21 | Owner bug fixes/improvements (D-46): single dynamic status pill (no duplicate ProductionStatusBadge), distinct payment/balance/tag pills, modern connected production stepper adapted to pickup/delivery, customer card above production, top action group with cancel/override reason dialogs (removed separate Fulfillment actions card), public tracker `/t/<token>` implemented + receipt tracker QR, sale search-only results + View-all-products dialog, stronger active navigation states |
 | 0.14 | 2026-12-21 | Owner UI/architecture review implemented (D-45): single operational staff portal for all roles; `/admin` reduced to Admin portal (Catalog, SKU labels, Materials, Staff, Settings, Audit only); removed duplicate POS vs New Sale route (unified `/staff/sale`); unified quick view + full order details into one responsive `/staff/orders/[id]` with organized cards, production status pill/pipeline, separate Production card and clearer Start/Mark Ready workflow; prominent production/status pills; user-name dropdown with sign-out; redirects for old back-office URLs; `/staff` landing for owners too |
+| 0.19 | 2026-12-21 | MVP-3 step 14 (D-51): rider registry (`/admin/riders`), dispatch board (`/staff/dispatch`) with rider/courier assignment and bulk delivery forms, `/print/delivery-form` with rider claim stub + DL/Google Maps QRs, rider payouts (`/staff/payouts`, on-the-spot + end-of-day) using atomic SQL `pay_riders`, payout slip, paid-stub QR protection in `/q/DL-…` and scanner, new `RP-YYMMDD-NNN` payout code, migration `20261221000009` (`rider_payouts`, `cash_sessions`/`cash_movements` payout hook, `assign_delivery_carrier`/`pay_riders`), optional map pin lat/lng capture on delivery orders |
 
 ---
 

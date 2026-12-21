@@ -543,3 +543,150 @@
   margin-top: 0.18in;
   font-size: 7.5pt;
 }
+
+/* Delivery form + rider claim stub (DESIGN §9.6): one half-letter per page. */
+.delivery-sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 7.5in;
+  break-after: page;
+  page-break-after: always;
+}
+
+.delivery-sheet:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+
+.delivery-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.045in;
+}
+
+.delivery-copy-title {
+  border-bottom: 0.5pt solid #111111;
+  padding-bottom: 0.02in;
+  text-align: center;
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.delivery-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.08in;
+  border-bottom: 0.5pt solid #999999;
+  padding-bottom: 0.04in;
+}
+
+.delivery-head-text {
+  min-width: 0;
+  font-size: 7.5pt;
+}
+
+.delivery-dl {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.015in;
+  margin-left: auto;
+}
+
+.delivery-dl-code,
+.delivery-stub-code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 7.5pt;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.delivery-head .doc-qr svg,
+.delivery-stub-head .doc-qr svg {
+  width: 0.85in;
+  height: 0.85in;
+  display: block;
+}
+
+.delivery-address-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.08in;
+}
+
+.delivery-address-text {
+  min-width: 0;
+  flex: 1;
+  font-size: 7.5pt;
+}
+
+.delivery-map-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 6pt;
+}
+
+.delivery-map-qr .doc-qr svg {
+  width: 0.65in;
+  height: 0.65in;
+  display: block;
+}
+
+.delivery-items {
+  font-size: 7.5pt;
+  overflow-wrap: anywhere;
+}
+
+.delivery-cod {
+  border: 1pt solid #111111;
+  padding: 0.04in 0.06in;
+  font-size: 8pt;
+}
+
+.delivery-received {
+  margin-top: 0.06in;
+  font-size: 7.5pt;
+}
+
+.delivery-cut {
+  margin: 0.07in 0;
+  border-top: 1pt dashed #555555;
+  padding-top: 0.01in;
+  text-align: center;
+  font-size: 6.5pt;
+  line-height: 1;
+}
+
+.delivery-stub {
+  display: flex;
+  flex-direction: column;
+  gap: 0.035in;
+  font-size: 7.5pt;
+}
+
+.delivery-stub-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.08in;
+}
+
+.delivery-fee {
+  font-size: 8pt;
+}
+
+.delivery-paid-stamp {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+@media print {
+  .delivery-paid-stamp {
+    color: #111111;
+  }
+}

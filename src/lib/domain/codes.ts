@@ -7,7 +7,7 @@
  * reserved transactional prefixes.
  */
 
-export const TRANSACTION_CODE_PREFIXES = ["SH", "DL", "PU", "PY", "CA", "TR", "SL"] as const;
+export const TRANSACTION_CODE_PREFIXES = ["SH", "DL", "PU", "PY", "CA", "TR", "SL", "RP"] as const;
 export type TransactionCodePrefix = (typeof TRANSACTION_CODE_PREFIXES)[number];
 
 export type TransactionCodeKind =
@@ -17,7 +17,8 @@ export type TransactionCodeKind =
   | "payment"
   | "cash_advance"
   | "transfer"
-  | "sku_label";
+  | "sku_label"
+  | "rider_payout";
 
 export interface TransactionCodeFormat {
   kind: TransactionCodeKind;
@@ -33,6 +34,7 @@ export const TRANSACTION_CODE_FORMATS: readonly TransactionCodeFormat[] = [
   { kind: "cash_advance", prefix: "CA", minWidth: 3 },
   { kind: "transfer", prefix: "TR", minWidth: 3 },
   { kind: "sku_label", prefix: "SL", minWidth: 4 },
+  { kind: "rider_payout", prefix: "RP", minWidth: 3 },
 ];
 
 const FORMAT_BY_PREFIX = new Map<TransactionCodePrefix, TransactionCodeFormat>(
@@ -41,7 +43,7 @@ const FORMAT_BY_PREFIX = new Map<TransactionCodePrefix, TransactionCodeFormat>(
 
 const RESERVED_PREFIXES = new Set<string>(TRANSACTION_CODE_PREFIXES);
 
-const TRANSACTION_CODE_RE = /^(SH|DL|PU|PY|CA|TR|SL)-(\d{6})-(\d+)$/;
+const TRANSACTION_CODE_RE = /^(SH|DL|PU|PY|CA|TR|SL|RP)-(\d{6})-(\d+)$/;
 const SKU_RE = /^([A-Z]{2})-(\d{4})-(\d{2})$/;
 const DATE_KEY_RE = /^\d{6}$/;
 

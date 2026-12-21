@@ -10,6 +10,8 @@ const ITEMS = [
   { href: "/staff/scan", label: "Scan", match: (p: string) => p.startsWith("/staff/scan") },
   { href: "/staff/sale", label: "Sale", match: (p: string) => p.startsWith("/staff/sale"), sellOnly: true },
   { href: "/staff/orders", label: "Orders", match: (p: string) => p.startsWith("/staff/orders"), sellOnly: true },
+  { href: "/staff/dispatch", label: "Dispatch", match: (p: string) => p.startsWith("/staff/dispatch"), sellOnly: true },
+  { href: "/staff/payouts", label: "Rider payouts", match: (p: string) => p.startsWith("/staff/payouts"), sellOnly: true },
   { href: "/staff/payments", label: "Payments", match: (p: string) => p.startsWith("/staff/payments"), sellOnly: true },
   { href: "/staff/production", label: "Production", match: (p: string) => p.startsWith("/staff/production") },
   { href: "/staff/display", label: "Make display", match: (p: string) => p.startsWith("/staff/display") },
@@ -34,7 +36,7 @@ export function StaffDesktopNav({
     <div className="hidden border-b border-border bg-background lg:block">
       <nav
         aria-label="Staff portal sections"
-        className="mx-auto flex max-w-6xl items-center gap-1 px-6 py-2"
+        className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-6 py-2"
       >
         {visible.map((item) => {
           const active = item.match(pathname);

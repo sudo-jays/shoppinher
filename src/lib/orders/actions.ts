@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 
 import { hasAdminAccess, normalizeEmail } from "@/lib/domain/access";
 import { extractScanCode } from "@/lib/domain/codes";
+import { parseCoordinates } from "@/lib/domain/delivery";
 import { isValidIsoDate } from "@/lib/domain/format";
 import { roundMoney, variantUnitCost, type RecipeLine } from "@/lib/domain/costing";
 import {
@@ -22,12 +23,17 @@ function str(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
 }
 
+function withParam(path: string, key: string, value: string): string {
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}${key}=${encodeURIComponent(value)}`;
+}
+
 function fail(path: string, message: string): never {
-  redirect(`${path}?error=${encodeURIComponent(message)}`);
+  redirect(withParam(path, "error", message));
 }
 
 function done(path: string, message: string): never {
-  redirect(`${path}?notice=${encodeURIComponent(message)}`);
+  redirect(withParam(path, "notice", message));
 }
 
 async function requireOrderStaff() {
@@ -78,6 +84,8 @@ export async function createOrderAction(
   const barangay = str(formData, "barangay");
   const municipality = str(formData, "municipality");
   const landmark = str(formData, "landmark") || null;
+  const latRaw = str(formData, "lat");
+  const lngRaw = str(formData, "lng");
   const cardMessage = str(formData, "card_message") || null;
   const specialInstructions = str(formData, "special_instructions") || null;
   const internalNotes = str(formData, "internal_notes") || null;
@@ -115,6 +123,8 @@ export async function createOrderAction(
   let deliveryBarangay: string | null = null;
   let deliveryMunicipality: string | null = null;
   let deliveryLandmark: string | null = null;
+  let deliveryLat: number | null = null;
+  let deliveryLng: number | null = null;
 
   if (fulfillmentType === "delivery") {
     if (!recipientNameRaw) return err("Recipient name is required for delivery.");
@@ -126,6 +136,14 @@ export async function createOrderAction(
     if (!addressLine) return err("Street address is required for delivery.");
     if (!barangay) return err("Barangay is required for delivery.");
     if (!municipality) return err("Municipality/city is required for delivery.");
+    const coords = parseCoordinates(latRaw, lngRaw);
+    if (coords === "invalid") {
+      return err("Enter a valid map pin (latitude/longitude) or clear it.");
+    }
+    if (coords) {
+      deliveryLat = coords.lat;
+      deliveryLng = coords.lng;
+    }
     deliveryAddress = addressLine;
     deliveryBarangay = barangay;
     deliveryMunicipality = municipality;
@@ -333,14 +351,17 @@ export async function createOrderAction(
       if (fulfillmentType === "delivery") {
         await client.query(
           `insert into deliveries (
-             order_id, status, address_line, barangay, municipality, landmark, rider_fee, created_by
-           ) values ($1, 'pending', $2, $3, $4, $5, 0, $6)`,
+             order_id, status, address_line, barangay, municipality, landmark,
+             lat, lng, rider_fee, created_by
+           ) values ($1, 'pending', $2, $3, $4, $5, $6, $7, 0, $8)`,
           [
             newOrderId,
             deliveryAddress,
             deliveryBarangay,
             deliveryMunicipality,
             deliveryLandmark,
+            deliveryLat,
+            deliveryLng,
             session.userId,
           ],
         );
@@ -687,64 +708,63 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
 export async function setDeliveryCarrierAction(formData: FormData): Promise<void> {
   const session = await requireOrderStaff();
   const orderId = str(formData, "order_id");
-  const back = `/staff/orders/${orderId}`;
+  const back = safeReturn(
+    str(formData, "return_to"),
+    orderId ? `/staff/orders/${orderId}` : "/staff/orders",
+  );
   const carrierType = str(formData, "carrier_type");
   const courierName = str(formData, "courier_name") || null;
   const courierRef = str(formData, "courier_ref") || null;
   const riderId = str(formData, "rider_id");
+  const riderFeeRaw = str(formData, "rider_fee");
+
   if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   if (!["rider", "courier"].includes(carrierType)) fail(back, "Choose rider or courier.");
   if (carrierType === "courier" && !courierName) fail(back, "Enter the courier name.");
   if (carrierType === "rider" && !UUID_RE.test(riderId)) fail(back, "Choose a rider.");
 
+  let riderFee: number | null = null;
+  if (riderFeeRaw !== "") {
+    const parsedFee = Number(riderFeeRaw);
+    if (!Number.isFinite(parsedFee) || parsedFee < 0) fail(back, "Enter a valid rider fee.");
+    riderFee = roundMoney(parsedFee);
+  }
+
+  let controlNo: string | null = null;
   try {
     await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId });
-      await client.query(
-        `insert into deliveries (order_id, status) values ($1, 'pending')
-         on conflict (order_id) do nothing`,
+      const orderResult = await client.query<{ branch_id: string }>(
+        `select branch_id from orders where id = $1`,
         [orderId],
       );
-      const current = await client.query<{ control_no: string | null }>(
-        `select control_no from deliveries where order_id = $1 for update`,
-        [orderId],
-      );
-      let controlNo = current.rows[0]?.control_no ?? null;
-      if (!controlNo) {
-        const issued = await client.query<{ code: string }>(
-          `select next_code('DL', null, 'DL', 3) as code`,
-        );
-        controlNo = issued.rows[0].code;
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
       }
-      await client.query(
-        `update deliveries set carrier_type = $2, rider_id = $3, courier_name = $4,
-           courier_ref = $5, control_no = $6, status = case when status = 'pending' then 'assigned' else status end
-         where order_id = $1`,
+      const result = await client.query<{ control_no: string | null }>(
+        `select control_no from public.assign_delivery_carrier($1, $2, $3::uuid, $4, $5, $6::numeric, $7)`,
         [
           orderId,
           carrierType,
           carrierType === "rider" ? riderId : null,
           courierName,
           courierRef,
-          controlNo,
-        ],
-      );
-      await client.query(
-        `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
-         values ($1, 'carrier_assigned', $2, $3, 'staff', $4)`,
-        [
-          orderId,
-          carrierType,
-          `${carrierType === "rider" ? `Rider ${riderId}` : courierName} · ${controlNo}`,
+          riderFee,
           session.userId,
         ],
       );
+      controlNo = result.rows[0]?.control_no ?? null;
     });
   } catch (error) {
     fail(back, dbErrorMessage(error, "Could not assign the carrier."));
   }
   revalidatePath(back);
-  done(back, "Carrier assigned.");
+  revalidatePath(`/staff/orders/${orderId}`);
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/dispatch");
+  done(back, `Carrier assigned${controlNo ? ` · ${controlNo}` : ""}.`);
 }
 
 export async function requestBalanceAction(formData: FormData): Promise<void> {
@@ -914,8 +934,12 @@ export async function changeOrderFulfillmentAction(
   const barangay = str(formData, "barangay");
   const municipality = str(formData, "municipality");
   const landmark = str(formData, "landmark") || null;
+  const latRaw = str(formData, "lat");
+  const lngRaw = str(formData, "lng");
 
   let recipientMobile: string | null = null;
+  let deliveryLat: number | null = null;
+  let deliveryLng: number | null = null;
   if (nextType === "delivery") {
     if (!recipientNameRaw) return { error: "Recipient name is required for delivery." };
     recipientMobile = normalizeMobile(recipientMobileRaw);
@@ -925,6 +949,14 @@ export async function changeOrderFulfillmentAction(
     if (!addressLine) return { error: "Street address is required for delivery." };
     if (!barangay) return { error: "Barangay is required for delivery." };
     if (!municipality) return { error: "Municipality/city is required for delivery." };
+    const coords = parseCoordinates(latRaw, lngRaw);
+    if (coords === "invalid") {
+      return { error: "Enter a valid map pin (latitude/longitude) or clear it." };
+    }
+    if (coords) {
+      deliveryLat = coords.lat;
+      deliveryLng = coords.lng;
+    }
   }
 
   try {
@@ -972,14 +1004,26 @@ export async function changeOrderFulfillmentAction(
         );
         await client.query(
           `insert into deliveries (
-             order_id, status, address_line, barangay, municipality, landmark, rider_fee, created_by
-           ) values ($1, 'pending', $2, $3, $4, $5, 0, $6)
+             order_id, status, address_line, barangay, municipality, landmark,
+             lat, lng, rider_fee, created_by
+           ) values ($1, 'pending', $2, $3, $4, $5, $6, $7, 0, $8)
            on conflict (order_id) do update set
              address_line = excluded.address_line,
              barangay = excluded.barangay,
              municipality = excluded.municipality,
-             landmark = excluded.landmark`,
-          [orderId, addressLine, barangay, municipality, landmark, session.userId],
+             landmark = excluded.landmark,
+             lat = excluded.lat,
+             lng = excluded.lng`,
+          [
+            orderId,
+            addressLine,
+            barangay,
+            municipality,
+            landmark,
+            deliveryLat,
+            deliveryLng,
+            session.userId,
+          ],
         );
       } else {
         await client.query(

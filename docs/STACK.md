@@ -41,7 +41,7 @@
 | QR generation | `qrcode` (SVG) + `@types/qrcode` | ✅ | Installed for SKU labels (FR-CAT-06); tags/order QR follow in Phase 1A. |
 | QR scanning | `@yudiel/react-qr-scanner` (camera, HTTPS) + keyboard-wedge handler | ✅ | Installed; camera scanning + `extractScanCode()` URL/wedge parsing (D-42). |
 | Images (uploads) | `browser-image-compression` → WebP (full ≤ 1200 px, thumb 400 px); `next/image` with `unoptimized` | 🟡 | Phase 1A catalog admin. |
-| Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution), Google Maps deep links for riders | 🟡 | Phase 2 checkout/delivery. |
+| Maps | Leaflet + `react-leaflet`, OpenStreetMap tiles (attribution), Google Maps deep links for riders | 🟡 (drag-pin map) / ✅ (lat/lng + Google Maps QR) | D-51 (step 14): optional `Use my location` / manual lat/lng capture on delivery orders and Google Maps link QR on the delivery form are implemented without a new library. Leaflet + react-leaflet remain planned for the drag-pin map (storefront checkout / staff order form enhancement). |
 | Charts / export | Recharts, `exceljs` | 🟡 | Phase 1B/4 reports. |
 | Bot protection | Cloudflare Turnstile (free) | 🟡 | Phase 2 checkout/OTP. |
 | Errors | Sentry free tier | 🟡 | Later; env placeholder in `.env.example`. |
@@ -76,4 +76,4 @@
 3. If the choice changes the design (new framework/category), update [DESIGN.md](DESIGN.md) Decision Log + Change Log and this file in the same change.
 4. Update this table (installed vs planned) when a 🟡 dependency gets installed.
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-21.

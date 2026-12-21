@@ -45,6 +45,8 @@ The logo is a white circular badge with a serif "S" in a hot-pink → magenta-pu
 
 **Navigation & order view (D-45, 2026-12-21):** one operational staff portal (`/staff`) for all roles and one administrative Admin portal (`/admin`, reached from the staff portal). No duplicate POS/New Sale screen and no separate full-order-details page — the order view is one responsive page with organized cards (Production, Payments, Schedule & delivery, Details, Timeline). Production/status pills must be clearly noticeable (e.g. Not started / In production / Ready), and production actions live in their own Production card with a visible pipeline. Sign-out lives in the user-name dropdown, never as a standalone header button.
 
+**Riders, dispatch & rider payouts (D-51, 2026-12-21):** the Admin portal adds an owner-only **Riders** module (`/admin/riders`) with add/edit cards, photo preview and active toggle. The staff portal adds **Dispatch** (`/staff/dispatch`, date + slot/color tabs, cards grouped by slot band, inline rider/courier assignment + fee, bulk print button) and **Rider payouts** (`/staff/payouts`, rider cards with unpaid count/total, stub camera/wedge ticker, large checkboxes, sticky total/Pay-selected bar, recent payouts with slip links). Paid-stub scans must show a high-contrast red **PAID on <date> by <staff>** alert and never offer a pay button. The order view shows delivery form / rider payout status inside Schedule & delivery. Delivery form prints as a half-letter delivery copy plus perforated rider claim stub.
+
 **Confirmed preferred style (D-41, 2026-12-21):** the owner confirmed the minimalist card-based mobile-first look as the preferred style for the whole project — keep it consistent everywhere. The staff portal and back office share one shell: same header (logo, subtle branch chip/user, sign out), same cards/typography/colors and same bottom tab bar on phones; desktop adds the back-office sidebar for POS, materials and administrative work. Opening an admin module from the staff portal must feel seamless, not like a separate basic website.
 
 ## 2. Direction: modern minimalist e-commerce
@@ -64,7 +66,7 @@ The logo is a white circular badge with a serif "S" in a hot-pink → magenta-pu
 - Buttons: primary = magenta pill/rounded-lg with white text; secondary = white with border; ghost = text only.
 
 ### Staff mobile portal (`/staff`)
-- **Landing for cashiers and florists after login** (owners land on `/admin`); owners and cashiers can still open `/admin`.
+- **Landing for every staff role after login** (`/staff`, D-45); owners and cashiers open the Admin portal from there.
 - Big tap targets (**≥ 48 px**), one primary action per screen, cards not tables, plain short labels, bottom-friendly actions; scan button prominent. Use the brand accent for the single primary action only.
 - **Modules are permission-filtered** by the staff member's roles (e.g. florist sees scan/assign labels, production, materials usage, checklists; cashier also sees orders, payments, materials; owner adds catalog, staff, audit). Don't show dead links for unavailable modules.
 - **Working branch is subtle**: show it as a small muted chip/label in the top bar (not a large hero card).

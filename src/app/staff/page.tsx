@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  Banknote,
   ClipboardCheck,
   ClipboardList,
   Package,
@@ -59,6 +60,18 @@ export default async function StaffHomePage() {
             label: "Orders",
             description: "Encode, find & manage orders",
             icon: ClipboardList,
+          },
+          {
+            href: "/staff/dispatch",
+            label: "Dispatch",
+            description: "Assign riders & print delivery forms",
+            icon: Truck,
+          },
+          {
+            href: "/staff/payouts",
+            label: "Rider payouts",
+            description: "Pay rider claim stubs spot or EOD",
+            icon: Banknote,
           },
           {
             href: "/staff/payments",

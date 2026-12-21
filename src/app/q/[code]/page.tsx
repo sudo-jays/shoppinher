@@ -8,8 +8,15 @@ import { PageNotice, firstParam } from "@/components/page-notice";
 import { getSession, requireWorkingBranch } from "@/lib/auth/session";
 import { assignSkuLabelAction, voidSkuLabelAction } from "@/lib/catalog/label-actions";
 import { query } from "@/lib/db/server";
-import { canViewAudit } from "@/lib/domain/access";
+import { canViewAudit, hasAdminAccess } from "@/lib/domain/access";
 import { formatPeso } from "@/lib/domain/costing";
+import {
+  deliveryAddressText,
+  paidStubMessage,
+  riderPayoutBlockReason,
+} from "@/lib/domain/delivery";
+import { formatManilaDate } from "@/lib/domain/format";
+import { payRiderAction } from "@/lib/delivery/actions";
 
 export const instant = false;
 
@@ -103,7 +110,7 @@ export default async function QrResolverPage({
 
   const { staff, branch } = await requireWorkingBranch();
   const isOwner = canViewAudit(staff.roles);
-  const canSell = staff.roles.includes("owner") || staff.roles.includes("cashier");
+  const canSell = hasAdminAccess(staff.roles);
 
   const labelResult = await query<LabelRow>(
     `select sl.id, sl.code, sl.status, sl.batch_id, sl.variant_id, sl.branch_id,
@@ -221,6 +228,234 @@ export default async function QrResolverPage({
               </div>
             </CardContent>
           </Card>
+        </main>
+      );
+    }
+
+    const deliveryResult = await query<{
+      id: string;
+      control_no: string;
+      carrier_type: string | null;
+      rider_id: string | null;
+      courier_name: string | null;
+      courier_ref: string | null;
+      address_line: string | null;
+      barangay: string | null;
+      municipality: string | null;
+      landmark: string | null;
+      status: string;
+      cod_amount: string;
+      rider_fee: string;
+      rider_pay_status: string;
+      rider_payout_id: string | null;
+      delivered_at: Date | string | null;
+      order_id: string;
+      order_no: string;
+      branch_id: string;
+      order_status: string;
+      recipient_name: string | null;
+      recipient_mobile: string | null;
+      fulfillment_date: string;
+      rider_name: string | null;
+      rider_plate: string | null;
+      rider_mobile: string | null;
+      payout_no: string | null;
+      paid_at: Date | string | null;
+      paid_by_name: string | null;
+      paid_by_email: string | null;
+    }>(
+      `select d.id, d.control_no, d.carrier_type, d.rider_id, d.courier_name, d.courier_ref,
+              d.address_line, d.barangay, d.municipality, d.landmark, d.status,
+              d.cod_amount, d.rider_fee, d.rider_pay_status, d.rider_payout_id, d.delivered_at,
+              o.id as order_id, o.order_no, o.branch_id, o.status as order_status,
+              o.recipient_name, o.recipient_mobile,
+              to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
+              r.full_name as rider_name, r.plate_no as rider_plate, r.mobile as rider_mobile,
+              rp.payout_no, rp.paid_at,
+              sp.full_name as paid_by_name, sp.email as paid_by_email
+       from deliveries d
+       join orders o on o.id = d.order_id
+       left join riders r on r.id = d.rider_id
+       left join rider_payouts rp on rp.id = d.rider_payout_id
+       left join staff_profiles sp on sp.user_id = rp.paid_by
+       where d.control_no = $1`,
+      [code],
+    );
+    const delivery = deliveryResult.rows[0];
+    if (delivery) {
+      if (!staff.branches.some((item) => item.id === delivery.branch_id)) {
+        return (
+          <main className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-6">
+            <h1 className="font-heading text-2xl font-semibold">Delivery stub</h1>
+            <Card>
+              <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+                <p>This delivery belongs to a branch you do not have access to.</p>
+                <Link
+                  href="/staff/scan"
+                  className="inline-flex min-h-12 items-center justify-center rounded-lg border border-border px-4 text-base"
+                >
+                  Scan another code
+                </Link>
+              </CardContent>
+            </Card>
+          </main>
+        );
+      }
+
+      const paid = delivery.rider_pay_status === "paid";
+      const address = deliveryAddressText({
+        addressLine: delivery.address_line,
+        barangay: delivery.barangay,
+        municipality: delivery.municipality,
+        landmark: delivery.landmark,
+      });
+      const blockReason = paid
+        ? null
+        : riderPayoutBlockReason({
+            status: delivery.status,
+            carrierType: delivery.carrier_type,
+            riderId: delivery.rider_id,
+            riderPayStatus: delivery.rider_pay_status,
+            controlNo: delivery.control_no,
+            riderFee: Number(delivery.rider_fee),
+          });
+      const carrierText =
+        delivery.carrier_type === "rider"
+          ? [delivery.rider_name ?? "Rider", delivery.rider_plate, delivery.rider_mobile]
+              .filter(Boolean)
+              .join(" • ")
+          : [delivery.courier_name, delivery.courier_ref].filter(Boolean).join(" • ") || "—";
+
+      return (
+        <main className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-6">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <ScanLine className="size-4" aria-hidden="true" />
+            Delivery claim stub
+          </div>
+          <h1 className="font-mono text-2xl font-semibold">{delivery.control_no}</h1>
+          <PageNotice notice={firstParam(queryParams.notice)} error={firstParam(queryParams.error)} />
+
+          {paid ? (
+            <div
+              role="alert"
+              className="rounded-2xl border-2 border-destructive bg-destructive/10 p-4 text-destructive"
+            >
+              <p className="text-base font-bold">
+                {paidStubMessage({
+                  paidAt: delivery.paid_at,
+                  paidBy: delivery.paid_by_name ?? delivery.paid_by_email,
+                })}
+              </p>
+              <p className="mt-1 text-sm font-semibold">
+                This stub was already paid — do not pay again.
+              </p>
+              {delivery.payout_no ? (
+                <p className="mt-1 font-mono text-xs font-semibold">
+                  Payout {delivery.payout_no}
+                </p>
+              ) : null}
+              {delivery.rider_payout_id ? (
+                <Link
+                  href={`/print/payout-slip?payout=${delivery.rider_payout_id}`}
+                  className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-destructive/40 bg-background px-3 text-sm font-semibold text-destructive"
+                >
+                  View payout slip
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                {delivery.recipient_name ?? "Recipient"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2.5 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="secondary">{delivery.order_no}</Badge>
+                <Badge variant="outline">{delivery.order_status.replaceAll("_", " ")}</Badge>
+                <Badge variant="outline">
+                  {delivery.status.replaceAll("_", " ")}
+                </Badge>
+                <Badge variant={paid ? "destructive" : "outline"}>
+                  Rider {delivery.rider_pay_status}
+                </Badge>
+              </div>
+              {delivery.recipient_mobile ? (
+                <p className="text-muted-foreground">{delivery.recipient_mobile}</p>
+              ) : null}
+              <p>{address || "No address saved"}</p>
+              <p className="text-muted-foreground">
+                Fulfillment: {formatManilaDate(delivery.fulfillment_date)} · {carrierText}
+              </p>
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+                <dt className="text-muted-foreground">Rider fee</dt>
+                <dd className="text-right font-semibold">
+                  {formatPeso(Number(delivery.rider_fee))}
+                </dd>
+                <dt className="text-muted-foreground">Collect from recipient (COD)</dt>
+                <dd className="text-right font-semibold">
+                  {formatPeso(Number(delivery.cod_amount))}
+                </dd>
+              </dl>
+              <p className="text-xs text-muted-foreground">
+                Order {delivery.order_no} · {formatManilaDate(delivery.fulfillment_date)}
+              </p>
+            </CardContent>
+          </Card>
+
+          <div className="flex flex-col gap-2">
+            {!paid && canSell && !blockReason ? (
+              <form action={payRiderAction}>
+                <input type="hidden" name="delivery_id" value={delivery.id} />
+                <input type="hidden" name="mode" value="on_the_spot" />
+                <input type="hidden" name="return_to" value={`/q/${encodeURIComponent(code)}`} />
+                <button
+                  type="submit"
+                  className="min-h-12 w-full rounded-xl bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+                >
+                  Pay rider now · {formatPeso(Number(delivery.rider_fee))}
+                </button>
+                <p className="mt-1 text-center text-xs text-muted-foreground">
+                  Records an on-the-spot payout for this delivery only.
+                </p>
+              </form>
+            ) : null}
+            {!paid && canSell && blockReason ? (
+              <p
+                role="status"
+                className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning"
+              >
+                {blockReason}{" "}
+                <Link
+                  href={`/staff/orders/${delivery.order_id}`}
+                  className="font-semibold underline underline-offset-4"
+                >
+                  Open order
+                </Link>
+              </p>
+            ) : null}
+            {!paid && !canSell ? (
+              <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+                Ask an owner or cashier to pay the rider from this stub.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/staff/orders/${delivery.order_id}`}
+                className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg border border-border px-4 text-base"
+              >
+                Open order
+              </Link>
+              <Link
+                href="/staff/scan"
+                className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg border border-border px-4 text-base"
+              >
+                Scan another
+              </Link>
+            </div>
+          </div>
         </main>
       );
     }

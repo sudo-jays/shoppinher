@@ -63,6 +63,12 @@ export default async function SettingsPage({
           >
             Payment methods &amp; QR images
           </Link>
+          <Link
+            href="/admin/riders"
+            className="inline-flex h-10 items-center rounded-lg border border-border px-4 font-medium hover:bg-muted"
+          >
+            Rider registry
+          </Link>
         </CardContent>
       </Card>
 

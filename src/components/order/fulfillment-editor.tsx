@@ -21,6 +21,8 @@ export function FulfillmentEditor({
   barangay,
   municipality,
   landmark,
+  lat,
+  lng,
 }: {
   orderId: string;
   currentType: "pickup" | "delivery";
@@ -30,6 +32,8 @@ export function FulfillmentEditor({
   barangay: string | null;
   municipality: string | null;
   landmark: string | null;
+  lat: string | null;
+  lng: string | null;
 }) {
   const [type, setType] = useState<"pickup" | "delivery">(currentType);
   const [recipient, setRecipient] = useState(recipientName ?? "");
@@ -38,11 +42,36 @@ export function FulfillmentEditor({
   const [brgy, setBrgy] = useState(barangay ?? "");
   const [city, setCity] = useState(municipality ?? "");
   const [landmarkValue, setLandmarkValue] = useState(landmark ?? "");
+  const [latValue, setLatValue] = useState(lat ? String(Number(lat)) : "");
+  const [lngValue, setLngValue] = useState(lng ? String(Number(lng)) : "");
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const [state, formAction, isPending] = useActionState<FulfillmentChangeState | null, FormData>(
     changeOrderFulfillmentAction,
     null,
   );
   const isDelivery = type === "delivery";
+
+  function useMyLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationError("Location is not available in this browser.");
+      return;
+    }
+    setLocating(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLatValue(position.coords.latitude.toFixed(6));
+        setLngValue(position.coords.longitude.toFixed(6));
+        setLocating(false);
+      },
+      () => {
+        setLocationError("Could not get your location — allow location access or enter it manually.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }
 
   return (
     <div className="border-t border-border pt-4">
@@ -139,6 +168,60 @@ export function FulfillmentEditor({
                 className={FIELD}
               />
             </label>
+            <div className="min-w-0 rounded-xl border border-border/70 bg-muted/20 p-3 sm:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={LABEL}>Map pin (optional — prints a Google Maps QR)</span>
+                <button
+                  type="button"
+                  onClick={useMyLocation}
+                  disabled={locating}
+                  className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+                >
+                  {locating ? "Locating…" : "Use my location"}
+                </button>
+              </div>
+              <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className={LABEL}>Latitude</span>
+                  <input
+                    name="lat"
+                    value={latValue}
+                    onChange={(event) => setLatValue(event.target.value)}
+                    inputMode="decimal"
+                    placeholder="11.585300"
+                    className={FIELD}
+                  />
+                </label>
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className={LABEL}>Longitude</span>
+                  <input
+                    name="lng"
+                    value={lngValue}
+                    onChange={(event) => setLngValue(event.target.value)}
+                    inputMode="decimal"
+                    placeholder="122.751100"
+                    className={FIELD}
+                  />
+                </label>
+              </div>
+              {latValue || lngValue ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLatValue("");
+                    setLngValue("");
+                  }}
+                  className="mt-2 text-xs font-medium text-muted-foreground underline underline-offset-4"
+                >
+                  Clear map pin
+                </button>
+              ) : null}
+              {locationError ? (
+                <p role="alert" className="mt-2 text-xs text-warning">
+                  {locationError}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
 

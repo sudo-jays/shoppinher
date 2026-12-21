@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Boxes, Package, ScrollText, Settings, Store, Tags, Users } from "lucide-react";
+import { Boxes, Package, ScrollText, Settings, Store, Tags, Truck, Users } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdminPortal, requireWorkingBranch } from "@/lib/auth/session";
@@ -34,6 +34,13 @@ export default async function AdminHomePage() {
       description: "Material master, opening stock, ledger & low stock",
       icon: Boxes,
       show: isMaterials,
+    },
+    {
+      href: "/admin/riders",
+      label: "Riders",
+      description: "Rider registry, plates, default fees & photos",
+      icon: Truck,
+      show: isOwner,
     },
     {
       href: "/admin/staff",

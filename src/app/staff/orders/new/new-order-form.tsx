@@ -48,6 +48,8 @@ interface OrderDraft {
   barangay: string;
   municipality: string;
   landmark: string;
+  lat: string;
+  lng: string;
   cardMessage: string;
   specialInstructions: string;
   internalNotes: string;
@@ -102,6 +104,8 @@ export function NewOrderForm({
     barangay: "",
     municipality: "",
     landmark: "",
+    lat: "",
+    lng: "",
     cardMessage: "",
     specialInstructions: "",
     internalNotes: "",
@@ -111,6 +115,29 @@ export function NewOrderForm({
     createOrderAction,
     null,
   );
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  function useMyLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationError("Location is not available in this browser.");
+      return;
+    }
+    setLocating(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setField("lat", position.coords.latitude.toFixed(6));
+        setField("lng", position.coords.longitude.toFixed(6));
+        setLocating(false);
+      },
+      () => {
+        setLocationError("Could not get your location — allow location access or enter it manually.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  }
 
   const variantById = new Map(variants.map((v) => [v.id, v]));
   const subtotal = roundMoney(
@@ -380,6 +407,62 @@ export function NewOrderForm({
                       className={FIELD}
                     />
                   </label>
+                  <div className="min-w-0 rounded-xl border border-border/70 bg-background p-3 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className={LABEL}>
+                        Map pin (optional — prints a Google Maps QR on the delivery form)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={useMyLocation}
+                        disabled={locating}
+                        className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+                      >
+                        {locating ? "Locating…" : "Use my location"}
+                      </button>
+                    </div>
+                    <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+                      <label className="flex min-w-0 flex-col gap-1">
+                        <span className={LABEL}>Latitude</span>
+                        <input
+                          name="lat"
+                          value={draft.lat}
+                          onChange={(event) => setField("lat", event.target.value)}
+                          inputMode="decimal"
+                          placeholder="11.585300"
+                          className={FIELD}
+                        />
+                      </label>
+                      <label className="flex min-w-0 flex-col gap-1">
+                        <span className={LABEL}>Longitude</span>
+                        <input
+                          name="lng"
+                          value={draft.lng}
+                          onChange={(event) => setField("lng", event.target.value)}
+                          inputMode="decimal"
+                          placeholder="122.751100"
+                          className={FIELD}
+                        />
+                      </label>
+                    </div>
+                    {draft.lat || draft.lng ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setField("lat", "");
+                          setField("lng", "");
+                        }}
+                        className="mt-2 text-xs font-medium text-muted-foreground underline underline-offset-4"
+                      >
+                        Clear map pin
+                      </button>
+                    ) : null}
+                    {locationError ? (
+                      <p role="alert" className="mt-2 text-xs text-warning">
+                        {locationError}
+                      </p>
+                    ) : null}
+                  </div>
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
                   Delivery fee stays pending until staff sets it on the order. Address is saved
