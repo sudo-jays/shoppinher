@@ -21,6 +21,14 @@ export function formatManilaDate(date: string | Date): string {
   }).format(value);
 }
 
+/** Privacy-masked mobile number for public pages (shows only the last 4 digits). */
+export function maskMobile(mobile: string | null | undefined): string {
+  if (!mobile) return "—";
+  const digits = mobile.replace(/\D/g, "");
+  if (digits.length < 4) return "••••";
+  return `••••••${digits.slice(-4)}`;
+}
+
 export function formatManilaDateTime(value: string | Date): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Check, Minus, Plus, ScanLine, Search, Trash2 } from "lucide-react";
+import { Camera, Check, Minus, Plus, ScanLine, Search, Trash2, X } from "lucide-react";
 
 import { ScanCamera } from "@/components/scan-camera";
 import { Button } from "@/components/ui/button";
@@ -57,6 +57,8 @@ export function SaleTerminal({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [allOpen, setAllOpen] = useState(false);
+  const [dialogSearch, setDialogSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
   const [fulfillment, setFulfillment] = useState<"takeaway" | "pickup">("takeaway");
@@ -173,15 +175,31 @@ export function SaleTerminal({
   const changePreview =
     Number(effectiveAmount) >= total ? roundMoney(Number(effectiveAmount) - total) : 0;
 
-  const filteredVariants = variants.filter((variant) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      variant.productName.toLowerCase().includes(q) ||
-      variant.name.toLowerCase().includes(q) ||
-      variant.sku.toLowerCase().includes(q)
-    );
-  });
+  const searchQuery = search.trim().toLowerCase();
+  const filteredVariants = searchQuery
+    ? variants.filter((variant) =>
+        [variant.productName, variant.name, variant.sku].some((text) =>
+          text.toLowerCase().includes(searchQuery),
+        ),
+      )
+    : [];
+  const dialogQuery = dialogSearch.trim().toLowerCase();
+  const dialogVariants = dialogQuery
+    ? variants.filter((variant) =>
+        [variant.productName, variant.name, variant.sku].some((text) =>
+          text.toLowerCase().includes(dialogQuery),
+        ),
+      )
+    : variants;
+
+  useEffect(() => {
+    if (!allOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setAllOpen(false);
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [allOpen]);
 
   function addVariant(variant: SaleVariantOption) {
     addLookupItem({
@@ -358,42 +376,116 @@ export function SaleTerminal({
               className="min-h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-sm"
             />
           </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              {searchQuery
+                ? `${filteredVariants.length} match${filteredVariants.length === 1 ? "" : "es"}`
+                : "Type a product name or SKU to see matches, or browse all products."}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setDialogSearch("");
+                setAllOpen(true);
+              }}
+              disabled={variants.length === 0}
+              className="min-h-10 rounded-xl border border-border bg-background px-3 text-sm font-semibold hover:bg-muted disabled:opacity-50"
+            >
+              View all products ({variants.length})
+            </button>
+          </div>
+
           {variants.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
               No active products available in POS.
             </p>
-          ) : (
-            <div
-              className={cn(
-                "mt-3 grid gap-2",
-                layout === "desktop" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1 sm:grid-cols-2",
-              )}
-            >
-              {filteredVariants.slice(0, layout === "desktop" ? 60 : 20).map((variant) => (
-                <button
-                  key={variant.id}
-                  type="button"
-                  onClick={() => addVariant(variant)}
-                  className="flex min-h-14 items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-secondary active:bg-secondary"
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">
-                      {variant.productName} — {variant.name}
-                    </span>
-                    <span className="block font-mono text-[11px] text-muted-foreground">
-                      {variant.sku}
-                      {variant.isAddon ? " · add-on" : ""}
-                    </span>
-                  </span>
-                  <span className="whitespace-nowrap text-sm font-semibold">
-                    {formatPeso(variant.price)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
+          ) : searchQuery ? (
+            filteredVariants.length === 0 ? (
+              <p className="mt-3 rounded-xl border border-border bg-muted/50 px-3 py-3 text-sm text-muted-foreground">
+                No products match “{search.trim()}”. Try another name or SKU.
+              </p>
+            ) : (
+              <div
+                className={cn(
+                  "mt-3 grid gap-2",
+                  layout === "desktop" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1 sm:grid-cols-2",
+                )}
+              >
+                {filteredVariants.map((variant) => (
+                  <ProductPickButton
+                    key={variant.id}
+                    variant={variant}
+                    onPick={() => addVariant(variant)}
+                  />
+                ))}
+              </div>
+            )
+          ) : null}
         </div>
       </div>
+
+      {allOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="all-products-title"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setAllOpen(false);
+          }}
+        >
+          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-border bg-card shadow-2xl sm:rounded-2xl">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3">
+              <h2 id="all-products-title" className="text-base font-semibold">
+                All products ({dialogVariants.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setAllOpen(false)}
+                aria-label="Close all products"
+                className="flex size-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
+              >
+                <X className="size-5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="border-b border-border p-3">
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <input
+                  value={dialogSearch}
+                  onChange={(event) => setDialogSearch(event.target.value)}
+                  autoFocus
+                  placeholder="Search products or SKU…"
+                  className="min-h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-base"
+                />
+              </div>
+            </div>
+            <div className="overflow-y-auto p-3">
+              {dialogVariants.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  No products match your search.
+                </p>
+              ) : (
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {dialogVariants.map((variant) => (
+                    <ProductPickButton
+                      key={variant.id}
+                      variant={variant}
+                      onPick={() => {
+                        addVariant(variant);
+                        setAllOpen(false);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Right: cart + payment */}
       <div className="flex flex-col gap-4">
@@ -668,5 +760,32 @@ export function SaleTerminal({
         </div>
       </div>
     </div>
+  );
+}
+
+function ProductPickButton({
+  variant,
+  onPick,
+}: {
+  variant: SaleVariantOption;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="flex min-h-16 items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-secondary active:bg-secondary"
+    >
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-medium">
+          {variant.productName} — {variant.name}
+        </span>
+        <span className="block font-mono text-[11px] text-muted-foreground">
+          {variant.sku}
+          {variant.isAddon ? " · add-on" : ""}
+        </span>
+      </span>
+      <span className="whitespace-nowrap text-sm font-semibold">{formatPeso(variant.price)}</span>
+    </button>
   );
 }

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   availableStatusActions,
   gateBlockReason,
-  productionStatus,
+  orderPipeline,
+  orderStage,
   STATUS_TRANSITIONS,
   type StatusActionContext,
 } from "./statusGates";
@@ -92,10 +93,32 @@ describe("status gates", () => {
     expect(STATUS_TRANSITIONS.cancelled).toHaveLength(0);
   });
 
-  it("labels production stages clearly", () => {
-    expect(productionStatus("confirmed")).toEqual({ label: "Not started", tone: "warning" });
-    expect(productionStatus("in_production")).toEqual({ label: "In production", tone: "info" });
-    expect(productionStatus("ready")).toEqual({ label: "Ready", tone: "success" });
-    expect(productionStatus("cancelled")).toEqual({ label: "Cancelled", tone: "danger" });
+  it("labels one adaptive stage pill per fulfillment type", () => {
+    expect(orderStage("confirmed")).toEqual({ label: "Not started", tone: "warning" });
+    expect(orderStage("in_production")).toEqual({ label: "In production", tone: "info" });
+    expect(orderStage("ready", "pickup")).toEqual({ label: "Ready for pickup", tone: "success" });
+    expect(orderStage("ready", "delivery")).toEqual({
+      label: "Ready for delivery",
+      tone: "success",
+    });
+    expect(orderStage("completed", "pickup").label).toBe("Completed");
+    expect(orderStage("completed", "delivery").label).toBe("Delivered");
+    expect(orderStage("cancelled")).toEqual({ label: "Cancelled", tone: "danger" });
+  });
+
+  it("builds a 4-step pickup pipeline and 5-step delivery pipeline", () => {
+    expect(orderPipeline("pickup").map((s) => s.status)).toEqual([
+      "confirmed",
+      "in_production",
+      "ready",
+      "completed",
+    ]);
+    expect(orderPipeline("delivery").map((s) => s.status)).toEqual([
+      "confirmed",
+      "in_production",
+      "ready",
+      "out_for_delivery",
+      "completed",
+    ]);
   });
 });

@@ -1,15 +1,19 @@
 import {
+  AlertTriangle,
+  BellRing,
   CheckCircle2,
-  CircleDashed,
+  CircleAlert,
+  CircleDollarSign,
   Clock,
   Hammer,
+  RotateCcw,
+  TrendingUp,
   Truck,
   XCircle,
 } from "lucide-react";
 
 import {
-  ORDER_STATUS_LABELS,
-  productionStatus,
+  orderStage,
   type OrderStatus,
   type ProductionTone,
 } from "@/lib/domain/statusGates";
@@ -23,78 +27,131 @@ const TONES: Record<ProductionTone, string> = {
   muted: "border-border bg-secondary text-muted-foreground",
 };
 
-const ICONS = {
-  warning: Clock,
-  info: Hammer,
-  success: CheckCircle2,
-  danger: XCircle,
-  muted: CircleDashed,
-} as const;
-
-/** Prominent, readable production-stage pill (Not started / In production / Ready…). */
-export function ProductionStatusBadge({
-  status,
-  className,
-}: {
-  status: OrderStatus;
-  className?: string;
-}) {
-  const info = productionStatus(status);
-  const Icon = status === "out_for_delivery" ? Truck : ICONS[info.tone];
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
-        TONES[info.tone],
-        className,
-      )}
-    >
-      <Icon className="size-3.5" aria-hidden="true" />
-      {info.label}
-    </span>
-  );
-}
-
-/** Full order status pill with distinct color and icon. */
+/** The single visible order/stage pill (labels adapt to pickup vs delivery). */
 export function OrderStatusBadge({
   status,
+  fulfillmentType = "pickup",
   className,
 }: {
   status: OrderStatus;
+  fulfillmentType?: "pickup" | "delivery";
   className?: string;
 }) {
-  const tone: ProductionTone =
-    status === "confirmed"
-      ? "info"
-      : status === "in_production"
-        ? "warning"
-        : status === "ready" || status === "completed"
-          ? "success"
-          : status === "cancelled" || status === "expired"
-            ? "danger"
-            : status === "out_for_delivery"
-              ? "info"
-              : "muted";
+  const stage = orderStage(status, fulfillmentType);
   const Icon =
     status === "out_for_delivery"
       ? Truck
-      : status === "completed" || status === "ready"
-        ? CheckCircle2
-        : status === "cancelled" || status === "expired"
-          ? XCircle
-          : status === "in_production"
-            ? Hammer
+      : status === "in_production"
+        ? Hammer
+        : status === "completed" || status === "ready"
+          ? CheckCircle2
+          : status === "cancelled" || status === "expired"
+            ? XCircle
             : Clock;
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold",
-        TONES[tone],
+        TONES[stage.tone],
         className,
       )}
     >
       <Icon className="size-3.5" aria-hidden="true" />
-      {ORDER_STATUS_LABELS[status] ?? status}
+      {stage.label}
+    </span>
+  );
+}
+
+export type PaymentStatusValue =
+  | "unpaid"
+  | "partially_paid"
+  | "paid"
+  | "overpaid"
+  | "refunded";
+
+const PAYMENT_STYLES: Record<
+  PaymentStatusValue,
+  { label: string; className: string; icon: typeof CircleAlert }
+> = {
+  unpaid: {
+    label: "Unpaid",
+    className: "border-destructive/40 bg-destructive/15 text-destructive",
+    icon: CircleAlert,
+  },
+  partially_paid: {
+    label: "Partially paid",
+    className: "border-warning/40 bg-warning/15 text-warning",
+    icon: CircleDollarSign,
+  },
+  paid: {
+    label: "Paid",
+    className: "border-success/40 bg-success/15 text-success",
+    icon: CheckCircle2,
+  },
+  overpaid: {
+    label: "Overpaid",
+    className: "border-info/40 bg-info/15 text-info",
+    icon: TrendingUp,
+  },
+  refunded: {
+    label: "Refunded",
+    className: "border-brand-plum/40 bg-brand-plum/10 text-brand-plum-strong",
+    icon: RotateCcw,
+  },
+};
+
+/** Distinct payment-status pill (Unpaid / Partially paid / Paid / Overpaid / Refunded). */
+export function PaymentStatusBadge({
+  status,
+  className,
+}: {
+  status: string;
+  className?: string;
+}) {
+  const style = PAYMENT_STYLES[status as PaymentStatusValue] ?? {
+    label: status.replaceAll("_", " "),
+    className: "border-border bg-secondary text-muted-foreground",
+    icon: CircleAlert,
+  };
+  const Icon = style.icon;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold capitalize",
+        style.className,
+        className,
+      )}
+    >
+      <Icon className="size-3.5" aria-hidden="true" />
+      {style.label}
+    </span>
+  );
+}
+
+export function BalanceRequestedBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border border-info/40 bg-info/15 px-2.5 py-1 text-xs font-semibold text-info",
+        className,
+      )}
+    >
+      <BellRing className="size-3.5" aria-hidden="true" />
+      Balance requested
+    </span>
+  );
+}
+
+export function TagOutdatedBadge({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/15 px-2.5 py-1 text-xs font-semibold text-destructive",
+        className,
+      )}
+    >
+      <AlertTriangle className="size-3.5" aria-hidden="true" />
+      Tag outdated
     </span>
   );
 }

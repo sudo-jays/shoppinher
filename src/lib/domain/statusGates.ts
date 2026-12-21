@@ -127,26 +127,65 @@ export function availableStatusActions(context: StatusActionContext): StatusActi
 
 export type ProductionTone = "warning" | "info" | "success" | "danger" | "muted";
 
-/** Clear production-stage label derived from the order status. */
-export function productionStatus(status: OrderStatus): { label: string; tone: ProductionTone } {
+/**
+ * Single source of truth for the one visible order/stage pill. Labels adapt to
+ * fulfillment type (pickup vs delivery) so there is no duplicate status pill.
+ */
+export function orderStage(
+  status: OrderStatus,
+  fulfillmentType: "pickup" | "delivery" = "pickup",
+): { label: string; tone: ProductionTone } {
   switch (status) {
     case "confirmed":
       return { label: "Not started", tone: "warning" };
     case "in_production":
       return { label: "In production", tone: "info" };
     case "ready":
-      return { label: "Ready", tone: "success" };
+      return {
+        label: fulfillmentType === "delivery" ? "Ready for delivery" : "Ready for pickup",
+        tone: "success",
+      };
     case "out_for_delivery":
-      return { label: "Dispatched", tone: "info" };
+      return { label: "Out for delivery", tone: "info" };
     case "completed":
-      return { label: "Completed", tone: "success" };
+      return {
+        label: fulfillmentType === "delivery" ? "Delivered" : "Completed",
+        tone: "success",
+      };
     case "cancelled":
       return { label: "Cancelled", tone: "danger" };
     case "expired":
       return { label: "Expired", tone: "danger" };
+    case "awaiting_payment":
+      return { label: "Awaiting payment", tone: "warning" };
+    case "quoted":
+      return { label: "Quoted", tone: "muted" };
+    case "quote_pending":
+      return { label: "Quote pending", tone: "muted" };
     default:
       return { label: ORDER_STATUS_LABELS[status] ?? status, tone: "muted" };
   }
+}
+
+/** Dynamic pipeline steps: pickup has 4 stages, delivery has 5. */
+export function orderPipeline(
+  fulfillmentType: "pickup" | "delivery",
+): { status: OrderStatus; label: string }[] {
+  if (fulfillmentType === "delivery") {
+    return [
+      { status: "confirmed", label: "Confirmed" },
+      { status: "in_production", label: "In production" },
+      { status: "ready", label: "Ready" },
+      { status: "out_for_delivery", label: "Out for delivery" },
+      { status: "completed", label: "Delivered" },
+    ];
+  }
+  return [
+    { status: "confirmed", label: "Confirmed" },
+    { status: "in_production", label: "In production" },
+    { status: "ready", label: "Ready for pickup" },
+    { status: "completed", label: "Completed" },
+  ];
 }
 
 export function statusClasses(status: string): string {

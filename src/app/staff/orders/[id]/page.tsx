@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CheckCircle2, Circle, Clock, Hammer, Package, Truck } from "lucide-react";
+import { CheckCircle2, Clock, Hammer, Package } from "lucide-react";
 
 import { CopyButton } from "@/components/order/copy-button";
-import { OrderStatusBadge, ProductionStatusBadge } from "@/components/order/order-status-badge";
+import { OrderActionButtons } from "@/components/order/order-action-buttons";
+import {
+  BalanceRequestedBadge,
+  OrderStatusBadge,
+  PaymentStatusBadge,
+  TagOutdatedBadge,
+} from "@/components/order/order-status-badge";
+import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusForms } from "@/components/order/order-status-forms";
 import { PageNotice, firstParam } from "@/components/page-notice";
-import { Badge } from "@/components/ui/badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
@@ -30,22 +36,6 @@ import { cn } from "@/lib/utils";
 
 export const instant = false;
 
-const PIPELINE: { status: OrderStatus; label: string }[] = [
-  { status: "confirmed", label: "Confirmed" },
-  { status: "in_production", label: "In production" },
-  { status: "ready", label: "Ready" },
-  { status: "out_for_delivery", label: "Out for delivery" },
-  { status: "completed", label: "Completed" },
-];
-const PIPELINE_ORDER: OrderStatus[] = [
-  "awaiting_payment",
-  "confirmed",
-  "in_production",
-  "ready",
-  "out_for_delivery",
-  "completed",
-];
-
 export default async function StaffOrderViewPage({
   params,
   searchParams,
@@ -65,7 +55,7 @@ export default async function StaffOrderViewPage({
     source: string;
     status: string;
     payment_status: string;
-    fulfillment_type: string;
+    fulfillment_type: "pickup" | "delivery";
     fulfillment_date: string;
     slot_id: string | null;
     shelf_no: string | null;
@@ -207,10 +197,11 @@ export default async function StaffOrderViewPage({
   const hasVerifiedPayments = payments.some((p) => p.status === "verified");
   const hasCarrier = Boolean(order.delivery_carrier_type);
   const status = order.status as OrderStatus;
+  const fulfillmentType = order.fulfillment_type;
   const actions = availableStatusActions({
     status,
     roles: staff.roles,
-    fulfillmentType: order.fulfillment_type as "pickup" | "delivery",
+    fulfillmentType,
     deliveryFeeStatus: order.delivery_fee_status as "not_applicable" | "pending" | "set",
     balance,
     minPaymentRequired: Number(order.min_payment_required),
@@ -224,7 +215,6 @@ export default async function StaffOrderViewPage({
       : [];
   const otherActions = actions.filter((a) => !productionActions.includes(a));
 
-  const pipelineIndex = PIPELINE_ORDER.indexOf(status);
   const cancelled = status === "cancelled" || status === "expired";
   const backHref = canManage ? "/staff/orders" : "/staff/production";
   const trackingUrl = `${serverEnv.siteUrl.replace(/\/$/, "")}/t/${order.tracking_token}`;
@@ -237,7 +227,7 @@ export default async function StaffOrderViewPage({
     `Total: ${formatPeso(Number(order.total))} · Paid: ${formatPeso(
       Number(order.amount_paid),
     )} · Balance: ${formatPeso(balance)}`,
-    order.fulfillment_type === "delivery"
+    fulfillmentType === "delivery"
       ? `Delivery fee: ${
           order.delivery_fee_status === "set"
             ? formatPeso(Number(order.delivery_fee))
@@ -247,7 +237,7 @@ export default async function StaffOrderViewPage({
     balance > 0
       ? "You can settle the balance via GCash/Maribank/BDO and send us the reference number."
       : null,
-    `Order link: ${trackingUrl}`,
+    `Track your order: ${trackingUrl}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -287,7 +277,7 @@ export default async function StaffOrderViewPage({
       <PageNotice notice={firstParam(queryParams.notice)} error={firstParam(queryParams.error)} />
 
       {/* Order header summary */}
-      <div
+      <section
         className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5"
         style={{ borderTopWidth: 6, borderTopColor: order.slot_color ?? "#D81B7F" }}
       >
@@ -298,23 +288,19 @@ export default async function StaffOrderViewPage({
             </p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight lg:text-3xl">
               {displayName(order.buyer_name)}
-              {order.fulfillment_type === "delivery" && order.recipient_name
-                ? ` → ${order.recipient_name}`
-                : ""}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {order.fulfillment_type} · {formatManilaDate(order.fulfillment_date)}
+              {fulfillmentType} · {formatManilaDate(order.fulfillment_date)}
               {order.slot_letter ? ` · Slot ${order.slot_letter} (${order.slot_label ?? ""})` : ""}{" "}
               · {order.branch_code}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <OrderStatusBadge status={status} />
-              <ProductionStatusBadge status={status} />
-              {canManage ? <Badge variant="outline">{order.payment_status}</Badge> : null}
-              {order.tag_outdated ? <Badge variant="destructive">Tag outdated</Badge> : null}
-              {canManage && order.balance_requested_at ? (
-                <Badge variant="outline">Balance requested</Badge>
+              <OrderStatusBadge status={status} fulfillmentType={fulfillmentType} />
+              {canManage ? <PaymentStatusBadge status={order.payment_status} /> : null}
+              {canManage && order.balance_requested_at && balance > 0 ? (
+                <BalanceRequestedBadge />
               ) : null}
+              {order.tag_outdated ? <TagOutdatedBadge /> : null}
             </div>
           </div>
           <div className="text-right">
@@ -326,11 +312,100 @@ export default async function StaffOrderViewPage({
             </p>
           </div>
         </div>
-      </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-        {/* Main column */}
+        {otherActions.length > 0 ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              Actions
+            </span>
+            <OrderActionButtons
+              orderId={order.id}
+              returnTo={`/staff/orders/${order.id}`}
+              actions={otherActions}
+            />
+          </div>
+        ) : null}
+      </section>
+
+      <div
+        className={cn(
+          "grid gap-5 lg:items-start",
+          canManage ? "lg:grid-cols-[minmax(0,1fr)_340px]" : "mx-auto w-full max-w-3xl",
+        )}
+      >
         <div className="flex flex-col gap-5">
+          {/* Customer & fulfillment — clearly visible above production */}
+          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+            <h2 className="text-base font-semibold">Customer &amp; fulfillment</h2>
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-xl bg-muted/50 p-3 text-sm">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Buyer
+                </p>
+                <p className="mt-1 font-semibold">{order.buyer_name ?? "—"}</p>
+                {order.buyer_mobile ? (
+                  <p className="text-muted-foreground">{order.buyer_mobile}</p>
+                ) : null}
+                {order.buyer_email ? (
+                  <p className="truncate text-muted-foreground">{order.buyer_email}</p>
+                ) : null}
+              </div>
+              <div className="rounded-xl bg-muted/50 p-3 text-sm">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Fulfillment
+                </p>
+                <p className="mt-1 font-semibold capitalize">
+                  {fulfillmentType} · {formatManilaDate(order.fulfillment_date)}
+                </p>
+                {order.slot_letter ? (
+                  <p className="text-muted-foreground">
+                    Slot {order.slot_letter} · {order.slot_label ?? ""}
+                  </p>
+                ) : null}
+                {order.recipient_name ? (
+                  <p className="mt-1 text-muted-foreground">
+                    Recipient: {order.recipient_name}
+                    {order.recipient_mobile ? ` · ${order.recipient_mobile}` : ""}
+                  </p>
+                ) : null}
+                {fulfillmentType === "delivery" ? (
+                  <p className="mt-1 text-muted-foreground">
+                    Carrier:{" "}
+                    {hasCarrier
+                      ? `${order.delivery_carrier_type} · ${
+                          order.delivery_courier_name ?? "Rider"
+                        }${order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""}`
+                      : "not assigned"}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Source: <span className="capitalize">{order.source}</span> · Ordered{" "}
+              {formatManilaDateTime(order.created_at)}
+            </p>
+            {order.card_message || order.special_instructions || order.internal_notes ? (
+              <div className="mt-3 flex flex-col gap-2">
+                {order.card_message ? (
+                  <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs">
+                    <span className="font-semibold">Card message:</span> {order.card_message}
+                  </p>
+                ) : null}
+                {order.special_instructions ? (
+                  <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs">
+                    <span className="font-semibold">Special instructions:</span>{" "}
+                    {order.special_instructions}
+                  </p>
+                ) : null}
+                {order.internal_notes ? (
+                  <p className="rounded-xl bg-muted/60 px-3 py-2 text-xs">
+                    <span className="font-semibold">Internal notes:</span> {order.internal_notes}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </section>
+
           {/* Production workflow card */}
           <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -338,50 +413,29 @@ export default async function StaffOrderViewPage({
                 <Hammer className="size-4 text-brand-plum" aria-hidden="true" />
                 Production
               </h2>
-              <ProductionStatusBadge status={status} />
+              <span className="text-xs text-muted-foreground">
+                {fulfillmentType === "delivery"
+                  ? "Delivery workflow · 5 stages"
+                  : "Pickup workflow · 4 stages"}
+              </span>
             </div>
 
             {cancelled ? (
               <p className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-                This order was {status}
-                {order.internal_notes ? " — production work is closed." : "."}
+                This order is {status}. Production and fulfillment are closed.
               </p>
             ) : (
               <>
-                <ol className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {PIPELINE.map((step) => {
-                    const stepIndex = PIPELINE_ORDER.indexOf(step.status);
-                    const done = pipelineIndex >= stepIndex;
-                    const current = status === step.status;
-                    return (
-                      <li
-                        key={step.status}
-                        className={cn(
-                          "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-xs font-medium",
-                          current
-                            ? "border-primary bg-primary/10 text-brand-plum-strong"
-                            : done
-                              ? "border-success/30 bg-success/5 text-success"
-                              : "border-border bg-muted/40 text-muted-foreground",
-                        )}
-                      >
-                        {done ? (
-                          <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <Circle className="size-4 shrink-0" aria-hidden="true" />
-                        )}
-                        <span className="leading-tight">{step.label}</span>
-                      </li>
-                    );
-                  })}
-                </ol>
+                <div className="mt-4">
+                  <OrderPipeline status={status} fulfillmentType={fulfillmentType} />
+                </div>
 
                 {productionActions.length > 0 ? (
-                  <div className="mt-4 flex flex-col gap-2">
+                  <div className="mt-3 flex flex-col gap-2 rounded-xl bg-muted/50 p-3">
                     <p className="text-xs text-muted-foreground">
                       {status === "confirmed"
-                        ? "Not started yet — start production when the florist begins, or mark Ready when done."
-                        : "In production — mark Ready when the bouquet is done (materials are consumed once)."}
+                        ? "Not started yet — start production when work begins, or mark Ready when it is done."
+                        : "In production — mark Ready when finished. Recipe materials are consumed once when Ready."}
                     </p>
                     <OrderStatusForms
                       orderId={order.id}
@@ -389,9 +443,11 @@ export default async function StaffOrderViewPage({
                       actions={productionActions}
                     />
                   </div>
-                ) : status === "ready" || status === "out_for_delivery" || status === "completed" ? (
-                  <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-                    <CheckCircle2 className="size-4 text-success" aria-hidden="true" />
+                ) : status === "ready" ||
+                  status === "out_for_delivery" ||
+                  status === "completed" ? (
+                  <p className="mt-3 flex items-center gap-2 text-sm font-medium text-success">
+                    <CheckCircle2 className="size-4" aria-hidden="true" />
                     Production is finished for this order.
                   </p>
                 ) : null}
@@ -416,7 +472,7 @@ export default async function StaffOrderViewPage({
                             {item.customization_notes}
                           </p>
                         ) : null}
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <span
                             className={cn(
                               "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold",
@@ -432,7 +488,7 @@ export default async function StaffOrderViewPage({
                             )}
                             {item.item_status === "ready" ? "Ready" : "Pending"}
                           </span>
-                          <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-[11px] text-muted-foreground">
                             <Package className="size-3" aria-hidden="true" />
                             {item.fulfillment_mode}
                             {item.unit_code ? ` · ${item.unit_code}` : ""}
@@ -487,7 +543,148 @@ export default async function StaffOrderViewPage({
 
           {canManage ? (
             <>
-              {/* Delivery & schedule card */}
+              <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold">Payments</h2>
+                  <PaymentStatusBadge status={order.payment_status} />
+                </div>
+                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                  <dt className="text-muted-foreground">Subtotal</dt>
+                  <dd className="text-right">{formatPeso(Number(order.subtotal))}</dd>
+                  <dt className="text-muted-foreground">Discount</dt>
+                  <dd className="text-right">−{formatPeso(Number(order.discount_total))}</dd>
+                  <dt className="text-muted-foreground">
+                    Delivery fee ({order.delivery_fee_status})
+                  </dt>
+                  <dd className="text-right">
+                    {order.delivery_fee_status === "set"
+                      ? formatPeso(Number(order.delivery_fee))
+                      : "—"}
+                  </dd>
+                  <dt className="text-muted-foreground">Other charges</dt>
+                  <dd className="text-right">{formatPeso(Number(order.other_charges))}</dd>
+                  <dt className="border-t border-border pt-1 font-medium">Total</dt>
+                  <dd className="border-t border-border pt-1 text-right font-semibold">
+                    {formatPeso(Number(order.total))}
+                  </dd>
+                  <dt className="text-muted-foreground">Paid</dt>
+                  <dd className="text-right">{formatPeso(Number(order.amount_paid))}</dd>
+                  <dt className="font-medium">Balance</dt>
+                  <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
+                </dl>
+
+                {payments.length > 0 ? (
+                  <ul className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
+                    {payments.map((payment) => (
+                      <li key={payment.id} className="flex items-center justify-between gap-2">
+                        <span>
+                          {payment.kind === "refund" ? "−" : ""}
+                          {formatPeso(Number(payment.amount))}{" "}
+                          <span className="text-xs text-muted-foreground">
+                            {payment.method_name} · {payment.payment_no}
+                            {payment.reference_no ? ` · ${payment.reference_no}` : ""}
+                          </span>
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2 py-0.5 text-[11px] font-semibold capitalize",
+                            payment.status === "verified"
+                              ? "border-success/40 bg-success/10 text-success"
+                              : payment.status === "rejected"
+                                ? "border-destructive/40 bg-destructive/10 text-destructive"
+                                : "border-warning/40 bg-warning/10 text-warning",
+                          )}
+                        >
+                          {payment.status}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">No payments recorded yet.</p>
+                )}
+
+                <div className="mt-4 border-t border-border pt-4">
+                  <h3 className="text-sm font-semibold">Record payment</h3>
+                  {methods.length === 0 ? (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      No payment methods configured.
+                    </p>
+                  ) : (
+                    <form action={recordPaymentAction} className="mt-2 grid gap-3 sm:grid-cols-2">
+                      <input type="hidden" name="order_id" value={order.id} />
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        Kind
+                        <select
+                          name="kind"
+                          defaultValue="payment"
+                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                        >
+                          <option value="payment">Payment</option>
+                          <option value="refund">Refund</option>
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        Method
+                        <select
+                          name="method_id"
+                          required
+                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                        >
+                          {methods.map((method) => (
+                            <option key={method.id} value={method.id}>
+                              {method.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        Amount ₱
+                        <input
+                          name="amount"
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          defaultValue={balance > 0 ? balance : ""}
+                          required
+                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        Reference no. (optional)
+                        <input
+                          name="reference_no"
+                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                        />
+                      </label>
+                      <div className="sm:col-span-2">
+                        <button
+                          type="submit"
+                          className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+                        >
+                          Record &amp; verify payment
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+                  <form action={requestBalanceAction}>
+                    <input type="hidden" name="order_id" value={order.id} />
+                    <button
+                      type="submit"
+                      disabled={balance <= 0}
+                      className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+                    >
+                      Request balance payment
+                    </button>
+                  </form>
+                  <CopyButton text={messengerMessage} label="Copy Messenger message" />
+                  <CopyButton text={trackingUrl} label="Copy tracking link" />
+                </div>
+              </section>
+
               <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
                 <h2 className="text-base font-semibold">Schedule &amp; delivery</h2>
                 <form
@@ -533,7 +730,7 @@ export default async function StaffOrderViewPage({
                   </p>
                 </form>
 
-                {order.fulfillment_type === "delivery" ? (
+                {fulfillmentType === "delivery" ? (
                   <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
                     <div>
                       <h3 className="text-sm font-semibold">Delivery fee</h3>
@@ -542,7 +739,11 @@ export default async function StaffOrderViewPage({
                           {presetsResult.rows.map((preset) => (
                             <form key={preset.id} action={setDeliveryFeeAction}>
                               <input type="hidden" name="order_id" value={order.id} />
-                              <input type="hidden" name="delivery_fee" value={preset.customer_fee} />
+                              <input
+                                type="hidden"
+                                name="delivery_fee"
+                                value={preset.customer_fee}
+                              />
                               <input type="hidden" name="rider_fee" value={preset.rider_fee} />
                               <button
                                 type="submit"
@@ -584,7 +785,7 @@ export default async function StaffOrderViewPage({
                         <div className="flex items-end">
                           <button
                             type="submit"
-                            className="min-h-10 w-full rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
+                            className="min-h-10 w-full rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
                           >
                             Set fee
                           </button>
@@ -662,224 +863,22 @@ export default async function StaffOrderViewPage({
                   </div>
                 ) : null}
               </section>
-
-              {/* Payments card */}
-              <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-semibold">Payments</h2>
-                  <Badge variant="outline">{order.payment_status}</Badge>
-                </div>
-                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                  <dt className="text-muted-foreground">Subtotal</dt>
-                  <dd className="text-right">{formatPeso(Number(order.subtotal))}</dd>
-                  <dt className="text-muted-foreground">Discount</dt>
-                  <dd className="text-right">−{formatPeso(Number(order.discount_total))}</dd>
-                  <dt className="text-muted-foreground">
-                    Delivery fee ({order.delivery_fee_status})
-                  </dt>
-                  <dd className="text-right">
-                    {order.delivery_fee_status === "set"
-                      ? formatPeso(Number(order.delivery_fee))
-                      : "—"}
-                  </dd>
-                  <dt className="text-muted-foreground">Other charges</dt>
-                  <dd className="text-right">{formatPeso(Number(order.other_charges))}</dd>
-                  <dt className="border-t border-border pt-1 font-medium">Total</dt>
-                  <dd className="border-t border-border pt-1 text-right font-semibold">
-                    {formatPeso(Number(order.total))}
-                  </dd>
-                  <dt className="text-muted-foreground">Paid</dt>
-                  <dd className="text-right">{formatPeso(Number(order.amount_paid))}</dd>
-                  <dt className="font-medium">Balance</dt>
-                  <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
-                </dl>
-
-                {payments.length > 0 ? (
-                  <ul className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
-                    {payments.map((payment) => (
-                      <li key={payment.id} className="flex items-center justify-between gap-2">
-                        <span>
-                          {payment.kind === "refund" ? "−" : ""}
-                          {formatPeso(Number(payment.amount))}{" "}
-                          <span className="text-xs text-muted-foreground">
-                            {payment.method_name} · {payment.payment_no}
-                            {payment.reference_no ? ` · ${payment.reference_no}` : ""}
-                          </span>
-                        </span>
-                        <Badge variant={payment.status === "verified" ? "secondary" : "outline"}>
-                          {payment.status}
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-3 text-sm text-muted-foreground">No payments recorded yet.</p>
-                )}
-
-                <div className="mt-4 border-t border-border pt-4">
-                  <h3 className="text-sm font-semibold">Record payment</h3>
-                  {methods.length === 0 ? (
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      No payment methods configured.
-                    </p>
-                  ) : (
-                    <form action={recordPaymentAction} className="mt-2 grid gap-3 sm:grid-cols-2">
-                      <input type="hidden" name="order_id" value={order.id} />
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        Kind
-                        <select
-                          name="kind"
-                          defaultValue="payment"
-                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
-                        >
-                          <option value="payment">Payment</option>
-                          <option value="refund">Refund</option>
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        Method
-                        <select
-                          name="method_id"
-                          required
-                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
-                        >
-                          {methods.map((method) => (
-                            <option key={method.id} value={method.id}>
-                              {method.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        Amount ₱
-                        <input
-                          name="amount"
-                          type="number"
-                          min="0.01"
-                          step="0.01"
-                          defaultValue={balance > 0 ? balance : ""}
-                          required
-                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
-                        />
-                      </label>
-                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                        Reference no. (optional)
-                        <input
-                          name="reference_no"
-                          className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
-                        />
-                      </label>
-                      <div className="sm:col-span-2">
-                        <button
-                          type="submit"
-                          className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-hover"
-                        >
-                          Record &amp; verify payment
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
-                  <form action={requestBalanceAction}>
-                    <input type="hidden" name="order_id" value={order.id} />
-                    <button
-                      type="submit"
-                      disabled={balance <= 0}
-                      className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
-                    >
-                      Request balance payment
-                    </button>
-                  </form>
-                  <CopyButton text={messengerMessage} label="Copy Messenger message" />
-                  <CopyButton text={trackingUrl} label="Copy tracking link" />
-                </div>
-              </section>
             </>
           ) : null}
         </div>
 
-        {/* Side column */}
-        <div className="flex flex-col gap-5">
-          {otherActions.length > 0 ? (
-            <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-              <h2 className="flex items-center gap-2 text-base font-semibold">
-                <Truck className="size-4 text-brand-plum" aria-hidden="true" />
-                Fulfillment actions
-              </h2>
-              <div className="mt-3">
-                <OrderStatusForms
-                  orderId={order.id}
-                  returnTo={`/staff/orders/${order.id}`}
-                  actions={otherActions}
-                />
-              </div>
-            </section>
-          ) : null}
-
-          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-            <h2 className="text-base font-semibold">Details</h2>
-            <dl className="mt-3 flex flex-col gap-1.5 text-sm">
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">Customer</dt>
-                <dd className="text-right font-medium">{order.buyer_name ?? "—"}</dd>
-              </div>
-              {order.buyer_mobile ? (
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Mobile</dt>
-                  <dd>{order.buyer_mobile}</dd>
-                </div>
-              ) : null}
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">Source</dt>
-                <dd className="capitalize">{order.source}</dd>
-              </div>
-              <div className="flex justify-between gap-2">
-                <dt className="text-muted-foreground">Ordered</dt>
-                <dd className="text-right text-xs">{formatManilaDateTime(order.created_at)}</dd>
-              </div>
-              {order.recipient_name ? (
-                <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">Recipient</dt>
-                  <dd className="text-right">
-                    {order.recipient_name}
-                    {order.recipient_mobile ? (
-                      <span className="block text-xs text-muted-foreground">
-                        {order.recipient_mobile}
-                      </span>
-                    ) : null}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            {order.card_message ? (
-              <p className="mt-3 rounded-xl bg-muted px-3 py-2 text-xs">
-                <span className="font-medium">Card:</span> {order.card_message}
-              </p>
-            ) : null}
-            {order.special_instructions ? (
-              <p className="mt-2 rounded-xl bg-muted px-3 py-2 text-xs">
-                <span className="font-medium">Instructions:</span>{" "}
-                {order.special_instructions}
-              </p>
-            ) : null}
-            {order.internal_notes ? (
-              <p className="mt-2 rounded-xl bg-muted px-3 py-2 text-xs">
-                <span className="font-medium">Internal:</span> {order.internal_notes}
-              </p>
-            ) : null}
-          </section>
-
+        {canManage ? (
           <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold">Timeline</h2>
             {eventsResult.rows.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">No events recorded.</p>
             ) : (
-              <ul className="mt-3 flex flex-col gap-2 text-xs">
+              <ul className="mt-3 flex flex-col gap-3 text-xs">
                 {eventsResult.rows.map((event) => (
                   <li key={event.id} className="flex flex-col gap-0.5">
-                    <span className="font-medium">{event.type.replaceAll("_", " ")}</span>
+                    <span className="font-semibold capitalize">
+                      {event.type.replaceAll("_", " ")}
+                    </span>
                     {event.to_value || event.note ? (
                       <span className="text-muted-foreground">
                         {event.to_value ? `${event.to_value} ` : ""}
@@ -895,7 +894,7 @@ export default async function StaffOrderViewPage({
               </ul>
             )}
           </section>
-        </div>
+        ) : null}
       </div>
     </div>
   );

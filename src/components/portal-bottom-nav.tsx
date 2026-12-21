@@ -55,9 +55,9 @@ export function PortalBottomNav({ canSell }: { canSell: boolean }) {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden print:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 shadow-[0_-4px_16px_rgba(26,20,24,0.08)] pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden print:hidden"
     >
-      <div className="mx-auto flex max-w-lg items-stretch justify-around px-1">
+      <div className="mx-auto flex max-w-lg items-stretch justify-around gap-1 px-2 py-1.5">
         {items.map((item) => {
           const active = item.match(pathname);
           const Icon = item.icon;
@@ -67,12 +67,20 @@ export function PortalBottomNav({ canSell }: { canSell: boolean }) {
               href={item.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[10.5px]",
-                active ? "font-semibold text-brand-plum" : "text-muted-foreground hover:text-foreground",
+                "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-medium transition-colors",
+                active
+                  ? "bg-primary/10 text-primary"
+                  : "text-foreground/65 hover:bg-secondary hover:text-foreground",
               )}
             >
-              <Icon className="size-5" aria-hidden="true" />
-              <span className="truncate">{item.label}</span>
+              {active ? (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 h-1 w-7 rounded-full bg-primary"
+                />
+              ) : null}
+              <Icon className={cn("size-5", active && "stroke-[2.5]")} aria-hidden="true" />
+              <span className={cn("truncate", active && "font-semibold")}>{item.label}</span>
             </Link>
           );
         })}

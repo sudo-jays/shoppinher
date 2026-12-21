@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { OrderStatusBadge, ProductionStatusBadge } from "@/components/order/order-status-badge";
+import {
+  BalanceRequestedBadge,
+  OrderStatusBadge,
+  PaymentStatusBadge,
+  TagOutdatedBadge,
+} from "@/components/order/order-status-badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
@@ -21,6 +26,8 @@ interface OrderCard {
   status: string;
   payment_status: string;
   balance: string;
+  tag_outdated: boolean;
+  balance_requested_at: Date | string | null;
   buyer_name: string | null;
   recipient_name: string | null;
   slot_letter: string | null;
@@ -61,9 +68,9 @@ export default async function StaffOrdersPage({
   const { rows } = await query<OrderCard>(
     `select o.id, o.order_no, o.shelf_no, o.fulfillment_type,
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
-            o.status, o.payment_status, o.balance, c.full_name as buyer_name,
-            o.recipient_name, ts.letter as slot_letter, ts.color_hex as slot_color,
-            ts.label as slot_label,
+            o.status, o.payment_status, o.balance, o.tag_outdated, o.balance_requested_at,
+            c.full_name as buyer_name, o.recipient_name,
+            ts.letter as slot_letter, ts.color_hex as slot_color, ts.label as slot_label,
             (select count(*) from order_items oi where oi.order_id = o.id) as item_count
      from orders o
      left join customers c on c.id = o.customer_id
@@ -143,8 +150,15 @@ export default async function StaffOrdersPage({
                   </p>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                  <OrderStatusBadge status={order.status as OrderStatus} />
-                  <ProductionStatusBadge status={order.status as OrderStatus} />
+                  <OrderStatusBadge
+                    status={order.status as OrderStatus}
+                    fulfillmentType={order.fulfillment_type as "pickup" | "delivery"}
+                  />
+                  {showMoney ? <PaymentStatusBadge status={order.payment_status} /> : null}
+                  {order.balance_requested_at && Number(order.balance) > 0 ? (
+                    <BalanceRequestedBadge />
+                  ) : null}
+                  {order.tag_outdated ? <TagOutdatedBadge /> : null}
                   <span className="text-muted-foreground">
                     {formatManilaDate(order.fulfillment_date)}
                     {order.slot_letter ? ` · ${order.slot_letter}` : ""} · {order.item_count} item(s)

@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { OrderStatusBadge, ProductionStatusBadge } from "@/components/order/order-status-badge";
+import { OrderStatusBadge, TagOutdatedBadge } from "@/components/order/order-status-badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { setOrderStatusAction } from "@/lib/orders/actions";
@@ -111,13 +111,11 @@ export default async function ProductionPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-2xl font-bold">{order.shelf_no ?? "—"}</span>
-                    <ProductionStatusBadge status={order.status as OrderStatus} />
-                    <OrderStatusBadge status={order.status as OrderStatus} />
-                    {order.tag_outdated ? (
-                      <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs font-semibold text-destructive">
-                        Tag outdated
-                      </span>
-                    ) : null}
+                    <OrderStatusBadge
+                      status={order.status as OrderStatus}
+                      fulfillmentType={order.fulfillment_type as "pickup" | "delivery"}
+                    />
+                    {order.tag_outdated ? <TagOutdatedBadge /> : null}
                   </div>
                   <p className="mt-1 font-mono text-xs text-muted-foreground">{order.order_no}</p>
                   <p className="text-sm font-medium">

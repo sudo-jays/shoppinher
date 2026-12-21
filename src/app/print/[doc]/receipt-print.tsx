@@ -42,6 +42,7 @@ export async function ReceiptPrint({
     total: string;
     amount_paid: string;
     balance: string;
+    tracking_token: string;
     branch_id: string;
     branch_code: string;
     buyer_name: string | null;
@@ -52,7 +53,7 @@ export async function ReceiptPrint({
     `select o.id, o.order_no, o.source, o.status, o.fulfillment_type,
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date, o.created_at,
             o.subtotal, o.discount_total, o.delivery_fee, o.delivery_fee_status,
-            o.other_charges, o.total, o.amount_paid, o.balance,
+            o.other_charges, o.total, o.amount_paid, o.balance, o.tracking_token,
             o.branch_id, b.code as branch_code, c.full_name as buyer_name,
             ts.letter as slot_letter, ts.label as slot_label,
             sp.email as cashier_email
@@ -103,7 +104,7 @@ export async function ReceiptPrint({
   });
 
   const qrSvg = await QRCode.toString(
-    `${serverEnv.siteUrl.replace(/\/$/, "")}/q/${order.order_no}`,
+    `${serverEnv.siteUrl.replace(/\/$/, "")}/t/${order.tracking_token}`,
     { type: "svg", margin: 0, errorCorrectionLevel: "M" },
   );
 

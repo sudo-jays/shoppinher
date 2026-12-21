@@ -44,10 +44,10 @@ export function StaffDesktopNav({
               href={item.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                "rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors",
                 active
-                  ? "bg-primary/10 text-brand-plum-strong"
-                  : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-foreground/70 hover:bg-secondary hover:text-foreground",
               )}
             >
               {item.label}
@@ -57,7 +57,7 @@ export function StaffDesktopNav({
         {canSell ? (
           <Link
             href="/admin"
-            className="ml-auto rounded-lg px-3 py-1.5 text-sm font-medium text-brand-plum underline-offset-4 hover:underline"
+            className="ml-auto inline-flex items-center rounded-lg border border-border bg-background px-3.5 py-2 text-sm font-semibold text-brand-plum-strong hover:bg-secondary"
           >
             Admin portal →
           </Link>
