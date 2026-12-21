@@ -3,6 +3,13 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // Rider delivery proof uploads (up to 4 photos × 5 MB) and payment proofs
+    // travel through Server Actions. Keep in sync with Nginx client_max_body_size.
+    serverActions: {
+      bodySizeLimit: "25mb",
+    },
+  },
   async redirects() {
     return [
       // D-45: operational routes live only in the staff portal; old back-office

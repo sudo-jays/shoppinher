@@ -24,7 +24,7 @@
 
 | Concern | Choice | Status | Notes / why |
 |---|---|---|---|
-| Framework | Next.js `16.5.3`, React `19.3.1`, TypeScript 5 | ✅ 🔒 | App Router, Server Components, Server Actions, Route Handlers; Cache Components + Partial Prefetching in `next.config.ts`. Read `node_modules/next/dist/docs/` before using Next APIs. |
+| Framework | Next.js `16.5.3`, React `19.3.1`, TypeScript 5 | ✅ 🔒 | App Router, Server Components, Server Actions, Route Handlers; Cache Components + Partial Prefetching in `next.config.ts`. Server Actions body limit `25mb` (`experimental.serverActions.bodySizeLimit`, D-53) aligned with Nginx `client_max_body_size 25m` for delivery/payment proof uploads. Read `node_modules/next/dist/docs/` before using Next APIs. |
 | UI primitives | shadcn/ui (`base-nova` style) on `@base-ui/react` | ✅ 🔒 | Add components with `npx shadcn@latest add <name>` into `src/components/ui/`. Do **not** add Radix or another kit. |
 | Styling | Tailwind CSS v4 + `@tailwindcss/turbopack`, `tw-animate-css` | ✅ 🔒 | Tokens live in `src/app/globals.css` (`@theme`); brand tokens and rules in [UI.md](UI.md). No CSS-in-JS. |
 | Icons | `lucide-react` | ✅ | Keep icons consistent (one family). |

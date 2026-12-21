@@ -5,11 +5,17 @@ import { revalidatePath } from "next/cache";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { query, withTransaction } from "@/lib/db/server";
 import { roundMoney } from "@/lib/domain/costing";
+import {
+  cashIntentForFulfillment,
+  paymentIntentLabel,
+} from "@/lib/domain/paymentIntent";
 import { saveUploadedImage } from "@/lib/files";
 
 export interface CustomerPaymentState {
   error?: string;
   ok?: boolean;
+  mode?: "online" | "cash";
+  message?: string;
 }
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,}$/;
@@ -29,12 +35,77 @@ export async function submitCustomerPaymentAction(
   formData: FormData,
 ): Promise<CustomerPaymentState> {
   const token = str(formData, "token");
+  const paymentChoice = str(formData, "payment_choice") === "cash" ? "cash" : "online";
+  if (!TOKEN_RE.test(token)) return { error: "This tracking link is invalid." };
+
+  if (paymentChoice === "cash") {
+    const orderResult = await query<{
+      id: string;
+      branch_id: string;
+      status: string;
+      balance: string;
+      fulfillment_type: "pickup" | "delivery";
+    }>(
+      `select id, branch_id, status, balance, fulfillment_type
+         from orders where tracking_token = $1`,
+      [token],
+    );
+    const order = orderResult.rows[0];
+    if (!order) return { error: "This tracking link is invalid." };
+    if (["cancelled", "expired"].includes(order.status)) {
+      return { error: "This order is closed and cannot accept payments." };
+    }
+    const balance = Number(order.balance);
+    if (balance <= 0) return { error: "There is no balance due on this order." };
+
+    const cashResult = await query<{ available: boolean }>(
+      `select exists(select 1 from payment_methods where code = 'cash' and is_active) as available`,
+    );
+    if (!cashResult.rows[0]?.available) {
+      return { error: "Cash payment is not available right now. Please message us." };
+    }
+
+    const intent = cashIntentForFulfillment(order.fulfillment_type);
+    try {
+      await withTransaction(async (client) => {
+        await setAuditContext(client, {
+          actorUserId: null,
+          actorKind: "customer",
+          branchId: order.branch_id,
+        });
+        await client.query(
+          `update orders set payment_intent = $2, payment_intent_at = now() where id = $1`,
+          [order.id, intent],
+        );
+        await client.query(
+          `insert into order_events (order_id, type, to_value, note, actor_kind)
+           values ($1, 'payment_intent_declared', $2, $3, 'customer')`,
+          [
+            order.id,
+            intent,
+            `${paymentIntentLabel(intent)} · ₱${balance.toFixed(2)} · no online proof needed`,
+          ],
+        );
+      });
+    } catch (error) {
+      return { error: dbErrorMessage(error, "Could not save your payment preference.") };
+    }
+    revalidatePath(`/t/${token}`);
+    return {
+      ok: true,
+      mode: "cash",
+      message:
+        intent === "cash_on_delivery"
+          ? `Cash on Delivery selected. Please prepare ₱${balance.toFixed(2)} in cash for the rider when your order arrives.`
+          : `Cash on Pickup selected. Please prepare ₱${balance.toFixed(2)} in cash when you pick up your order at the shop.`,
+    };
+  }
+
   const methodId = str(formData, "method_id");
   const amount = Number(str(formData, "amount"));
   const referenceNo = str(formData, "reference_no");
   const proof = formData.get("proof");
 
-  if (!TOKEN_RE.test(token)) return { error: "This tracking link is invalid." };
   if (!UUID_RE.test(methodId)) return { error: "Choose a payment method." };
   if (!Number.isFinite(amount) || amount <= 0) return { error: "Enter a valid amount." };
   if (!referenceNo) return { error: "Enter the payment reference number." };
@@ -64,7 +135,8 @@ export async function submitCustomerPaymentAction(
   }
 
   const methodResult = await query<{ id: string; name: string }>(
-    `select id, name from payment_methods where id = $1 and is_active and available_online`,
+    `select id, name from payment_methods
+      where id = $1 and is_active and available_online and code <> 'cash'`,
     [methodId],
   );
   const method = methodResult.rows[0];
@@ -103,6 +175,10 @@ export async function submitCustomerPaymentAction(
         [paymentId, proofPath],
       );
       await client.query(
+        `update orders set payment_intent = 'online', payment_intent_at = now() where id = $1`,
+        [order.id],
+      );
+      await client.query(
         `insert into order_events (order_id, type, to_value, note, actor_kind)
          values ($1, 'payment_submitted', $2, $3, 'customer')`,
         [
@@ -117,5 +193,5 @@ export async function submitCustomerPaymentAction(
   }
 
   revalidatePath(`/t/${token}`);
-  return { ok: true };
+  return { ok: true, mode: "online" };
 }

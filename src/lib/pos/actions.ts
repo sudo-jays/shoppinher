@@ -520,26 +520,16 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         throw new Error(`Payment is less than the total (₱${total.toFixed(2)}).`);
       }
 
-      const paymentNoResult = await client.query<{ code: string }>(
-        `select next_code('PY', null, 'PY', 4) as code`,
-      );
       await client.query(
-        `insert into payments (
-           payment_no, order_id, branch_id, method_id, kind, amount, reference_no,
-           paid_at, status, submitted_by_kind, submitted_by_user_id, verified_by,
-           verified_at, created_by
-         ) values ($1,$2,$3,$4,'payment',$5,$6,now(),'verified','staff',$7,$7,now(),$7)`,
+        `select 1 from public.record_staff_payment($1, $2, 'payment', $3, $4, $5)`,
         [
-          paymentNoResult.rows[0].code,
           orderId,
-          input.branchId,
           input.payment.methodId,
           roundMoney(total),
           (input.payment.referenceNo ?? "").trim() || null,
           session.userId,
         ],
       );
-      await client.query(`select recalc_order_totals($1)`, [orderId]);
 
       if (isTakeaway) {
         await client.query(`select consume_order_materials($1, $2)`, [orderId, session.userId]);

@@ -23,6 +23,7 @@ import { hasAdminAccess } from "@/lib/domain/access";
 import { formatPeso } from "@/lib/domain/costing";
 import { paidStubMessage, riderPayoutBlockReason } from "@/lib/domain/delivery";
 import { displayName, formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
+import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { remittanceStatusLabel } from "@/lib/domain/rider";
 import { payRiderAction } from "@/lib/delivery/actions";
 import {
@@ -33,6 +34,7 @@ import {
 } from "@/lib/domain/statusGates";
 import { serverEnv } from "@/lib/env";
 import {
+  confirmCashPaymentAction,
   recordPaymentAction,
   reassignOrderScheduleAction,
   requestBalanceAction,
@@ -98,6 +100,8 @@ export default async function StaffOrderViewPage({
     balance: string;
     min_payment_required: string;
     balance_requested_at: Date | string | null;
+    payment_intent: PaymentIntent;
+    payment_intent_at: Date | string | null;
     created_at: Date | string;
     branch_code: string;
     branch_name: string;
@@ -141,7 +145,7 @@ export default async function StaffOrderViewPage({
             o.recipient_mobile, o.card_message, o.special_instructions, o.internal_notes,
             o.subtotal, o.discount_total, o.delivery_fee, o.delivery_fee_status,
             o.other_charges, o.total, o.amount_paid, o.balance, o.min_payment_required,
-            o.balance_requested_at, o.created_at,
+            o.balance_requested_at, o.payment_intent, o.payment_intent_at, o.created_at,
             b.code as branch_code, b.name as branch_name,
             ts.letter as slot_letter, ts.label as slot_label, ts.color_hex as slot_color,
             c.full_name as buyer_name, c.mobile as buyer_mobile, c.email as buyer_email,
@@ -286,6 +290,9 @@ export default async function StaffOrderViewPage({
     ]);
   const deliveryProofs = deliveryProofsResult.rows;
   const deliveryRemittances = deliveryRemittancesResult.rows;
+  const deliveryRemittanceVerified = deliveryRemittances.some(
+    (remittance) => remittance.status === "verified",
+  );
 
   const items = itemsResult.rows;
   const variantIds = [
@@ -777,6 +784,27 @@ export default async function StaffOrderViewPage({
                   <h2 className="text-base font-semibold">Payments</h2>
                   <PaymentStatusBadge status={order.payment_status} />
                 </div>
+                <div className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+                  Customer payment preference:{" "}
+                  <strong>{paymentIntentLabel(order.payment_intent)}</strong>
+                  {order.payment_intent_at
+                    ? ` · declared ${formatManilaDateTime(order.payment_intent_at)}`
+                    : ""}
+                  {balance > 0 &&
+                  order.payment_intent === "cash_on_pickup" &&
+                  fulfillmentType === "pickup" ? (
+                    <span className="mt-1 block text-muted-foreground">
+                      Customer will pay the remaining balance in cash on pickup.
+                    </span>
+                  ) : null}
+                  {balance > 0 &&
+                  order.payment_intent === "cash_on_delivery" &&
+                  fulfillmentType === "delivery" ? (
+                    <span className="mt-1 block text-muted-foreground">
+                      Customer will pay the remaining balance in cash on delivery (COD).
+                    </span>
+                  ) : null}
+                </div>
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                   <dt className="text-muted-foreground">Subtotal</dt>
                   <dd className="text-right">{formatPeso(Number(order.subtotal))}</dd>
@@ -801,6 +829,23 @@ export default async function StaffOrderViewPage({
                   <dt className="font-medium">Balance</dt>
                   <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
                 </dl>
+
+                {balance > 0 &&
+                ["confirmed", "in_production", "ready", "out_for_delivery"].includes(status) &&
+                (fulfillmentType === "pickup" ||
+                  Number(order.delivery_collected_amount ?? 0) <= 0 ||
+                  deliveryRemittanceVerified) ? (
+                  <form action={confirmCashPaymentAction} className="mt-4">
+                    <input type="hidden" name="order_id" value={order.id} />
+                    <input type="hidden" name="return_to" value={`/staff/orders/${order.id}`} />
+                    <button
+                      type="submit"
+                      className="min-h-11 w-full rounded-xl border border-border bg-background px-4 text-sm font-semibold hover:bg-muted"
+                    >
+                      Confirm cash payment {formatPeso(balance)}
+                    </button>
+                  </form>
+                ) : null}
 
                 <div className="mt-4 border-t border-border pt-4">
                   <h3 className="text-sm font-semibold">Record payment</h3>

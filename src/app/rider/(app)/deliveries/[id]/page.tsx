@@ -8,6 +8,7 @@ import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { deliveryAddressText, googleMapsUrl } from "@/lib/domain/delivery";
 import { formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
+import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { remittanceStatusLabel } from "@/lib/domain/rider";
 import { riderStartDeliveryAction } from "@/lib/rider/actions";
 import { requireRider } from "@/lib/rider/session";
@@ -30,6 +31,7 @@ interface DetailRow {
   recipient_mobile: string | null;
   card_message: string | null;
   special_instructions: string | null;
+  payment_intent: PaymentIntent;
   delivery_fee_status: string;
   slot_letter: string | null;
   slot_label: string | null;
@@ -70,7 +72,7 @@ export default async function RiderDeliveryDetailPage({
     `select o.id as order_id, o.order_no, o.status as order_status, o.fulfillment_type,
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
             o.balance, o.total, o.amount_paid, o.recipient_name, o.recipient_mobile,
-            o.card_message, o.special_instructions, o.delivery_fee_status,
+            o.card_message, o.special_instructions, o.payment_intent, o.delivery_fee_status,
             ts.letter as slot_letter, ts.label as slot_label, ts.color_hex as slot_color,
             b.code as branch_code,
             d.id as delivery_id, d.control_no, d.carrier_type, d.rider_id,
@@ -205,6 +207,15 @@ export default async function RiderDeliveryDetailPage({
             {" · "}
             {detail.branch_code}
           </p>
+          {detail.order_status !== "completed" ? (
+            <p className="rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+              Customer payment preference:{" "}
+              <strong>{paymentIntentLabel(detail.payment_intent)}</strong>
+              {detail.payment_intent === "cash_on_delivery" && balance > 0
+                ? ` — collect ${formatPeso(balance)} in cash on delivery.`
+                : ""}
+            </p>
+          ) : null}
           {mapUrl ? (
             <a
               href={mapUrl}

@@ -14,6 +14,7 @@ import {
   normalizeMobile,
   validatePriceOverride,
 } from "@/lib/domain/pricing";
+import { convertPaymentIntentForFulfillment } from "@/lib/domain/paymentIntent";
 import { canChangeFulfillmentType, type OrderStatus } from "@/lib/domain/statusGates";
 import { query, withTransaction } from "@/lib/db/server";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
@@ -410,64 +411,65 @@ export async function recordPaymentAction(formData: FormData): Promise<void> {
       if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
         throw new Error("You do not have access to this order's branch.");
       }
-      const method = await client.query<{ id: string }>(
-        `select id from payment_methods where id = $1 and is_active`,
-        [methodId],
-      );
-      if (!method.rows[0]) throw new Error("Payment method is not available.");
-      if (kind === "refund") {
-        const netPaid = await client.query<{ net: string }>(
-          `select coalesce(sum(case when kind = 'payment' then amount when kind = 'refund' then -amount end), 0) as net
-           from payments where order_id = $1 and status = 'verified'`,
-          [orderId],
-        );
-        if (roundMoney(amount) > Number(netPaid.rows[0]?.net ?? 0)) {
-          throw new Error("Refund cannot exceed net verified payments.");
-        }
-      }
-
-      const paymentNoResult = await client.query<{ code: string }>(
-        `select next_code('PY', null, 'PY', 4) as code`,
-      );
-      const paymentNo = paymentNoResult.rows[0].code;
-      const paymentResult = await client.query<{ id: string }>(
-        `insert into payments (
-           payment_no, order_id, branch_id, method_id, kind, amount, reference_no,
-           paid_at, status, submitted_by_kind, submitted_by_user_id, verified_by,
-           verified_at, created_by
-         ) values ($1,$2,$3,$4,$5,$6,$7,now(),'verified','staff',$8,$8,now(),$8)
-         returning id`,
-        [
-          paymentNo,
-          orderId,
-          order.branch_id,
-          methodId,
-          kind,
-          roundMoney(amount),
-          referenceNo,
-          session.userId,
-        ],
-      );
-      await client.query(`select recalc_order_totals($1)`, [orderId]);
       await client.query(
-        `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
-         values ($1, 'payment_recorded', $2, $3, 'staff', $4)`,
-        [
-          orderId,
-          kind,
-          `${paymentNo} · ${kind} ₱${roundMoney(amount).toFixed(2)}`,
-          session.userId,
-        ],
+        `select 1 from public.record_staff_payment($1, $2, $3, $4, $5, $6)`,
+        [orderId, methodId, kind, roundMoney(amount), referenceNo, session.userId],
       );
-      void paymentResult;
     });
   } catch (error) {
     fail(back, dbErrorMessage(error, "Could not record the payment."));
   }
 
   revalidatePath(back);
+  revalidatePath(`/staff/orders/${orderId}`);
   revalidatePath("/staff/payments");
   done(back, kind === "refund" ? "Refund recorded." : "Payment recorded.");
+}
+
+export async function confirmCashPaymentAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const back = safeReturn(
+    str(formData, "return_to"),
+    orderId ? `/staff/orders/${orderId}` : "/staff/orders",
+  );
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
+
+  let paidAmount = 0;
+  try {
+    paidAmount = await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      const orderResult = await client.query<{ branch_id: string; order_no: string }>(
+        `select branch_id, order_no from orders where id = $1`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      const result = await client.query<{ payment_no: string; amount: string }>(
+        `select payment_no, amount from public.confirm_cash_payment($1, $2)`,
+        [orderId, session.userId],
+      );
+      const payment = result.rows[0];
+      if (!payment) throw new Error("Could not confirm the cash payment.");
+      await client.query(
+        `insert into scan_log (code, context, result, user_id, branch_id)
+         values ($1, 'cash_payment', $2, $3, $4)`,
+        [order.order_no, payment.payment_no, session.userId, order.branch_id],
+      );
+      return Number(payment.amount);
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not confirm the cash payment."));
+  }
+
+  revalidatePath(back);
+  revalidatePath(`/staff/orders/${orderId}`);
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/payments");
+  done(back, `Cash payment ₱${paidAmount.toFixed(2)} confirmed.`);
 }
 
 export async function verifyPaymentAction(formData: FormData): Promise<void> {
@@ -967,9 +969,10 @@ export async function changeOrderFulfillmentAction(
         source: string;
         status: string;
         fulfillment_type: string;
+        payment_intent: string | null;
         total: string;
       }>(
-        `select id, branch_id, source, status, fulfillment_type, total
+        `select id, branch_id, source, status, fulfillment_type, payment_intent, total
          from orders where id = $1 for update`,
         [orderId],
       );
@@ -989,6 +992,10 @@ export async function changeOrderFulfillmentAction(
       }
 
       await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
+      const nextPaymentIntent = convertPaymentIntentForFulfillment(
+        order.payment_intent,
+        nextType as "pickup" | "delivery",
+      );
 
       if (nextType === "delivery") {
         await client.query(
@@ -998,9 +1005,11 @@ export async function changeOrderFulfillmentAction(
              recipient_mobile = $3,
              delivery_fee = case when $4 then 0 else delivery_fee end,
              delivery_fee_status = case when $4 then 'pending' else delivery_fee_status end,
-             tag_outdated = case when $4 then true else tag_outdated end
+             tag_outdated = case when $4 then true else tag_outdated end,
+             payment_intent = $5,
+             payment_intent_at = case when payment_intent <> $5 then now() else payment_intent_at end
            where id = $1`,
-          [orderId, recipientNameRaw, recipientMobile, changed],
+          [orderId, recipientNameRaw, recipientMobile, changed, nextPaymentIntent],
         );
         await client.query(
           `insert into deliveries (
@@ -1033,9 +1042,11 @@ export async function changeOrderFulfillmentAction(
              recipient_mobile = null,
              delivery_fee = 0,
              delivery_fee_status = 'not_applicable',
-             tag_outdated = case when $2 then true else tag_outdated end
+             tag_outdated = case when $2 then true else tag_outdated end,
+             payment_intent = $3,
+             payment_intent_at = case when payment_intent <> $3 then now() else payment_intent_at end
            where id = $1`,
-          [orderId, changed],
+          [orderId, changed, nextPaymentIntent],
         );
         await client.query(`delete from deliveries where order_id = $1`, [orderId]);
       }

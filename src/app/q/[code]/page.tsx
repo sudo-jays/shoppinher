@@ -16,7 +16,9 @@ import {
   riderPayoutBlockReason,
 } from "@/lib/domain/delivery";
 import { formatManilaDate } from "@/lib/domain/format";
+import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { payRiderAction } from "@/lib/delivery/actions";
+import { confirmCashPaymentAction, setOrderStatusAction } from "@/lib/orders/actions";
 
 export const instant = false;
 
@@ -191,33 +193,97 @@ export default async function QrResolverPage({
       payment_status: string;
       total: string;
       balance: string;
+      fulfillment_type: "pickup" | "delivery";
+      payment_intent: PaymentIntent;
+      collected_amount: string | null;
+      cod_remitted: boolean;
     }>(
-      `select id, order_no, status, payment_status, total, balance
-       from orders where order_no = $1`,
+      `select o.id, o.order_no, o.status, o.payment_status, o.total, o.balance,
+              o.fulfillment_type, o.payment_intent, d.collected_amount,
+              exists(
+                select 1 from rider_remittance_items ri
+                join rider_remittances r on r.id = ri.remittance_id
+                where ri.delivery_id = d.id and r.status = 'verified'
+              ) as cod_remitted
+         from orders o
+         left join deliveries d on d.order_id = o.id
+        where o.order_no = $1`,
       [code],
     );
     const order = orderResult.rows[0];
     if (order) {
+      const balance = Number(order.balance);
+      const closed = ["cancelled", "expired"].includes(order.status);
+      const hasUnremittedRiderCash =
+        order.fulfillment_type === "delivery" &&
+        Number(order.collected_amount ?? 0) > 0 &&
+        !order.cod_remitted;
+      const canConfirmCash =
+        canSell && !closed && balance > 0 && !hasUnremittedRiderCash;
+      const canCompletePickup =
+        canSell &&
+        !closed &&
+        order.fulfillment_type === "pickup" &&
+        order.status === "ready" &&
+        balance === 0;
+      const returnTo = `/q/${encodeURIComponent(code)}`;
       return (
         <main className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-6">
           <h1 className="font-heading text-2xl font-semibold">Order</h1>
+          <PageNotice notice={firstParam(queryParams.notice)} error={firstParam(queryParams.error)} />
           <Card>
             <CardHeader>
               <CardTitle className="font-mono text-base">{order.order_no}</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-2 text-sm">
               <div className="flex flex-wrap gap-2">
-                <Badge variant="secondary">{order.status}</Badge>
+                <Badge variant="secondary">{order.status.replaceAll("_", " ")}</Badge>
                 <Badge variant="outline">{order.payment_status}</Badge>
+                <Badge variant="outline">
+                  {order.fulfillment_type === "delivery" ? "Delivery" : "Pickup"}
+                </Badge>
               </div>
+              {order.payment_intent !== "unspecified" ? (
+                <p className="text-xs text-muted-foreground">
+                  Payment preference:{" "}
+                  <strong className="text-foreground">
+                    {paymentIntentLabel(order.payment_intent)}
+                  </strong>
+                </p>
+              ) : null}
               <p>Total {formatPeso(Number(order.total))}</p>
-              <p>Balance {formatPeso(Number(order.balance))}</p>
+              <p>Balance {formatPeso(balance)}</p>
+              {canConfirmCash ? (
+                <form action={confirmCashPaymentAction} className="mt-2">
+                  <input type="hidden" name="order_id" value={order.id} />
+                  <input type="hidden" name="return_to" value={returnTo} />
+                  <button
+                    type="submit"
+                    className="min-h-12 w-full rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+                  >
+                    Confirm cash payment {formatPeso(balance)}
+                  </button>
+                </form>
+              ) : null}
+              {canCompletePickup ? (
+                <form action={setOrderStatusAction} className="mt-1">
+                  <input type="hidden" name="order_id" value={order.id} />
+                  <input type="hidden" name="return_to" value={returnTo} />
+                  <input type="hidden" name="to" value="completed" />
+                  <button
+                    type="submit"
+                    className="min-h-12 w-full rounded-lg bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+                  >
+                    Complete pickup
+                  </button>
+                </form>
+              ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Link
                   href={`/staff/orders/${order.id}`}
-                  className="inline-flex min-h-12 items-center rounded-lg bg-primary px-4 text-base font-medium text-primary-foreground"
+                  className="inline-flex min-h-12 items-center rounded-lg border border-border px-4 text-base"
                 >
-                  Open quick view
+                  Open order
                 </Link>
                 <Link
                   href="/staff/scan"

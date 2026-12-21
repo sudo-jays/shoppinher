@@ -116,7 +116,7 @@ sudo systemctl enable nginx
 sudo systemctl restart nginx
 ```
 
-The site config serves both `shoppinher.app` and `rider.shoppinher.app` (and redirects `www` to the apex). The rider server block maps its paths to `/rider/*` before proxying to Next.js; the same app process serves both hosts.
+The site config serves both `shoppinher.app` and `rider.shoppinher.app` (and redirects `www` to the apex). The rider server block maps its paths to `/rider/*` before proxying to Next.js; the same app process serves both hosts. Both app server blocks set `client_max_body_size 25m` to match Next's Server Action upload limit (delivery proof photos / payment proofs, D-53); keep these values in sync if upload limits change.
 
 ## 6. Cloudflare Tunnel
 

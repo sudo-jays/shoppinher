@@ -8,6 +8,7 @@ import { TrackerPaymentForm } from "./tracker-payment-form";
 import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { displayName, formatManilaDate, maskMobile } from "@/lib/domain/format";
+import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import type { OrderStatus } from "@/lib/domain/statusGates";
 import { readShopProfile } from "@/lib/settings/read";
 
@@ -39,6 +40,8 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
     amount_paid: string;
     balance: string;
     balance_requested_at: Date | string | null;
+    payment_intent: PaymentIntent;
+    payment_intent_at: Date | string | null;
     buyer_name: string | null;
     buyer_mobile: string | null;
     branch_name: string;
@@ -53,7 +56,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date, o.shelf_no,
             o.recipient_name, o.card_message, o.subtotal, o.discount_total, o.delivery_fee,
             o.delivery_fee_status, o.other_charges, o.total, o.amount_paid, o.balance,
-            o.balance_requested_at,
+            o.balance_requested_at, o.payment_intent, o.payment_intent_at,
             c.full_name as buyer_name, c.mobile as buyer_mobile,
             b.name as branch_name, b.code as branch_code,
             ts.letter as slot_letter, ts.label as slot_label,
@@ -69,7 +72,8 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
   const order = rows[0];
   if (!order) return <TrackerMessage title="Order not found" />;
 
-  const [itemsResult, paymentsResult, methodsResult, profile] = await Promise.all([
+  const [itemsResult, paymentsResult, methodsResult, cashAvailableResult, profile] =
+    await Promise.all([
     query<{
       product_name_snap: string;
       variant_name_snap: string;
@@ -99,14 +103,21 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
         }>(
           `select id, code, name, account_name, account_no_masked, instructions
            from payment_methods
-           where is_active and available_online order by sort_order, code`,
+           where is_active and available_online and code <> 'cash'
+           order by sort_order, code`,
         )
       : Promise.resolve({ rows: [] }),
+    query<{ available: boolean }>(
+      `select exists(select 1 from payment_methods where code = 'cash' and is_active) as available`,
+    ),
     readShopProfile(),
   ]);
 
   const status = order.status as OrderStatus;
   const balance = Number(order.balance);
+  const canAcceptPayment =
+    balance > 0 && !["cancelled", "expired"].includes(order.status);
+  const cashAvailable = Boolean(cashAvailableResult.rows[0]?.available);
 
   return (
     <main className="min-h-screen bg-surface pb-10">
@@ -245,6 +256,20 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
             <dt className="font-medium">Balance</dt>
             <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
           </dl>
+          <div className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+            <span className="text-muted-foreground">Payment preference: </span>
+            <strong>{paymentIntentLabel(order.payment_intent)}</strong>
+            {balance > 0 && order.payment_intent === "cash_on_delivery" ? (
+              <span className="block text-muted-foreground">
+                Pay {formatPeso(balance)} in cash to the rider when your order is delivered.
+              </span>
+            ) : null}
+            {balance > 0 && order.payment_intent === "cash_on_pickup" ? (
+              <span className="block text-muted-foreground">
+                Pay {formatPeso(balance)} in cash at the shop when you pick up your order.
+              </span>
+            ) : null}
+          </div>
           {paymentsResult.rows.length > 0 ? (
             <ul className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
               {paymentsResult.rows.map((payment, index) => (
@@ -263,7 +288,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
           ) : null}
         </section>
 
-        {balance > 0 ? (
+        {canAcceptPayment ? (
           <section id="pay" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold">Pay balance</h2>
             {order.balance_requested_at ? (
@@ -281,6 +306,9 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                 token={token}
                 balance={balance}
                 methods={methodsResult.rows}
+                fulfillmentType={order.fulfillment_type}
+                paymentIntent={order.payment_intent}
+                cashAvailable={cashAvailable}
               />
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
