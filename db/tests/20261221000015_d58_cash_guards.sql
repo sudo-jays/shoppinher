@@ -39,7 +39,7 @@ declare
   v_expected numeric(12,2);
   v_count integer;
   v_movement_count integer;
-  v_payment2 uuid;
+  v_payment2 public.payments%rowtype;
 begin
   -- Isolated temporary fixtures (rolled back) so the test never depends on
   -- or interferes with live branch cash sessions.
