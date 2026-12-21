@@ -297,8 +297,8 @@ export default async function AdminHomePage() {
             href="/staff/payouts"
             label="Unpaid riders"
             value={formatPeso(dashboard.unpaidRiders.amount)}
-            detail={`${dashboard.unpaidRiders.deliveryCount} deliver${
-              dashboard.unpaidRiders.deliveryCount === 1 ? "y" : "ies"
+            detail={`${dashboard.unpaidRiders.deliveryCount} ${
+              dashboard.unpaidRiders.deliveryCount === 1 ? "delivery" : "deliveries"
             } · ${dashboard.unpaidRiders.riderCount} rider${
               dashboard.unpaidRiders.riderCount === 1 ? "" : "s"
             }`}
@@ -403,9 +403,10 @@ export default async function AdminHomePage() {
                 Today&apos;s pickups &amp; deliveries by batch
               </CardTitle>
               <CardDescription>
-                {formatManilaDate(today)} · {dashboard.todayPickupCount} pickup
-                {dashboard.todayPickupCount === 1 ? "" : "s"} · {dashboard.todayDeliveryCount}{" "}
-                deliver{dashboard.todayDeliveryCount === 1 ? "y" : "ies"}
+                {formatManilaDate(today)} · {dashboard.todayPickupCount}{" "}
+                {dashboard.todayPickupCount === 1 ? "pickup" : "pickups"} ·{" "}
+                {dashboard.todayDeliveryCount}{" "}
+                {dashboard.todayDeliveryCount === 1 ? "delivery" : "deliveries"}
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
