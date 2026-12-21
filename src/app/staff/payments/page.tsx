@@ -145,6 +145,7 @@ export default async function PaymentsPage({
          left join deliveries d on d.id = ri.delivery_id
          left join orders o on o.id = d.order_id
         where r.branch_id = any($1::uuid[])
+        group by r.id, rd.full_name, rd.mobile, rd.plate_no, b.code, pm.code, pm.name, sp.full_name
         order by r.submitted_at desc
         limit 100`,
       [branchIds],
