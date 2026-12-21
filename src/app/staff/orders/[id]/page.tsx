@@ -532,13 +532,43 @@ export default async function StaffOrderViewPage({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {status === "ready" && fulfillmentType === "pickup"
-                        ? "Hand over the order and collect any remaining balance."
+                        ? "Hand over the order once the balance is fully settled."
                         : status === "ready" && fulfillmentType === "delivery"
-                          ? "Dispatch only after the delivery fee is set, carrier is assigned and balance is zero."
+                          ? "Dispatch after the delivery fee is set and a carrier is assigned. Any remaining balance is collected on delivery (COD)."
                           : status === "out_for_delivery"
-                            ? "Mark delivered when the recipient receives the order, or return it to Ready if delivery failed."
+                            ? "Mark delivered when the recipient receives the order (collect COD if applicable), or return it to Ready if delivery failed."
                             : "Continue the order workflow."}
                     </p>
+                    {fulfillmentActions
+                      .filter((action) => action.blockedBy && !action.canOverride)
+                      .map((action) => (
+                        <div
+                          key={action.to}
+                          role="status"
+                          className="flex flex-wrap items-center gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning"
+                        >
+                          <span>
+                            <strong>{action.label} blocked:</strong> {action.blockedBy}.
+                          </span>
+                          {action.blockedBy?.includes("Balance") ? (
+                            <a
+                              href="#payments"
+                              className="font-semibold underline underline-offset-4"
+                            >
+                              Record payment
+                            </a>
+                          ) : null}
+                        </div>
+                      ))}
+                    {balance > 0 &&
+                    fulfillmentType === "delivery" &&
+                    ["ready", "out_for_delivery"].includes(status) ? (
+                      <p className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-sm font-medium text-info">
+                        {status === "ready"
+                          ? `Unpaid balance ${formatPeso(balance)} will be collected from the recipient on delivery (COD).`
+                          : `Collect ${formatPeso(balance)} from the recipient on delivery (COD); record the payment once collected.`}
+                      </p>
+                    ) : null}
                     <OrderActionButtons
                       orderId={order.id}
                       returnTo={`/staff/orders/${order.id}`}
@@ -636,7 +666,10 @@ export default async function StaffOrderViewPage({
 
           {canManage ? (
             <>
-              <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+              <section
+                id="payments"
+                className="min-w-0 scroll-mt-24 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-semibold">Payments</h2>
                   <PaymentStatusBadge status={order.payment_status} />

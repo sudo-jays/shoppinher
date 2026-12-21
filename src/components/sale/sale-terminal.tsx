@@ -61,9 +61,15 @@ export function SaleTerminal({
   const [dialogSearch, setDialogSearch] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerMobile, setCustomerMobile] = useState("");
-  const [fulfillment, setFulfillment] = useState<"takeaway" | "pickup">("takeaway");
+  const [fulfillment, setFulfillment] = useState<"takeaway" | "pickup" | "delivery">("takeaway");
   const [slotId, setSlotId] = useState(slots[0]?.id ?? "");
   const [pickupDate, setPickupDate] = useState(today);
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientMobile, setRecipientMobile] = useState("");
+  const [addressLine, setAddressLine] = useState("");
+  const [barangay, setBarangay] = useState("");
+  const [municipality, setMunicipality] = useState("");
+  const [landmark, setLandmark] = useState("");
   const [discount, setDiscount] = useState("0");
   const [methodId, setMethodId] = useState(methods[0]?.id ?? "");
   const [amountTouched, setAmountTouched] = useState(false);
@@ -233,6 +239,12 @@ export function SaleTerminal({
       setError("Choose a payment method.");
       return;
     }
+    if (fulfillment === "delivery") {
+      if (!recipientName.trim() || !recipientMobile.trim() || !addressLine.trim() || !barangay.trim() || !municipality.trim()) {
+        setError("Complete the recipient name, mobile, street, barangay and municipality for delivery.");
+        return;
+      }
+    }
     setSubmitting(true);
     setError(null);
     const response = await completeSaleAction({
@@ -251,6 +263,12 @@ export function SaleTerminal({
       fulfillment,
       fulfillmentDate: pickupDate || today,
       slotId: slotId || undefined,
+      recipientName: fulfillment === "delivery" ? recipientName.trim() : undefined,
+      recipientMobile: fulfillment === "delivery" ? recipientMobile.trim() : undefined,
+      addressLine: fulfillment === "delivery" ? addressLine.trim() : undefined,
+      barangay: fulfillment === "delivery" ? barangay.trim() : undefined,
+      municipality: fulfillment === "delivery" ? municipality.trim() : undefined,
+      landmark: fulfillment === "delivery" ? landmark.trim() || undefined : undefined,
       discountTotal: discountNumber,
       payment: {
         methodId,
@@ -272,6 +290,12 @@ export function SaleTerminal({
     setAmountReceived("");
     setReferenceNo("");
     setFulfillment("takeaway");
+    setRecipientName("");
+    setRecipientMobile("");
+    setAddressLine("");
+    setBarangay("");
+    setMunicipality("");
+    setLandmark("");
   }
 
   if (result?.ok) {
@@ -633,50 +657,48 @@ export function SaleTerminal({
         <div className="rounded-2xl border border-border bg-card p-4">
           <h2 className="text-sm font-semibold">Checkout</h2>
           <div className="mt-3 grid gap-3">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setFulfillment("takeaway")}
-                className={cn(
-                  "min-h-12 rounded-xl border px-3 text-sm font-medium",
-                  fulfillment === "takeaway"
-                    ? "border-primary bg-primary/5 text-brand-plum-strong"
-                    : "border-border",
-                )}
-              >
-                Take away now
-              </button>
-              <button
-                type="button"
-                onClick={() => setFulfillment("pickup")}
-                className={cn(
-                  "min-h-12 rounded-xl border px-3 text-sm font-medium",
-                  fulfillment === "pickup"
-                    ? "border-primary bg-primary/5 text-brand-plum-strong"
-                    : "border-border",
-                )}
-              >
-                Pickup later
-              </button>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["takeaway", "Take away"],
+                  ["pickup", "Pickup"],
+                  ["delivery", "Delivery"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setFulfillment(value)}
+                  className={cn(
+                    "min-h-12 min-w-0 rounded-xl border px-1.5 text-xs font-semibold sm:text-sm",
+                    fulfillment === value
+                      ? "border-primary bg-primary/5 text-brand-plum-strong"
+                      : "border-border bg-background",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
-            {fulfillment === "pickup" ? (
-              <div className="grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                  Pickup date
+            {fulfillment !== "takeaway" ? (
+              <div className="grid min-w-0 grid-cols-2 gap-2">
+                <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
+                  {fulfillment === "delivery" ? "Delivery date" : "Pickup date"}
                   <input
                     type="date"
                     value={pickupDate}
+                    min={today}
                     onChange={(event) => setPickupDate(event.target.value)}
-                    className="min-h-11 rounded-xl border border-input bg-background px-3 text-sm text-foreground"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                   />
                 </label>
-                <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
                   Slot
                   <select
                     value={slotId}
                     onChange={(event) => setSlotId(event.target.value)}
-                    className="min-h-11 rounded-xl border border-input bg-background px-3 text-sm text-foreground"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-sm text-foreground"
                   >
                     {slots.map((slot) => (
                       <option key={slot.id} value={slot.id}>
@@ -691,16 +713,71 @@ export function SaleTerminal({
             <input
               value={customerName}
               onChange={(event) => setCustomerName(event.target.value)}
-              placeholder="Customer name (optional)"
-              className="min-h-11 rounded-xl border border-input bg-background px-3 text-base"
+              placeholder={fulfillment === "delivery" ? "Buyer name (optional)" : "Customer name (optional)"}
+              className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base"
             />
             <input
               value={customerMobile}
               onChange={(event) => setCustomerMobile(event.target.value)}
               placeholder="Mobile (optional, 09xx…)"
               inputMode="tel"
-              className="min-h-11 rounded-xl border border-input bg-background px-3 text-base"
+              className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base"
             />
+
+            {fulfillment === "delivery" ? (
+              <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-muted/40 p-3">
+                <p className="text-sm font-semibold">Delivery details</p>
+                <div className="grid min-w-0 gap-2 sm:grid-cols-2">
+                  <input
+                    value={recipientName}
+                    onChange={(event) => setRecipientName(event.target.value)}
+                    placeholder="Recipient name *"
+                    aria-label="Recipient name"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:text-sm"
+                  />
+                  <input
+                    value={recipientMobile}
+                    onChange={(event) => setRecipientMobile(event.target.value)}
+                    placeholder="Recipient mobile *"
+                    aria-label="Recipient mobile"
+                    inputMode="tel"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:text-sm"
+                  />
+                  <input
+                    value={addressLine}
+                    onChange={(event) => setAddressLine(event.target.value)}
+                    placeholder="Street address *"
+                    aria-label="Street address"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:col-span-2 sm:text-sm"
+                  />
+                  <input
+                    value={barangay}
+                    onChange={(event) => setBarangay(event.target.value)}
+                    placeholder="Barangay *"
+                    aria-label="Barangay"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:text-sm"
+                  />
+                  <input
+                    value={municipality}
+                    onChange={(event) => setMunicipality(event.target.value)}
+                    placeholder="Municipality / city *"
+                    aria-label="Municipality or city"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:text-sm"
+                  />
+                  <input
+                    value={landmark}
+                    onChange={(event) => setLandmark(event.target.value)}
+                    placeholder="Landmark (optional)"
+                    aria-label="Landmark"
+                    className="min-h-11 min-w-0 rounded-xl border border-input bg-background px-3 text-base sm:col-span-2 sm:text-sm"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  The sale creates a confirmed delivery order and sets the shelf code. Delivery fee
+                  is set later on the order; payment now covers the items total.
+                </p>
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-1">
               <label htmlFor="sale-method" className="text-xs text-muted-foreground">

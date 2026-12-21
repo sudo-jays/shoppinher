@@ -48,12 +48,15 @@ export function OrderActionButtons({
     setSelected(null);
   }
 
-  if (actions.length === 0) return null;
+  // Hard-guarded actions (blocked with no override allowed) are surfaced as
+  // guard notices in the workflow card instead of clickable buttons.
+  const actionable = actions.filter((action) => !(action.blockedBy && !action.canOverride));
+  if (actionable.length === 0) return null;
 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {actions.map((action) =>
+        {actionable.map((action) =>
           needsDialog(action) ? (
             <button
               key={action.to}

@@ -30,15 +30,12 @@ describe("status gates", () => {
     expect(ready.map((a) => a.to)).toEqual([]);
   });
 
-  it("blocks dispatch until fee, balance and carrier are satisfied", () => {
+  it("blocks dispatch until fee and carrier are satisfied; balance becomes COD", () => {
     const ctx: StatusActionContext = { ...base, status: "ready", fulfillmentType: "delivery" };
     expect(gateBlockReason(ctx, "out_for_delivery")).toMatch(/Delivery fee/);
     expect(
       gateBlockReason({ ...ctx, deliveryFeeStatus: "set", balance: 100 }, "out_for_delivery"),
-    ).toMatch(/Balance/);
-    expect(
-      gateBlockReason({ ...ctx, deliveryFeeStatus: "set", balance: 100 }, "out_for_delivery"),
-    ).toMatch(/Balance/);
+    ).toMatch(/rider or courier/);
     expect(
       gateBlockReason(
         { ...ctx, deliveryFeeStatus: "set", balance: 0 },
@@ -47,23 +44,25 @@ describe("status gates", () => {
     ).toMatch(/rider or courier/);
     expect(
       gateBlockReason(
-        { ...ctx, deliveryFeeStatus: "set", balance: 0, hasCarrier: true },
+        { ...ctx, deliveryFeeStatus: "set", balance: 100, hasCarrier: true },
         "out_for_delivery",
       ),
     ).toBeNull();
   });
 
-  it("blocks completing pickup with balance and marks override availability", () => {
+  it("hard-guards pickup completion when balance remains (no override)", () => {
     const ctx: StatusActionContext = {
       ...base,
       status: "ready",
+      fulfillmentType: "pickup",
       balance: 50,
     };
     expect(gateBlockReason(ctx, "completed")).toMatch(/Balance/);
     const actions = availableStatusActions(ctx);
     const complete = actions.find((a) => a.to === "completed");
     expect(complete?.blockedBy).toMatch(/Balance/);
-    expect(complete?.canOverride).toBe(true);
+    expect(complete?.canOverride).toBe(false);
+    expect(gateBlockReason({ ...ctx, balance: 0 }, "completed")).toBeNull();
   });
 
   it("enforces payment minimum on website confirmation", () => {

@@ -82,11 +82,10 @@ export function gateBlockReason(context: StatusActionContext, to: OrderStatus): 
   }
   if (to === "out_for_delivery") {
     if (context.deliveryFeeStatus !== "set") return "Delivery fee must be set before dispatch";
-    if (context.balance !== 0) return "Balance must be zero before dispatch";
     if (!context.hasCarrier) return "Assign a rider or courier before dispatch";
   }
   if (to === "completed" && context.status === "ready" && context.balance !== 0) {
-    return "Balance must be zero before completing a pickup";
+    return "Balance must be settled before completing a pickup";
   }
   return null;
 }
@@ -129,11 +128,13 @@ export function availableStatusActions(context: StatusActionContext): StatusActi
       cancelled: "Cancel order",
       expired: "Expired",
     };
+    const isPickupBalanceGuard = to === "completed" && context.status === "ready";
     actions.push({
       to,
       label: label[to],
       variant: to === "cancelled" ? "destructive" : to === "completed" ? "default" : "outline",
-      canOverride: Boolean(blocked) && ownerOrCashier && to !== "cancelled",
+      canOverride:
+        Boolean(blocked) && ownerOrCashier && to !== "cancelled" && !isPickupBalanceGuard,
       ...(blocked ? { blockedBy: blocked } : {}),
     });
   }

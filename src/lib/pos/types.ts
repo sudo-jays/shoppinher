@@ -52,9 +52,15 @@ export interface SaleCheckoutInput {
   items: SaleCheckoutItemInput[];
   customerName?: string;
   customerMobile?: string;
-  fulfillment: "takeaway" | "pickup";
+  fulfillment: "takeaway" | "pickup" | "delivery";
   fulfillmentDate?: string;
   slotId?: string;
+  recipientName?: string;
+  recipientMobile?: string;
+  addressLine?: string;
+  barangay?: string;
+  municipality?: string;
+  landmark?: string;
   discountTotal?: number;
   payment: {
     methodId: string;

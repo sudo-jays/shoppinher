@@ -9,6 +9,7 @@ import { query, withTransaction } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
 import { extractScanCode } from "@/lib/domain/codes";
 import { roundMoney, variantUnitCost, type RecipeLine } from "@/lib/domain/costing";
+import { isValidIsoDate } from "@/lib/domain/format";
 import {
   lineTotal,
   normalizeMobile,
@@ -170,9 +171,11 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
   if (!Array.isArray(input.items) || input.items.length === 0) {
     return { ok: false, error: "Add at least one item to the sale." };
   }
-  if (!["takeaway", "pickup"].includes(input.fulfillment)) {
-    return { ok: false, error: "Choose take away or pickup later." };
+  if (!["takeaway", "pickup", "delivery"].includes(input.fulfillment)) {
+    return { ok: false, error: "Choose take away, pickup or delivery." };
   }
+  const isTakeawayInput = input.fulfillment === "takeaway";
+  const isDeliveryInput = input.fulfillment === "delivery";
   if (!UUID_RE.test(input.payment?.methodId ?? "")) {
     return { ok: false, error: "Choose a payment method." };
   }
@@ -184,8 +187,31 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
     return { ok: false, error: "Enter the amount received." };
   }
   const dateParam = input.fulfillmentDate?.trim() ?? "";
-  if (dateParam && !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) {
-    return { ok: false, error: "Enter a valid pickup date." };
+  if (!isTakeawayInput && dateParam && !isValidIsoDate(dateParam)) {
+    return { ok: false, error: "Enter a valid fulfillment date." };
+  }
+
+  let recipientName: string | null = null;
+  let recipientMobile: string | null = null;
+  let addressLine: string | null = null;
+  let barangay: string | null = null;
+  let municipality: string | null = null;
+  let landmark: string | null = null;
+  if (isDeliveryInput) {
+    recipientName = (input.recipientName ?? "").trim() || null;
+    const rawRecipientMobile = (input.recipientMobile ?? "").trim();
+    recipientMobile = normalizeMobile(rawRecipientMobile);
+    addressLine = (input.addressLine ?? "").trim() || null;
+    barangay = (input.barangay ?? "").trim() || null;
+    municipality = (input.municipality ?? "").trim() || null;
+    landmark = (input.landmark ?? "").trim() || null;
+    if (!recipientName) return { ok: false, error: "Recipient name is required for delivery." };
+    if (!rawRecipientMobile || !recipientMobile) {
+      return { ok: false, error: "Enter a valid recipient mobile number." };
+    }
+    if (!addressLine) return { ok: false, error: "Street address is required for delivery." };
+    if (!barangay) return { ok: false, error: "Barangay is required for delivery." };
+    if (!municipality) return { ok: false, error: "Municipality/city is required for delivery." };
   }
 
   try {
@@ -203,7 +229,10 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         `select to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') as today`,
       );
       const today = todayResult.rows[0].today;
-      const fulfillmentDate = input.fulfillment === "pickup" ? dateParam || today : today;
+      const fulfillmentDate = isTakeawayInput ? today : dateParam || today;
+      if (!isTakeawayInput && fulfillmentDate < today) {
+        throw new Error("Fulfillment date cannot be in the past.");
+      }
 
       let slotId = input.slotId?.trim() || null;
       if (slotId) {
@@ -382,25 +411,30 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
       );
       const orderNo = orderNoResult.rows[0].code;
       const trackingToken = randomBytes(24).toString("base64url");
-      const isTakeaway = input.fulfillment === "takeaway";
+      const isTakeaway = isTakeawayInput;
+      const orderFulfillmentType = isTakeaway ? "pickup" : input.fulfillment;
 
       const orderResult = await client.query<{ id: string }>(
         `insert into orders (
            order_no, branch_id, source, customer_id, status, payment_status,
-           fulfillment_type, fulfillment_date, slot_id, discount_total,
-           delivery_fee_status, min_payment_required, tracking_token,
+           fulfillment_type, fulfillment_date, slot_id, recipient_name, recipient_mobile,
+           discount_total, delivery_fee_status, min_payment_required, tracking_token,
            confirmed_at, completed_at, created_by
-         ) values ($1,$2,'walk_in',$3,$4,'unpaid','pickup',$5,$6,$7,'not_applicable',0,$8,
-           now(), case when $4 = 'completed' then now() else null end, $9)
+         ) values ($1,$2,'walk_in',$3,$4,'unpaid',$5,$6,$7,$8,$9,$10,$11,0,$12,
+           now(), case when $4 = 'completed' then now() else null end, $13)
          returning id`,
         [
           orderNo,
           input.branchId,
           customerId,
           isTakeaway ? "completed" : "confirmed",
+          orderFulfillmentType,
           fulfillmentDate,
           slotId,
+          recipientName,
+          recipientMobile,
           roundMoney(discountTotal),
+          isDeliveryInput ? "pending" : "not_applicable",
           trackingToken,
           session.userId,
         ],
@@ -464,6 +498,15 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         }
       }
 
+      if (isDeliveryInput) {
+        await client.query(
+          `insert into deliveries (
+             order_id, status, address_line, barangay, municipality, landmark, rider_fee, created_by
+           ) values ($1, 'pending', $2, $3, $4, $5, 0, $6)`,
+          [orderId, addressLine, barangay, municipality, landmark, session.userId],
+        );
+      }
+
       if (!isTakeaway) {
         await client.query(`select assign_shelf_code($1)`, [orderId]);
       }
@@ -508,7 +551,7 @@ export async function completeSaleAction(input: SaleCheckoutInput): Promise<Sale
         [
           orderId,
           isTakeaway ? "completed" : "confirmed",
-          `${method.rows[0].name} · total ₱${total.toFixed(2)}`,
+          `${method.rows[0].name} · ${orderFulfillmentType} · total ₱${total.toFixed(2)}`,
           session.userId,
         ],
       );
