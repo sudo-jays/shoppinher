@@ -3,7 +3,6 @@ import { BackButton } from "@/components/back-button";
 import { redirect } from "next/navigation";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
@@ -67,10 +66,6 @@ export default async function NewOrderPage({
       <p className="mt-1 text-sm text-muted-foreground">
         Staff-encoded order — confirmed immediately with no payment minimum.
       </p>
-
-      <div className="mt-4">
-        <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
-      </div>
 
       <Card className="mt-4">
         <CardHeader>

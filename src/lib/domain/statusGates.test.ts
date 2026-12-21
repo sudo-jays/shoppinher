@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   availableStatusActions,
+  canChangeFulfillmentType,
   gateBlockReason,
   orderPipeline,
   orderStage,
@@ -125,6 +126,15 @@ describe("status gates", () => {
     expect(orderStage("completed", "pickup").label).toBe("Completed");
     expect(orderStage("completed", "delivery").label).toBe("Delivered");
     expect(orderStage("cancelled")).toEqual({ label: "Cancelled", tone: "danger" });
+  });
+
+  it("allows fulfillment changes only before dispatch/completion", () => {
+    expect(canChangeFulfillmentType("confirmed")).toBe(true);
+    expect(canChangeFulfillmentType("in_production")).toBe(true);
+    expect(canChangeFulfillmentType("ready")).toBe(true);
+    expect(canChangeFulfillmentType("out_for_delivery")).toBe(false);
+    expect(canChangeFulfillmentType("completed")).toBe(false);
+    expect(canChangeFulfillmentType("cancelled")).toBe(false);
   });
 
   it("builds a 4-step pickup pipeline and 5-step delivery pipeline", () => {

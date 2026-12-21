@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { createOrderAction } from "@/lib/orders/actions";
 import { formatPeso, roundMoney } from "@/lib/domain/costing";
 import { lineTotal, OVERRIDE_REASONS } from "@/lib/domain/pricing";
+import { createOrderAction, type CreateOrderState } from "@/lib/orders/actions";
+import { cn } from "@/lib/utils";
 
 interface VariantOption {
   id: string;
@@ -28,6 +31,32 @@ interface ItemRow {
   overrideReason: string;
   overrideNote: string;
 }
+
+interface OrderDraft {
+  source: string;
+  buyerName: string;
+  buyerMobile: string;
+  buyerEmail: string;
+  fbName: string;
+  fbUrl: string;
+  fulfillmentType: "pickup" | "delivery";
+  fulfillmentDate: string;
+  slotId: string;
+  recipientName: string;
+  recipientMobile: string;
+  addressLine: string;
+  barangay: string;
+  municipality: string;
+  landmark: string;
+  cardMessage: string;
+  specialInstructions: string;
+  internalNotes: string;
+  discountTotal: string;
+}
+
+const FIELD =
+  "min-h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:text-sm";
+const LABEL = "text-xs font-medium text-muted-foreground";
 
 export function NewOrderForm({
   branchId,
@@ -57,15 +86,48 @@ export function NewOrderForm({
     },
   ]);
   const [nextKey, setNextKey] = useState(2);
-  const [fulfillmentType, setFulfillmentType] = useState("pickup");
+  const [draft, setDraft] = useState<OrderDraft>({
+    source: "facebook",
+    buyerName: "",
+    buyerMobile: "",
+    buyerEmail: "",
+    fbName: "",
+    fbUrl: "",
+    fulfillmentType: "pickup",
+    fulfillmentDate: today,
+    slotId: slots[0]?.id ?? "",
+    recipientName: "",
+    recipientMobile: "",
+    addressLine: "",
+    barangay: "",
+    municipality: "",
+    landmark: "",
+    cardMessage: "",
+    specialInstructions: "",
+    internalNotes: "",
+    discountTotal: "0",
+  });
+  const [state, formAction, isPending] = useActionState<CreateOrderState | null, FormData>(
+    createOrderAction,
+    null,
+  );
 
   const variantById = new Map(variants.map((v) => [v.id, v]));
-  const subtotal = items.reduce((sum, item) => {
-    const qty = Number(item.qty);
-    const price = Number(item.unitPrice);
-    if (!Number.isFinite(qty) || !Number.isFinite(price)) return sum;
-    return sum + lineTotal(qty, price);
-  }, 0);
+  const subtotal = roundMoney(
+    items.reduce((sum, item) => {
+      const qty = Number(item.qty);
+      const price = Number(item.unitPrice);
+      if (!Number.isFinite(qty) || !Number.isFinite(price)) return sum;
+      return sum + lineTotal(qty, price);
+    }, 0),
+  );
+  const discount = Number(draft.discountTotal) || 0;
+  const total = roundMoney(Math.max(0, subtotal - discount));
+  const isDelivery = draft.fulfillmentType === "delivery";
+
+  function setField<K extends keyof OrderDraft>(key: K, value: OrderDraft[K]) {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  }
 
   function updateItem(key: number, patch: Partial<ItemRow>) {
     setItems((prev) => prev.map((item) => (item.key === key ? { ...item, ...patch } : item)));
@@ -81,365 +143,530 @@ export function NewOrderForm({
     });
   }
 
+  function addItem() {
+    const first = variants[0];
+    setItems((prev) => [
+      ...prev,
+      {
+        key: nextKey,
+        variantId: first?.id ?? "",
+        qty: "1",
+        unitPrice: String(first?.price ?? ""),
+        overrideReason: "",
+        overrideNote: "",
+      },
+    ]);
+    setNextKey((key) => key + 1);
+  }
+
   return (
-    <form action={createOrderAction} className="flex flex-col gap-5">
+    <form action={formAction} className="min-w-0">
       <input type="hidden" name="branch_id" value={branchId} />
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-source" className="text-xs font-medium text-muted-foreground">
-            Source
-          </label>
-          <select
-            id="o-source"
-            name="source"
-            defaultValue="facebook"
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          >
-            <option value="facebook">Facebook</option>
-            <option value="phone">Phone</option>
-            <option value="walk_in">Walk-in</option>
-            <option value="other">Other</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1 sm:col-span-2">
-          <span className="text-xs font-medium text-muted-foreground">Branch</span>
-          <p className="flex h-9 items-center rounded-lg border border-border bg-muted px-2 text-sm">
-            {branchLabel}
-          </p>
-        </div>
-      </div>
+      {state?.error ? (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive"
+        >
+          {state.error}
+        </p>
+      ) : null}
 
-      <fieldset className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-3">
-        <legend className="px-1 text-sm font-medium">Buyer</legend>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-buyer-name" className="text-xs font-medium text-muted-foreground">
-            Full name
-          </label>
-          <input
-            id="o-buyer-name"
-            name="buyer_name"
-            required
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-buyer-mobile" className="text-xs font-medium text-muted-foreground">
-            Mobile
-          </label>
-          <input
-            id="o-buyer-mobile"
-            name="buyer_mobile"
-            placeholder="0917 123 4567"
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-buyer-email" className="text-xs font-medium text-muted-foreground">
-            Email (optional)
-          </label>
-          <input
-            id="o-buyer-email"
-            name="buyer_email"
-            type="email"
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-fb-name" className="text-xs font-medium text-muted-foreground">
-            Facebook name (optional)
-          </label>
-          <input
-            id="o-fb-name"
-            name="fb_name"
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-      </fieldset>
-
-      <fieldset className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-3">
-        <legend className="px-1 text-sm font-medium">Fulfillment</legend>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-type" className="text-xs font-medium text-muted-foreground">
-            Type
-          </label>
-          <select
-            id="o-type"
-            name="fulfillment_type"
-            value={fulfillmentType}
-            onChange={(event) => setFulfillmentType(event.target.value)}
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          >
-            <option value="pickup">Pickup</option>
-            <option value="delivery">Delivery</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-date" className="text-xs font-medium text-muted-foreground">
-            Fulfillment date
-          </label>
-          <input
-            id="o-date"
-            name="fulfillment_date"
-            type="date"
-            defaultValue={today}
-            required
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-slot" className="text-xs font-medium text-muted-foreground">
-            Slot (batch)
-          </label>
-          <select
-            id="o-slot"
-            name="slot_id"
-            required
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          >
-            {slots.map((slot) => (
-              <option key={slot.id} value={slot.id}>
-                {slot.letter} · {slot.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        {fulfillmentType === "delivery" ? (
-          <>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="o-recipient" className="text-xs font-medium text-muted-foreground">
-                Recipient name
-              </label>
-              <input
-                id="o-recipient"
-                name="recipient_name"
-                required
-                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-              />
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+        {/* Main form sections */}
+        <div className="flex min-w-0 flex-col gap-5">
+          {/* 1. Source & buyer */}
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-baseline gap-2">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-brand-plum-strong">
+                1
+              </span>
+              <h2 className="text-base font-semibold">Source &amp; buyer</h2>
             </div>
-            <div className="flex flex-col gap-1">
-              <label
-                htmlFor="o-recipient-mobile"
-                className="text-xs font-medium text-muted-foreground"
-              >
-                Recipient mobile
-              </label>
-              <input
-                id="o-recipient-mobile"
-                name="recipient_mobile"
-                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-              />
-            </div>
-          </>
-        ) : null}
-        <div className="flex flex-col gap-1 sm:col-span-3">
-          <label htmlFor="o-card" className="text-xs font-medium text-muted-foreground">
-            Card message (optional)
-          </label>
-          <textarea
-            id="o-card"
-            name="card_message"
-            rows={2}
-            className="rounded-lg border border-input bg-background px-2 py-1.5 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-1 sm:col-span-3">
-          <label htmlFor="o-special" className="text-xs font-medium text-muted-foreground">
-            Special instructions (optional)
-          </label>
-          <textarea
-            id="o-special"
-            name="special_instructions"
-            rows={2}
-            className="rounded-lg border border-input bg-background px-2 py-1.5 text-sm"
-          />
-        </div>
-      </fieldset>
 
-      <fieldset className="flex flex-col gap-3 rounded-xl border border-border p-3">
-        <legend className="px-1 text-sm font-medium">Items</legend>
-        {items.map((item) => {
-          const variant = variantById.get(item.variantId);
-          return (
-            <div key={item.key} className="grid gap-2 rounded-lg border border-border/70 p-3 sm:grid-cols-12">
-              <div className="flex flex-col gap-1 sm:col-span-4">
-                <label
-                  htmlFor={`item-variant-${item.key}`}
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Product / variant
-                </label>
+            <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2">
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Order source</span>
                 <select
-                  id={`item-variant-${item.key}`}
-                  name="variant_id"
-                  value={item.variantId}
-                  onChange={(event) => changeVariant(item.key, event.target.value)}
-                  required
-                  className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+                  name="source"
+                  value={draft.source}
+                  onChange={(event) => setField("source", event.target.value)}
+                  className={FIELD}
                 >
-                  {variants.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.label}
-                    </option>
-                  ))}
+                  <option value="facebook">Facebook</option>
+                  <option value="phone">Phone</option>
+                  <option value="walk_in">Walk-in</option>
+                  <option value="other">Other</option>
                 </select>
-              </div>
-              <div className="flex flex-col gap-1 sm:col-span-1">
-                <label
-                  htmlFor={`item-qty-${item.key}`}
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Qty
-                </label>
-                <input
-                  id={`item-qty-${item.key}`}
-                  name="qty"
-                  type="number"
-                  min="0.001"
-                  step="0.001"
-                  value={item.qty}
-                  onChange={(event) => updateItem(item.key, { qty: event.target.value })}
-                  required
-                  className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-                />
-              </div>
-              <div className="flex flex-col gap-1 sm:col-span-2">
-                <label
-                  htmlFor={`item-price-${item.key}`}
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Unit price (catalog {variant ? formatPeso(variant.price) : "—"})
-                </label>
-                <input
-                  id={`item-price-${item.key}`}
-                  name="unit_price"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  value={item.unitPrice}
-                  onChange={(event) => updateItem(item.key, { unitPrice: event.target.value })}
-                  required
-                  className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-                />
-              </div>
-              <div className="flex flex-col gap-1 sm:col-span-2">
-                <label
-                  htmlFor={`item-reason-${item.key}`}
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Override reason
-                </label>
-                <select
-                  id={`item-reason-${item.key}`}
-                  name="override_reason"
-                  value={item.overrideReason}
-                  onChange={(event) =>
-                    updateItem(item.key, { overrideReason: event.target.value })
-                  }
-                  className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-                >
-                  <option value="">—</option>
-                  {OVERRIDE_REASONS.map((reason) => (
-                    <option key={reason} value={reason}>
-                      {reason}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col gap-1 sm:col-span-2">
-                <label
-                  htmlFor={`item-note-${item.key}`}
-                  className="text-xs font-medium text-muted-foreground"
-                >
-                  Override note
-                </label>
-                <input
-                  id={`item-note-${item.key}`}
-                  name="override_note"
-                  value={item.overrideNote}
-                  onChange={(event) => updateItem(item.key, { overrideNote: event.target.value })}
-                  className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-                />
-              </div>
-              <div className="flex items-end justify-between gap-2 sm:col-span-1">
-                <p className="text-xs font-medium">
-                  {formatPeso(
-                    lineTotal(Number(item.qty) || 0, Number(item.unitPrice) || 0),
-                  )}
+              </label>
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Branch</span>
+                <p className="flex min-h-11 min-w-0 items-center rounded-xl border border-border bg-muted px-3 text-sm">
+                  <span className="truncate">{branchLabel}</span>
                 </p>
-                {items.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setItems((prev) => prev.filter((row) => row.key !== item.key))}
-                    className="text-xs text-destructive underline-offset-4 hover:underline"
-                  >
-                    Remove
-                  </button>
-                ) : null}
               </div>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Buyer full name *</span>
+                <input
+                  name="buyer_name"
+                  value={draft.buyerName}
+                  onChange={(event) => setField("buyerName", event.target.value)}
+                  required
+                  className={FIELD}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Mobile</span>
+                <input
+                  name="buyer_mobile"
+                  value={draft.buyerMobile}
+                  onChange={(event) => setField("buyerMobile", event.target.value)}
+                  inputMode="tel"
+                  placeholder="0917 123 4567"
+                  className={FIELD}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Email (optional)</span>
+                <input
+                  name="buyer_email"
+                  type="email"
+                  value={draft.buyerEmail}
+                  onChange={(event) => setField("buyerEmail", event.target.value)}
+                  className={FIELD}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Facebook name (optional)</span>
+                <input
+                  name="fb_name"
+                  value={draft.fbName}
+                  onChange={(event) => setField("fbName", event.target.value)}
+                  className={FIELD}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 sm:col-span-2">
+                <span className={LABEL}>Facebook conversation link (optional)</span>
+                <input
+                  name="fb_conversation_url"
+                  type="url"
+                  value={draft.fbUrl}
+                  onChange={(event) => setField("fbUrl", event.target.value)}
+                  placeholder="https://www.facebook.com/messages/…"
+                  className={FIELD}
+                />
+              </label>
             </div>
-          );
-        })}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const first = variants[0];
-              setItems((prev) => [
-                ...prev,
-                {
-                  key: nextKey,
-                  variantId: first?.id ?? "",
-                  qty: "1",
-                  unitPrice: String(first?.price ?? ""),
-                  overrideReason: "",
-                  overrideNote: "",
-                },
-              ]);
-              setNextKey((key) => key + 1);
-            }}
-          >
-            Add item
-          </Button>
-          <p className="text-sm">
-            Subtotal: <strong>{formatPeso(roundMoney(subtotal))}</strong>
-          </p>
-        </div>
-      </fieldset>
+          </section>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-discount" className="text-xs font-medium text-muted-foreground">
-            Order discount (₱)
-          </label>
-          <input
-            id="o-discount"
-            name="discount_total"
-            type="number"
-            min={0}
-            step="0.01"
-            defaultValue={0}
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="o-notes" className="text-xs font-medium text-muted-foreground">
-            Internal notes (optional)
-          </label>
-          <input
-            id="o-notes"
-            name="internal_notes"
-            className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
-          />
-        </div>
-      </div>
+          {/* 2. Fulfillment */}
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-baseline gap-2">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-brand-plum-strong">
+                2
+              </span>
+              <h2 className="text-base font-semibold">Fulfillment</h2>
+            </div>
 
-      <div>
-        <Button type="submit" className="h-10 px-5">
-          Create confirmed order
-        </Button>
+            <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-3">
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Type</span>
+                <select
+                  name="fulfillment_type"
+                  value={draft.fulfillmentType}
+                  onChange={(event) =>
+                    setField("fulfillmentType", event.target.value as "pickup" | "delivery")
+                  }
+                  className={FIELD}
+                >
+                  <option value="pickup">Pickup</option>
+                  <option value="delivery">Delivery</option>
+                </select>
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Fulfillment date *</span>
+                <input
+                  name="fulfillment_date"
+                  type="date"
+                  min={today}
+                  value={draft.fulfillmentDate}
+                  onChange={(event) => setField("fulfillmentDate", event.target.value)}
+                  required
+                  className={FIELD}
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Time slot (batch) *</span>
+                <select
+                  name="slot_id"
+                  value={draft.slotId}
+                  onChange={(event) => setField("slotId", event.target.value)}
+                  required
+                  className={FIELD}
+                >
+                  {slots.map((slot) => (
+                    <option key={slot.id} value={slot.id}>
+                      {slot.letter} · {slot.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {isDelivery ? (
+              <div className="mt-4 rounded-xl border border-border bg-muted/40 p-3">
+                <p className="text-sm font-semibold">Delivery details</p>
+                <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+                  <label className="flex min-w-0 flex-col gap-1">
+                    <span className={LABEL}>Recipient name *</span>
+                    <input
+                      name="recipient_name"
+                      value={draft.recipientName}
+                      onChange={(event) => setField("recipientName", event.target.value)}
+                      required
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1">
+                    <span className={LABEL}>Recipient mobile *</span>
+                    <input
+                      name="recipient_mobile"
+                      value={draft.recipientMobile}
+                      onChange={(event) => setField("recipientMobile", event.target.value)}
+                      inputMode="tel"
+                      placeholder="0917 123 4567"
+                      required
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 sm:col-span-2">
+                    <span className={LABEL}>Street address *</span>
+                    <input
+                      name="address_line"
+                      value={draft.addressLine}
+                      onChange={(event) => setField("addressLine", event.target.value)}
+                      placeholder="House no., street, subdivision"
+                      required
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1">
+                    <span className={LABEL}>Barangay *</span>
+                    <input
+                      name="barangay"
+                      value={draft.barangay}
+                      onChange={(event) => setField("barangay", event.target.value)}
+                      required
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1">
+                    <span className={LABEL}>Municipality / city *</span>
+                    <input
+                      name="municipality"
+                      value={draft.municipality}
+                      onChange={(event) => setField("municipality", event.target.value)}
+                      required
+                      className={FIELD}
+                    />
+                  </label>
+                  <label className="flex min-w-0 flex-col gap-1 sm:col-span-2">
+                    <span className={LABEL}>Landmark (optional)</span>
+                    <input
+                      name="landmark"
+                      value={draft.landmark}
+                      onChange={(event) => setField("landmark", event.target.value)}
+                      placeholder="Near chapel, beside school…"
+                      className={FIELD}
+                    />
+                  </label>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Delivery fee stays pending until staff sets it on the order. Address is saved
+                  with the delivery record.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Pickup at {branchLabel}. The shelf code is assigned automatically when the order
+                is saved.
+              </p>
+            )}
+          </section>
+
+          {/* 3. Items */}
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-baseline gap-2">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-brand-plum-strong">
+                3
+              </span>
+              <h2 className="text-base font-semibold">Items &amp; pricing</h2>
+            </div>
+
+            <div className="mt-4 flex flex-col gap-3">
+              {items.map((item, index) => {
+                const variant = variantById.get(item.variantId);
+                const priceNumber = Number(item.unitPrice);
+                const overridden =
+                  Boolean(variant) &&
+                  Number.isFinite(priceNumber) &&
+                  roundMoney(priceNumber) !== roundMoney(variant?.price ?? 0);
+                return (
+                  <div
+                    key={item.key}
+                    className="min-w-0 rounded-xl border border-border/80 bg-muted/20 p-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Item {index + 1}
+                      </p>
+                      {items.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setItems((prev) => prev.filter((row) => row.key !== item.key))
+                          }
+                          className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-2 grid min-w-0 gap-3 md:grid-cols-2">
+                      <label className="flex min-w-0 flex-col gap-1 md:col-span-2">
+                        <span className={LABEL}>Product / variant</span>
+                        <select
+                          name="variant_id"
+                          value={item.variantId}
+                          onChange={(event) => changeVariant(item.key, event.target.value)}
+                          required
+                          className={FIELD}
+                        >
+                          {variants.map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {option.label}
+                              {option.isAddon ? " — add-on" : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex min-w-0 flex-col gap-1">
+                        <span className={LABEL}>Quantity</span>
+                        <input
+                          name="qty"
+                          type="number"
+                          min="0.001"
+                          max="10000"
+                          step="0.001"
+                          value={item.qty}
+                          onChange={(event) => updateItem(item.key, { qty: event.target.value })}
+                          required
+                          className={FIELD}
+                        />
+                      </label>
+                      <label className="flex min-w-0 flex-col gap-1">
+                        <span className={LABEL}>
+                          Unit price ₱{" "}
+                          {variant ? (
+                            <span className="font-normal">
+                              (catalog {formatPeso(variant.price)})
+                            </span>
+                          ) : null}
+                        </span>
+                        <input
+                          name="unit_price"
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={item.unitPrice}
+                          onChange={(event) =>
+                            updateItem(item.key, { unitPrice: event.target.value })
+                          }
+                          required
+                          className={FIELD}
+                        />
+                      </label>
+                    </div>
+
+                    {overridden ? (
+                      <div className="mt-3 grid min-w-0 gap-3 rounded-xl border border-warning/40 bg-warning/5 p-3 sm:grid-cols-2">
+                        <p className="text-xs font-medium text-warning sm:col-span-2">
+                          Price override — choose a reason (required).
+                        </p>
+                        <label className="flex min-w-0 flex-col gap-1">
+                          <span className={LABEL}>Override reason *</span>
+                          <select
+                            name="override_reason"
+                            value={item.overrideReason}
+                            onChange={(event) =>
+                              updateItem(item.key, { overrideReason: event.target.value })
+                            }
+                            required
+                            className={FIELD}
+                          >
+                            <option value="">Choose reason…</option>
+                            {OVERRIDE_REASONS.map((reason) => (
+                              <option key={reason} value={reason}>
+                                {reason.replaceAll("_", " ")}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex min-w-0 flex-col gap-1">
+                          <span className={LABEL}>
+                            Override note {item.overrideReason === "other" ? "*" : "(optional)"}
+                          </span>
+                          <input
+                            name="override_note"
+                            value={item.overrideNote}
+                            onChange={(event) =>
+                              updateItem(item.key, { overrideNote: event.target.value })
+                            }
+                            required={item.overrideReason === "other"}
+                            className={FIELD}
+                          />
+                        </label>
+                      </div>
+                    ) : (
+                      <>
+                        <input type="hidden" name="override_reason" value="" />
+                        <input type="hidden" name="override_note" value="" />
+                      </>
+                    )}
+
+                    <p className="mt-2 text-right text-sm font-semibold">
+                      Line total:{" "}
+                      {formatPeso(
+                        Number.isFinite(priceNumber)
+                          ? roundMoney((Number(item.qty) || 0) * priceNumber)
+                          : 0,
+                      )}
+                    </p>
+                  </div>
+                );
+              })}
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={addItem}
+                className="min-h-11 w-full sm:w-auto"
+              >
+                <Plus className="size-4" aria-hidden="true" />
+                Add another item
+              </Button>
+            </div>
+          </section>
+
+          {/* 4. Notes */}
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <div className="flex items-baseline gap-2">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-brand-plum-strong">
+                4
+              </span>
+              <h2 className="text-base font-semibold">Messages &amp; notes</h2>
+            </div>
+            <div className="mt-4 grid min-w-0 gap-3">
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Card message (optional)</span>
+                <textarea
+                  name="card_message"
+                  rows={2}
+                  value={draft.cardMessage}
+                  onChange={(event) => setField("cardMessage", event.target.value)}
+                  className="w-full min-w-0 rounded-xl border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:text-sm"
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Special instructions (optional)</span>
+                <textarea
+                  name="special_instructions"
+                  rows={2}
+                  value={draft.specialInstructions}
+                  onChange={(event) => setField("specialInstructions", event.target.value)}
+                  className="w-full min-w-0 rounded-xl border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:text-sm"
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1">
+                <span className={LABEL}>Internal notes (optional)</span>
+                <textarea
+                  name="internal_notes"
+                  rows={2}
+                  value={draft.internalNotes}
+                  onChange={(event) => setField("internalNotes", event.target.value)}
+                  className="w-full min-w-0 rounded-xl border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 sm:text-sm"
+                />
+              </label>
+            </div>
+          </section>
+        </div>
+
+        {/* Sticky order summary */}
+        <aside className="min-w-0 lg:sticky lg:top-24">
+          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
+            <h2 className="text-base font-semibold">Order summary</h2>
+            <dl className="mt-3 flex flex-col gap-2 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Source</dt>
+                <dd className="font-medium capitalize">{draft.source.replaceAll("_", " ")}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Fulfillment</dt>
+                <dd className="text-right font-medium capitalize">
+                  {draft.fulfillmentType} · {draft.fulfillmentDate || "—"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Slot</dt>
+                <dd className="font-medium">
+                  {slots.find((slot) => slot.id === draft.slotId)?.letter ?? "—"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3 border-t border-border pt-2">
+                <dt className="text-muted-foreground">Subtotal</dt>
+                <dd>{formatPeso(subtotal)}</dd>
+              </div>
+              <label className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground">Discount ₱</span>
+                <input
+                  name="discount_total"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={draft.discountTotal}
+                  onChange={(event) => setField("discountTotal", event.target.value)}
+                  className="h-10 w-28 rounded-lg border border-input bg-background px-2 text-right text-sm"
+                />
+              </label>
+              <div className="flex justify-between gap-3 border-t border-border pt-2 text-base font-semibold">
+                <dt>Items total</dt>
+                <dd>{formatPeso(total)}</dd>
+              </div>
+              {isDelivery ? (
+                <p className="text-xs text-muted-foreground">
+                  Delivery fee is set later by staff — total will update when the fee is set.
+                </p>
+              ) : null}
+            </dl>
+
+            <Button type="submit" className="mt-4 min-h-12 w-full text-base" disabled={isPending}>
+              {isPending ? "Creating order…" : "Create confirmed order"}
+            </Button>
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              No payment minimum. Record payments on the order page.
+            </p>
+            <Link
+              href="/staff/orders"
+              className={cn(
+                "mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-border px-3 text-sm font-medium hover:bg-muted",
+              )}
+            >
+              Cancel
+            </Link>
+          </div>
+        </aside>
       </div>
     </form>
   );

@@ -203,6 +203,11 @@ export function orderPipeline(
   ];
 }
 
+/** Fulfillment type/address can change only before dispatch or completion. */
+export function canChangeFulfillmentType(status: OrderStatus): boolean {
+  return status === "confirmed" || status === "in_production" || status === "ready";
+}
+
 export function statusClasses(status: string): string {
   switch (status) {
     case "completed":

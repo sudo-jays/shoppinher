@@ -6,13 +6,15 @@ import { redirect } from "next/navigation";
 
 import { hasAdminAccess, normalizeEmail } from "@/lib/domain/access";
 import { extractScanCode } from "@/lib/domain/codes";
+import { isValidIsoDate } from "@/lib/domain/format";
 import { roundMoney, variantUnitCost, type RecipeLine } from "@/lib/domain/costing";
 import {
   lineTotal,
   normalizeMobile,
   validatePriceOverride,
 } from "@/lib/domain/pricing";
-import { withTransaction } from "@/lib/db/server";
+import { canChangeFulfillmentType, type OrderStatus } from "@/lib/domain/statusGates";
+import { query, withTransaction } from "@/lib/db/server";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { getSession } from "@/lib/auth/session";
 
@@ -49,9 +51,16 @@ interface VariantInfo {
   is_addon: boolean;
 }
 
-export async function createOrderAction(formData: FormData): Promise<void> {
+export interface CreateOrderState {
+  error?: string;
+}
+
+export async function createOrderAction(
+  _prev: CreateOrderState | null,
+  formData: FormData,
+): Promise<CreateOrderState> {
   const session = await requireOrderStaff();
-  const back = "/staff/orders/new";
+  const err = (message: string): CreateOrderState => ({ error: message });
 
   const source = str(formData, "source") || "facebook";
   const branchId = str(formData, "branch_id");
@@ -59,39 +68,71 @@ export async function createOrderAction(formData: FormData): Promise<void> {
   const buyerMobileRaw = str(formData, "buyer_mobile");
   const buyerEmailRaw = str(formData, "buyer_email");
   const fbName = str(formData, "fb_name") || null;
+  const fbUrl = str(formData, "fb_conversation_url") || null;
   const fulfillmentType = str(formData, "fulfillment_type") || "pickup";
   const fulfillmentDate = str(formData, "fulfillment_date");
   const slotId = str(formData, "slot_id");
-  const recipientName = str(formData, "recipient_name") || null;
-  const recipientMobile = normalizeMobile(str(formData, "recipient_mobile"));
+  const recipientNameRaw = str(formData, "recipient_name");
+  const recipientMobileRaw = str(formData, "recipient_mobile");
+  const addressLine = str(formData, "address_line");
+  const barangay = str(formData, "barangay");
+  const municipality = str(formData, "municipality");
+  const landmark = str(formData, "landmark") || null;
   const cardMessage = str(formData, "card_message") || null;
   const specialInstructions = str(formData, "special_instructions") || null;
   const internalNotes = str(formData, "internal_notes") || null;
   const discountTotal = Number(str(formData, "discount_total") || "0");
 
   if (!["facebook", "phone", "walk_in", "other"].includes(source)) {
-    fail(back, "Choose a valid order source.");
+    return err("Choose a valid order source.");
   }
   if (!["pickup", "delivery"].includes(fulfillmentType)) {
-    fail(back, "Choose pickup or delivery.");
+    return err("Choose pickup or delivery.");
   }
   if (!branchId || !session.branches.some((b) => b.id === branchId && b.isActive)) {
-    fail(back, "You do not have access to that branch.");
+    return err("You do not have access to that branch.");
   }
-  if (!buyerName) fail(back, "Buyer name is required.");
+  if (!buyerName) return err("Buyer name is required.");
   const buyerMobile = normalizeMobile(buyerMobileRaw);
-  if (buyerMobileRaw && !buyerMobile) fail(back, "Enter a valid PH mobile number (e.g. 0917 123 4567).");
+  if (buyerMobileRaw && !buyerMobile) {
+    return err("Enter a valid PH mobile number (e.g. 0917 123 4567).");
+  }
   const buyerEmail = buyerEmailRaw ? normalizeEmail(buyerEmailRaw) : null;
   if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) {
-    fail(back, "Enter a valid email address.");
+    return err("Enter a valid email address.");
   }
-  if (!DATE_RE.test(fulfillmentDate)) fail(back, "Choose a fulfillment date.");
-  if (!UUID_RE.test(slotId)) fail(back, "Choose a time slot.");
-  if (fulfillmentType === "delivery" && !recipientName) {
-    fail(back, "Recipient name is required for delivery.");
+  if (fbUrl && !/^https?:\/\/\S+$/i.test(fbUrl)) {
+    return err("Facebook conversation link must start with http:// or https://.");
+  }
+  if (!isValidIsoDate(fulfillmentDate)) {
+    return err("Choose a valid fulfillment date.");
+  }
+  if (!UUID_RE.test(slotId)) return err("Choose a time slot.");
+
+  let recipientName: string | null = null;
+  let recipientMobile: string | null = null;
+  let deliveryAddress: string | null = null;
+  let deliveryBarangay: string | null = null;
+  let deliveryMunicipality: string | null = null;
+  let deliveryLandmark: string | null = null;
+
+  if (fulfillmentType === "delivery") {
+    if (!recipientNameRaw) return err("Recipient name is required for delivery.");
+    recipientName = recipientNameRaw;
+    recipientMobile = normalizeMobile(recipientMobileRaw);
+    if (!recipientMobileRaw || !recipientMobile) {
+      return err("Enter a valid recipient mobile number (e.g. 0917 123 4567).");
+    }
+    if (!addressLine) return err("Street address is required for delivery.");
+    if (!barangay) return err("Barangay is required for delivery.");
+    if (!municipality) return err("Municipality/city is required for delivery.");
+    deliveryAddress = addressLine;
+    deliveryBarangay = barangay;
+    deliveryMunicipality = municipality;
+    deliveryLandmark = landmark;
   }
   if (!Number.isFinite(discountTotal) || discountTotal < 0) {
-    fail(back, "Discount must be 0 or more.");
+    return err("Discount must be 0 or more.");
   }
 
   const variantIds = formData.getAll("variant_id").map(String);
@@ -100,9 +141,9 @@ export async function createOrderAction(formData: FormData): Promise<void> {
   const reasons = formData.getAll("override_reason").map(String);
   const notes = formData.getAll("override_note").map(String);
 
-  if (variantIds.length === 0) fail(back, "Add at least one item.");
+  if (variantIds.length === 0) return err("Add at least one item.");
   if (variantIds.length !== qtys.length || variantIds.length !== prices.length) {
-    fail(back, "Invalid item rows.");
+    return err("Invalid item rows.");
   }
 
   const rawItems = variantIds.map((variantId, index) => ({
@@ -112,11 +153,20 @@ export async function createOrderAction(formData: FormData): Promise<void> {
     reason: (reasons[index] ?? "").trim() || null,
     note: (notes[index] ?? "").trim() || null,
   }));
-
   for (const item of rawItems) {
-    if (!UUID_RE.test(item.variantId)) fail(back, "Choose a valid variant for every row.");
-    if (!Number.isFinite(item.qty) || item.qty <= 0) fail(back, "Quantity must be greater than 0.");
-    if (!Number.isFinite(item.unitPrice)) fail(back, "Enter a valid unit price.");
+    if (!UUID_RE.test(item.variantId)) return err("Choose a valid variant for every row.");
+    if (!Number.isFinite(item.qty) || item.qty <= 0 || item.qty > 10000) {
+      return err("Quantity must be greater than 0 and at most 10000.");
+    }
+    if (!Number.isFinite(item.unitPrice)) return err("Enter a valid unit price.");
+  }
+
+  const todayResult = await query<{ today: string }>(
+    `select to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') as today`,
+  );
+  const today = todayResult.rows[0]?.today ?? "";
+  if (today && fulfillmentDate < today) {
+    return err("Fulfillment date cannot be in the past.");
   }
 
   let orderId = "";
@@ -135,10 +185,11 @@ export async function createOrderAction(formData: FormData): Promise<void> {
                 v.manual_unit_cost, p.name as product_name, p.is_addon
          from product_variants v
          join products p on p.id = v.product_id
-         where v.id = any($1::uuid[]) and v.is_active`,
+         where v.id = any($1::uuid[]) and v.is_active and p.status = 'active'`,
         [rawItems.map((item) => item.variantId)],
       );
       const variantMap = new Map(variantResult.rows.map((row) => [row.variant_id, row]));
+      let subtotal = 0;
       for (const item of rawItems) {
         const info = variantMap.get(item.variantId);
         if (!info) throw new Error("One of the selected variants is not active.");
@@ -150,6 +201,10 @@ export async function createOrderAction(formData: FormData): Promise<void> {
           item.note,
         );
         if (overrideError) throw new Error(overrideError);
+        subtotal += lineTotal(item.qty, item.unitPrice);
+      }
+      if (roundMoney(discountTotal) > roundMoney(subtotal)) {
+        throw new Error("Discount cannot be greater than the items subtotal.");
       }
 
       // Match or create the customer (mobile first, then email).
@@ -189,10 +244,10 @@ export async function createOrderAction(formData: FormData): Promise<void> {
            fulfillment_type, fulfillment_date, slot_id, recipient_name, recipient_mobile,
            card_message, special_instructions, discount_total, delivery_fee,
            delivery_fee_status, other_charges, min_payment_required, tracking_token,
-           confirmed_at, internal_notes, created_by
+           confirmed_at, internal_notes, fb_conversation_url, created_by
          ) values (
            $1,$2,$3,$4,'confirmed','unpaid',$5,$6,$7,$8,$9,$10,$11,$12,0,$13,0,0,$14,
-           now(),$15,$16
+           now(),$15,$16,$17
          ) returning id`,
         [
           orderNo,
@@ -210,6 +265,7 @@ export async function createOrderAction(formData: FormData): Promise<void> {
           fulfillmentType === "delivery" ? "pending" : "not_applicable",
           trackingToken,
           internalNotes,
+          fbUrl,
           session.userId,
         ],
       );
@@ -263,7 +319,6 @@ export async function createOrderAction(formData: FormData): Promise<void> {
         );
         const orderItemId = itemResult.rows[0].id;
         if (!info.is_addon) {
-          // Pre-fill materials from recipe times ordered qty (FR-INV-05).
           await client.query(
             `insert into order_item_materials (order_item_id, material_id, qty)
              select $1, ri.material_id, ri.quantity * $2
@@ -275,21 +330,37 @@ export async function createOrderAction(formData: FormData): Promise<void> {
         }
       }
 
+      if (fulfillmentType === "delivery") {
+        await client.query(
+          `insert into deliveries (
+             order_id, status, address_line, barangay, municipality, landmark, rider_fee, created_by
+           ) values ($1, 'pending', $2, $3, $4, $5, 0, $6)`,
+          [
+            newOrderId,
+            deliveryAddress,
+            deliveryBarangay,
+            deliveryMunicipality,
+            deliveryLandmark,
+            session.userId,
+          ],
+        );
+      }
+
       await client.query(`select assign_shelf_code($1)`, [newOrderId]);
       await client.query(`select recalc_order_totals($1)`, [newOrderId]);
       await client.query(
-        `insert into order_events (order_id, type, to_value, actor_kind, actor_user_id)
-         values ($1, 'created', 'confirmed', 'staff', $2)`,
-        [newOrderId, session.userId],
+        `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
+         values ($1, 'created', 'confirmed', $2, 'staff', $3)`,
+        [newOrderId, `Encoded via ${source} · ${fulfillmentType}`, session.userId],
       );
       return newOrderId;
     });
   } catch (error) {
-    fail(back, dbErrorMessage(error, "Could not create the order."));
+    return err(dbErrorMessage(error, "Could not create the order."));
   }
 
   revalidatePath("/staff/orders");
-  done(`/staff/orders/${orderId}`, "Order created and confirmed.");
+  redirect(`/staff/orders/${orderId}?notice=${encodeURIComponent("Order created and confirmed.")}`);
 }
 
 export async function recordPaymentAction(formData: FormData): Promise<void> {
@@ -323,6 +394,16 @@ export async function recordPaymentAction(formData: FormData): Promise<void> {
         [methodId],
       );
       if (!method.rows[0]) throw new Error("Payment method is not available.");
+      if (kind === "refund") {
+        const netPaid = await client.query<{ net: string }>(
+          `select coalesce(sum(case when kind = 'payment' then amount when kind = 'refund' then -amount end), 0) as net
+           from payments where order_id = $1 and status = 'verified'`,
+          [orderId],
+        );
+        if (roundMoney(amount) > Number(netPaid.rows[0]?.net ?? 0)) {
+          throw new Error("Refund cannot exceed net verified payments.");
+        }
+      }
 
       const paymentNoResult = await client.query<{ code: string }>(
         `select next_code('PY', null, 'PY', 4) as code`,
@@ -809,4 +890,167 @@ export async function fulfillItemFromUnitAction(formData: FormData): Promise<voi
   revalidatePath(back);
   revalidatePath(`/staff/orders/${orderId}`);
   done(back, "Item fulfilled from display unit.");
+}
+
+export interface FulfillmentChangeState {
+  error?: string;
+}
+
+export async function changeOrderFulfillmentAction(
+  _prev: FulfillmentChangeState | null,
+  formData: FormData,
+): Promise<FulfillmentChangeState> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const nextType = str(formData, "fulfillment_type");
+  if (!UUID_RE.test(orderId)) return { error: "Missing order." };
+  if (!["pickup", "delivery"].includes(nextType)) {
+    return { error: "Choose pickup or delivery." };
+  }
+
+  const recipientNameRaw = str(formData, "recipient_name");
+  const recipientMobileRaw = str(formData, "recipient_mobile");
+  const addressLine = str(formData, "address_line");
+  const barangay = str(formData, "barangay");
+  const municipality = str(formData, "municipality");
+  const landmark = str(formData, "landmark") || null;
+
+  let recipientMobile: string | null = null;
+  if (nextType === "delivery") {
+    if (!recipientNameRaw) return { error: "Recipient name is required for delivery." };
+    recipientMobile = normalizeMobile(recipientMobileRaw);
+    if (!recipientMobileRaw || !recipientMobile) {
+      return { error: "Enter a valid recipient mobile number (e.g. 0917 123 4567)." };
+    }
+    if (!addressLine) return { error: "Street address is required for delivery." };
+    if (!barangay) return { error: "Barangay is required for delivery." };
+    if (!municipality) return { error: "Municipality/city is required for delivery." };
+  }
+
+  try {
+    await withTransaction(async (client) => {
+      const orderResult = await client.query<{
+        id: string;
+        branch_id: string;
+        source: string;
+        status: string;
+        fulfillment_type: string;
+        total: string;
+      }>(
+        `select id, branch_id, source, status, fulfillment_type, total
+         from orders where id = $1 for update`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      if (!canChangeFulfillmentType(order.status as OrderStatus)) {
+        throw new Error(
+          "Fulfillment type can only be changed before dispatch or completion.",
+        );
+      }
+      const changed = order.fulfillment_type !== nextType;
+      if (!changed && nextType === "pickup") {
+        throw new Error("This order is already for pickup.");
+      }
+
+      await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
+
+      if (nextType === "delivery") {
+        await client.query(
+          `update orders set
+             fulfillment_type = 'delivery',
+             recipient_name = $2,
+             recipient_mobile = $3,
+             delivery_fee = case when $5 then 0 else delivery_fee end,
+             delivery_fee_status = case when $5 then 'pending' else delivery_fee_status end,
+             tag_outdated = case when $5 then true else tag_outdated end
+           where id = $1`,
+          [orderId, recipientNameRaw, recipientMobile, addressLine, changed],
+        );
+        await client.query(
+          `insert into deliveries (
+             order_id, status, address_line, barangay, municipality, landmark, rider_fee, created_by
+           ) values ($1, 'pending', $2, $3, $4, $5, 0, $6)
+           on conflict (order_id) do update set
+             address_line = excluded.address_line,
+             barangay = excluded.barangay,
+             municipality = excluded.municipality,
+             landmark = excluded.landmark`,
+          [orderId, addressLine, barangay, municipality, landmark, session.userId],
+        );
+      } else {
+        await client.query(
+          `update orders set
+             fulfillment_type = 'pickup',
+             recipient_name = null,
+             recipient_mobile = null,
+             delivery_fee = 0,
+             delivery_fee_status = 'not_applicable',
+             tag_outdated = case when $2 then true else tag_outdated end
+           where id = $1`,
+          [orderId, changed],
+        );
+        await client.query(`delete from deliveries where order_id = $1`, [orderId]);
+      }
+
+      const recalc = await client.query<{ total: string; amount_paid: string }>(
+        `select total, amount_paid from public.recalc_order_totals($1)`,
+        [orderId],
+      );
+      const total = Number(recalc.rows[0]?.total ?? 0);
+      const amountPaid = Number(recalc.rows[0]?.amount_paid ?? 0);
+
+      if (order.source === "website") {
+        let minRequired = 0;
+        if (nextType === "delivery") {
+          minRequired = total;
+        } else {
+          const pctResult = await client.query<{ pct: string }>(
+            `select coalesce((value #>> '{}')::numeric, 50)::text as pct
+             from settings where key = 'pickup_min_downpayment_pct'`,
+          );
+          const pct = Number(pctResult.rows[0]?.pct ?? 50);
+          minRequired = Math.ceil((total * pct) / 100);
+        }
+        await client.query(
+          `update orders set min_payment_required = $2, refund_due = $3 > $4 where id = $1`,
+          [orderId, roundMoney(minRequired), amountPaid, total],
+        );
+      } else {
+        await client.query(
+          `update orders set refund_due = $2 > $3 where id = $1`,
+          [orderId, amountPaid, total],
+        );
+      }
+
+      await client.query(
+        `insert into order_events (order_id, type, from_value, to_value, note, actor_kind, actor_user_id)
+         values ($1, 'fulfillment_changed', $2, $3, $4, 'staff', $5)`,
+        [
+          orderId,
+          order.fulfillment_type,
+          nextType,
+          changed
+            ? nextType === "delivery"
+              ? "Converted to delivery; fee reset to pending and tag marked outdated"
+              : "Converted to pickup; delivery fee cleared and tag marked outdated"
+            : "Delivery address updated",
+          session.userId,
+        ],
+      );
+    });
+  } catch (error) {
+    return { error: dbErrorMessage(error, "Could not update fulfillment.") };
+  }
+
+  revalidatePath(`/staff/orders/${orderId}`);
+  revalidatePath("/staff/orders");
+  redirect(
+    `/staff/orders/${orderId}?notice=${encodeURIComponent(
+      nextType === "delivery" ? "Fulfillment updated to delivery." : "Fulfillment updated to pickup.",
+    )}`,
+  );
 }

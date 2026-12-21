@@ -4,6 +4,8 @@ import { CheckCircle2, Clock, Hammer, Package } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
 import { CopyButton } from "@/components/order/copy-button";
+import { FulfillFromStock, type StockUnitOption } from "@/components/order/fulfill-from-stock";
+import { FulfillmentEditor } from "@/components/order/fulfillment-editor";
 import { OrderActionButtons } from "@/components/order/order-action-buttons";
 import { PaymentHistory, type PaymentHistoryItem } from "@/components/order/payment-history";
 import {
@@ -22,12 +24,12 @@ import { formatPeso } from "@/lib/domain/costing";
 import { displayName, formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
 import {
   availableStatusActions,
+  canChangeFulfillmentType,
   ORDER_STATUS_LABELS,
   type OrderStatus,
 } from "@/lib/domain/statusGates";
 import { serverEnv } from "@/lib/env";
 import {
-  fulfillItemFromUnitAction,
   recordPaymentAction,
   reassignOrderScheduleAction,
   requestBalanceAction,
@@ -108,6 +110,10 @@ export default async function StaffOrderViewPage({
     delivery_control_no: string | null;
     delivery_status: string | null;
     delivery_rider_fee: string | null;
+    delivery_address_line: string | null;
+    delivery_barangay: string | null;
+    delivery_municipality: string | null;
+    delivery_landmark: string | null;
   }>(
     `select o.id, o.order_no, o.branch_id, o.source, o.status, o.payment_status,
             o.fulfillment_type, to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
@@ -121,7 +127,9 @@ export default async function StaffOrderViewPage({
             c.full_name as buyer_name, c.mobile as buyer_mobile, c.email as buyer_email,
             d.carrier_type as delivery_carrier_type, d.courier_name as delivery_courier_name,
             d.courier_ref as delivery_courier_ref, d.control_no as delivery_control_no,
-            d.status as delivery_status, d.rider_fee as delivery_rider_fee
+            d.status as delivery_status, d.rider_fee as delivery_rider_fee,
+            d.address_line as delivery_address_line, d.barangay as delivery_barangay,
+            d.municipality as delivery_municipality, d.landmark as delivery_landmark
      from orders o
      join branches b on b.id = o.branch_id
      left join time_slots ts on ts.id = o.slot_id
@@ -140,6 +148,7 @@ export default async function StaffOrderViewPage({
         id: string;
         product_name_snap: string;
         variant_name_snap: string;
+        variant_id: string | null;
         sku_snap: string;
         qty: string;
         catalog_price: string;
@@ -153,7 +162,7 @@ export default async function StaffOrderViewPage({
         customization_notes: string | null;
         unit_code: string | null;
       }>(
-        `select oi.id, oi.product_name_snap, oi.variant_name_snap, oi.sku_snap, oi.qty,
+        `select oi.id, oi.product_name_snap, oi.variant_name_snap, oi.variant_id, oi.sku_snap, oi.qty,
                 oi.catalog_price, oi.unit_price, oi.override_reason, oi.override_note,
                 oi.line_total, oi.unit_cost_snap, oi.item_status, oi.fulfillment_mode,
                 oi.customization_notes, pu.unit_code
@@ -205,6 +214,44 @@ export default async function StaffOrderViewPage({
     ]);
 
   const items = itemsResult.rows;
+  const variantIds = [
+    ...new Set(items.map((item) => item.variant_id).filter((value): value is string => Boolean(value))),
+  ];
+  const stockUnitsResult =
+    canManage && variantIds.length > 0
+      ? await query<{
+          id: string;
+          unit_code: string;
+          produced_at: Date | string;
+          variant_id: string;
+          product_name: string;
+          variant_name: string;
+          sku: string;
+        }>(
+          `select pu.id, pu.unit_code, pu.produced_at, pu.variant_id,
+                  p.name as product_name, v.name as variant_name, v.sku
+           from product_units pu
+           join product_variants v on v.id = pu.variant_id
+           join products p on p.id = v.product_id
+           where pu.branch_id = $1 and pu.status = 'in_stock'
+             and pu.variant_id = any($2::uuid[])
+           order by pu.produced_at, pu.unit_code`,
+          [order.branch_id, variantIds],
+        )
+      : { rows: [] };
+  const unitsByVariant = new Map<string, StockUnitOption[]>();
+  for (const unit of stockUnitsResult.rows) {
+    const list = unitsByVariant.get(unit.variant_id) ?? [];
+    list.push({
+      id: unit.id,
+      unitCode: unit.unit_code,
+      producedAt: formatManilaDate(unit.produced_at),
+      productName: unit.product_name,
+      variantName: unit.variant_name,
+      sku: unit.sku,
+    });
+    unitsByVariant.set(unit.variant_id, list);
+  }
   const payments = paymentsResult.rows;
   const paymentHistory: PaymentHistoryItem[] = payments.map((payment) => ({
     id: payment.id,
@@ -385,14 +432,24 @@ export default async function StaffOrderViewPage({
                   </p>
                 ) : null}
                 {fulfillmentType === "delivery" ? (
-                  <p className="mt-1 text-muted-foreground">
-                    Carrier:{" "}
-                    {hasCarrier
-                      ? `${order.delivery_carrier_type} · ${
-                          order.delivery_courier_name ?? "Rider"
-                        }${order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""}`
-                      : "not assigned"}
-                  </p>
+                  <>
+                    {order.delivery_address_line ? (
+                      <p className="mt-1 break-words text-muted-foreground">
+                        {order.delivery_address_line}
+                        {order.delivery_barangay ? `, Brgy. ${order.delivery_barangay}` : ""}
+                        {order.delivery_municipality ? `, ${order.delivery_municipality}` : ""}
+                        {order.delivery_landmark ? ` (${order.delivery_landmark})` : ""}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-muted-foreground">
+                      Carrier:{" "}
+                      {hasCarrier
+                        ? `${order.delivery_carrier_type} · ${
+                            order.delivery_courier_name ?? "Rider"
+                          }${order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""}`
+                        : "not assigned"}
+                    </p>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -561,27 +618,15 @@ export default async function StaffOrderViewPage({
                     {canManage &&
                     item.fulfillment_mode !== "from_unit" &&
                     Number(item.qty) === 1 &&
+                    item.variant_id &&
                     ["confirmed", "in_production"].includes(status) ? (
-                      <form
-                        action={fulfillItemFromUnitAction}
-                        className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/50 p-2"
-                      >
-                        <input type="hidden" name="order_id" value={order.id} />
-                        <input type="hidden" name="order_item_id" value={item.id} />
-                        <input
-                          name="unit_code"
-                          required
-                          placeholder="Scan PU-… / SL-…"
-                          aria-label={`Unit code for ${item.product_name_snap}`}
-                          className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 font-mono text-xs"
-                        />
-                        <button
-                          type="submit"
-                          className="h-10 rounded-lg border border-border bg-background px-3 text-xs font-medium hover:bg-muted"
-                        >
-                          Fulfill from unit
-                        </button>
-                      </form>
+                      <FulfillFromStock
+                        orderId={order.id}
+                        orderItemId={item.id}
+                        productName={item.product_name_snap}
+                        variantName={item.variant_name_snap}
+                        units={unitsByVariant.get(item.variant_id) ?? []}
+                      />
                     ) : null}
                   </li>
                 ))}
@@ -709,9 +754,25 @@ export default async function StaffOrderViewPage({
 
               <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
                 <h2 className="text-base font-semibold">Schedule &amp; delivery</h2>
+                {canChangeFulfillmentType(status) ? (
+                  <FulfillmentEditor
+                    orderId={order.id}
+                    currentType={fulfillmentType}
+                    recipientName={order.recipient_name}
+                    recipientMobile={order.recipient_mobile}
+                    addressLine={order.delivery_address_line}
+                    barangay={order.delivery_barangay}
+                    municipality={order.delivery_municipality}
+                    landmark={order.delivery_landmark}
+                  />
+                ) : (
+                  <p className="mt-3 rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                    Fulfillment type is locked once the order is dispatched or completed.
+                  </p>
+                )}
                 <form
                   action={reassignOrderScheduleAction}
-                  className="mt-3 grid gap-3 sm:grid-cols-3"
+                  className="mt-4 grid gap-3 border-t border-border pt-4 sm:grid-cols-3"
                 >
                   <input type="hidden" name="order_id" value={order.id} />
                   <label className="flex flex-col gap-1 text-xs text-muted-foreground">
