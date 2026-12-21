@@ -694,7 +694,7 @@ export function SaleTerminal({
                   />
                 </label>
                 <label className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-                  Slot
+                  Delivery / pickup time
                   <select
                     value={slotId}
                     onChange={(event) => setSlotId(event.target.value)}
@@ -702,7 +702,9 @@ export function SaleTerminal({
                   >
                     {slots.map((slot) => (
                       <option key={slot.id} value={slot.id}>
-                        {slot.letter} · {slot.label}
+                        {slot.label.toLowerCase() === "open time"
+                          ? slot.label
+                          : `${slot.letter} · ${slot.label}`}
                       </option>
                     ))}
                   </select>

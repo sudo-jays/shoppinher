@@ -16,6 +16,7 @@ export interface PayoutDeliveryOption {
   orderId: string;
   orderNo: string;
   riderFee: number;
+  riderFeeStatus: string;
   deliveryStatus: string;
   orderStatus: string;
   recipientName: string | null;
@@ -94,6 +95,14 @@ export function PayoutSelector({
     if (candidate.deliveryStatus !== "delivered") {
       setError(
         `${code} is not delivered yet — mark the order delivered before paying the rider.`,
+      );
+      setPaidWarning(null);
+      setNotice(null);
+      return;
+    }
+    if (candidate.riderFeeStatus !== "accepted") {
+      setError(
+        `${code} rider fee is not accepted yet — settle the rider fee before paying.`,
       );
       setPaidWarning(null);
       setNotice(null);
@@ -202,6 +211,7 @@ export function PayoutSelector({
             {deliveries.map((delivery) => {
               const checked = selected.includes(delivery.id);
               const delivered = delivery.deliveryStatus === "delivered";
+              const eligible = delivered && delivery.riderFeeStatus === "accepted";
               return (
                 <li
                   key={delivery.id}
@@ -210,7 +220,7 @@ export function PayoutSelector({
                 >
                   <label
                     className={
-                      delivered
+                      eligible
                         ? "flex min-h-14 cursor-pointer items-start gap-3 p-3"
                         : "flex min-h-14 items-start gap-3 p-3 opacity-70"
                     }
@@ -220,7 +230,7 @@ export function PayoutSelector({
                       name="delivery_ids"
                       value={delivery.id}
                       checked={checked}
-                      disabled={!delivered}
+                      disabled={!eligible}
                       onChange={(event) => toggle(delivery.id, event.target.checked)}
                       className="mt-1 size-6 shrink-0 accent-primary"
                     />
@@ -251,6 +261,10 @@ export function PayoutSelector({
                         {!delivered ? (
                           <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 font-semibold text-warning">
                             Mark Delivered first
+                          </span>
+                        ) : delivery.riderFeeStatus !== "accepted" ? (
+                          <span className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 font-semibold text-warning">
+                            Rider fee not accepted
                           </span>
                         ) : null}
                         {delivery.codAmount > 0 ? (

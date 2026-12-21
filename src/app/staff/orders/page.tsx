@@ -26,6 +26,7 @@ interface OrderCard {
   status: string;
   payment_status: string;
   balance: string;
+  rider_collect_due: string;
   tag_outdated: boolean;
   balance_requested_at: Date | string | null;
   buyer_name: string | null;
@@ -68,7 +69,8 @@ export default async function StaffOrdersPage({
   const { rows } = await query<OrderCard>(
     `select o.id, o.order_no, o.shelf_no, o.fulfillment_type,
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
-            o.status, o.payment_status, o.balance, o.tag_outdated, o.balance_requested_at,
+            o.status, o.payment_status, o.balance, o.rider_collect_due, o.tag_outdated,
+            o.balance_requested_at,
             c.full_name as buyer_name, o.recipient_name,
             ts.letter as slot_letter, ts.color_hex as slot_color, ts.label as slot_label,
             (select count(*) from order_items oi where oi.order_id = o.id) as item_count
@@ -166,7 +168,9 @@ export default async function StaffOrdersPage({
                 </div>
                 {showMoney ? (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Total {formatPeso(Number(order.balance))} balance due
+                    {Number(order.rider_collect_due) > 0
+                      ? `To collect from rider ${formatPeso(Number(order.rider_collect_due))}`
+                      : `Total ${formatPeso(Number(order.balance))} balance due`}
                   </p>
                 ) : null}
               </div>

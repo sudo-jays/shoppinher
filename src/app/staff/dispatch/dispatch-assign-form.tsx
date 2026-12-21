@@ -59,7 +59,7 @@ export function DispatchAssignForm({
       <input type="hidden" name="order_id" value={orderId} />
       <input type="hidden" name="return_to" value={returnTo} />
       <label className="flex min-w-0 flex-col gap-1">
-        <span className={LABEL}>Carrier</span>
+        <span className={LABEL}>Courier</span>
         <select
           name="carrier_type"
           value={type}
@@ -139,7 +139,7 @@ export function DispatchAssignForm({
           type="submit"
           className="min-h-11 w-full rounded-lg border border-border bg-background px-4 text-sm font-semibold hover:bg-secondary sm:min-h-10 sm:w-auto"
         >
-          {carrierType ? "Update carrier" : "Assign carrier"}
+          {carrierType ? "Update courier" : "Assign courier"}
         </button>
       </div>
     </form>

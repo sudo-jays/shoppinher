@@ -39,6 +39,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
     total: string;
     amount_paid: string;
     balance: string;
+    rider_collect_due: string;
     balance_requested_at: Date | string | null;
     payment_intent: PaymentIntent;
     payment_intent_at: Date | string | null;
@@ -56,7 +57,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date, o.shelf_no,
             o.recipient_name, o.card_message, o.subtotal, o.discount_total, o.delivery_fee,
             o.delivery_fee_status, o.other_charges, o.total, o.amount_paid, o.balance,
-            o.balance_requested_at, o.payment_intent, o.payment_intent_at,
+            o.rider_collect_due, o.balance_requested_at, o.payment_intent, o.payment_intent_at,
             c.full_name as buyer_name, c.mobile as buyer_mobile,
             b.name as branch_name, b.code as branch_code,
             ts.letter as slot_letter, ts.label as slot_label,
@@ -115,6 +116,8 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
 
   const status = order.status as OrderStatus;
   const balance = Number(order.balance);
+  const riderCollectDue = Number(order.rider_collect_due);
+  const customerPaid = Number(order.amount_paid) + riderCollectDue;
   const canAcceptPayment =
     balance > 0 && !["cancelled", "expired"].includes(order.status);
   const cashAvailable = Boolean(cashAvailableResult.rows[0]?.available);
@@ -149,7 +152,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
           </h1>
           <div className="mt-3 flex flex-wrap gap-2">
             <OrderStatusBadge status={status} fulfillmentType={order.fulfillment_type} />
-            <PaymentStatusBadge status={order.payment_status} />
+            <PaymentStatusBadge status={order.payment_status} perspective="customer" />
           </div>
 
           <div className="mt-4">
@@ -226,7 +229,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
         <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold">Payment summary</h2>
-            <PaymentStatusBadge status={order.payment_status} />
+            <PaymentStatusBadge status={order.payment_status} perspective="customer" />
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Subtotal</dt>
@@ -252,10 +255,16 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
               {formatPeso(Number(order.total))}
             </dd>
             <dt className="text-muted-foreground">Paid</dt>
-            <dd className="text-right">{formatPeso(Number(order.amount_paid))}</dd>
+            <dd className="text-right">{formatPeso(customerPaid)}</dd>
             <dt className="font-medium">Balance</dt>
             <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
           </dl>
+          {riderCollectDue > 0 ? (
+            <p className="mt-3 rounded-xl border border-info/30 bg-info/5 px-3 py-2 text-xs text-info">
+              {formatPeso(riderCollectDue)} was paid in cash to the rider on delivery — the shop
+              will confirm on remittance.
+            </p>
+          ) : null}
           <div className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
             <span className="text-muted-foreground">Payment preference: </span>
             <strong>{paymentIntentLabel(order.payment_intent)}</strong>

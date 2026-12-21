@@ -4,7 +4,7 @@ import { Printer } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
 import { PageNotice, firstParam } from "@/components/page-notice";
-import { OrderStatusBadge } from "@/components/order/order-status-badge";
+import { OrderStatusBadge, PaymentStatusBadge } from "@/components/order/order-status-badge";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
@@ -12,6 +12,7 @@ import { formatPeso } from "@/lib/domain/costing";
 import { deliveryAddressText } from "@/lib/domain/delivery";
 import { formatManilaDate, isValidIsoDate } from "@/lib/domain/format";
 import type { OrderStatus } from "@/lib/domain/statusGates";
+import { approveRiderFeeAction } from "@/lib/orders/actions";
 import { DispatchAssignForm } from "./dispatch-assign-form";
 
 export const instant = false;
@@ -34,9 +35,13 @@ interface DispatchRow {
   courier_name: string | null;
   courier_ref: string | null;
   rider_fee: string | null;
+  rider_fee_status: string | null;
+  rider_fee_proposed: string | null;
+  rider_fee_note: string | null;
   cod_amount: string | null;
   delivery_status: string | null;
   rider_pay_status: string | null;
+  rider_collect_due: string;
   address_line: string | null;
   barangay: string | null;
   municipality: string | null;
@@ -83,12 +88,13 @@ export default async function DispatchBoardPage({
   const [rowsResult, slotsResult, ridersResult] = await Promise.all([
     query<DispatchRow>(
       `select o.id as order_id, o.order_no, o.shelf_no, o.status as order_status,
-              o.payment_status, o.balance,
+              o.payment_status, o.balance, o.rider_collect_due,
               to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
               o.recipient_name, o.recipient_mobile, c.full_name as buyer_name,
               d.id as delivery_id, d.control_no, d.carrier_type, d.rider_id,
-              d.courier_name, d.courier_ref, d.rider_fee, d.cod_amount,
-              d.status as delivery_status, d.rider_pay_status,
+              d.courier_name, d.courier_ref, d.rider_fee,
+              d.rider_fee_status, d.rider_fee_proposed, d.rider_fee_note,
+              d.cod_amount, d.status as delivery_status, d.rider_pay_status,
               d.address_line, d.barangay, d.municipality, d.landmark,
               r.full_name as rider_name, r.plate_no as rider_plate, r.mobile as rider_mobile,
               ts.letter as slot_letter, ts.label as slot_label, ts.color_hex as slot_color
@@ -209,7 +215,9 @@ export default async function DispatchBoardPage({
               className="size-2.5 rounded-full"
               style={{ backgroundColor: slot.color_hex }}
             />
-            {slot.letter} · {slot.label}
+            {slot.label.toLowerCase() === "open time"
+              ? slot.label
+              : `${slot.letter} · ${slot.label}`}
           </Link>
         ))}
       </div>
@@ -283,6 +291,7 @@ export default async function DispatchBoardPage({
                                 status={row.order_status as OrderStatus}
                                 fulfillmentType="delivery"
                               />
+                              <PaymentStatusBadge status={row.payment_status} />
                             </div>
                             <p className="mt-1 font-mono text-xs font-semibold text-brand-plum-strong">
                               {row.order_no}
@@ -325,6 +334,11 @@ export default async function DispatchBoardPage({
                           ) : null}
                           <span className="rounded-full border border-border px-2 py-1 text-muted-foreground">
                             Fee {formatPeso(Number(row.rider_fee ?? 0))}
+                            {row.rider_fee_status === "accepted"
+                              ? " · accepted"
+                              : row.rider_fee_status === "change_requested"
+                                ? " · change requested"
+                                : " · pending"}
                           </span>
                           {Number(row.cod_amount ?? 0) > 0 ? (
                             <span className="rounded-full border border-info/40 bg-info/10 px-2 py-1 font-semibold text-info">
@@ -340,13 +354,42 @@ export default async function DispatchBoardPage({
 
                         {carrierLabel ? (
                           <p className="mt-2 text-xs text-muted-foreground">
-                            Carrier: <span className="font-medium">{carrierLabel}</span>
+                            Courier: <span className="font-medium">{carrierLabel}</span>
                           </p>
                         ) : (
                           <p className="mt-2 text-xs text-muted-foreground">
                             No rider or courier assigned yet.
                           </p>
                         )}
+
+                        {Number(row.rider_collect_due ?? 0) > 0 ? (
+                          <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning">
+                            To collect from rider: {formatPeso(Number(row.rider_collect_due))}
+                          </p>
+                        ) : null}
+
+                        {row.rider_fee_status === "change_requested" ? (
+                          <div className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs">
+                            <p className="font-semibold text-warning">
+                              Rider requested fee {formatPeso(Number(row.rider_fee_proposed ?? 0))}
+                            </p>
+                            <p className="mt-0.5 text-muted-foreground">
+                              Current staff fee {formatPeso(Number(row.rider_fee ?? 0))}
+                              {row.rider_fee_note ? ` · “${row.rider_fee_note}”` : ""}. Approve
+                              below or set a different fee.
+                            </p>
+                            <form action={approveRiderFeeAction} className="mt-2">
+                              <input type="hidden" name="order_id" value={row.order_id} />
+                              <input type="hidden" name="return_to" value={currentQuery} />
+                              <button
+                                type="submit"
+                                className="min-h-10 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary-hover"
+                              >
+                                Approve fee {formatPeso(Number(row.rider_fee_proposed ?? 0))}
+                              </button>
+                            </form>
+                          </div>
+                        ) : null}
 
                         <div className="mt-3 flex flex-wrap gap-2">
                           {row.control_no ? (
@@ -360,6 +403,7 @@ export default async function DispatchBoardPage({
                           ) : null}
                           {row.delivery_status === "delivered" &&
                           !paid &&
+                          row.rider_fee_status === "accepted" &&
                           row.carrier_type === "rider" &&
                           row.rider_id ? (
                             <Link

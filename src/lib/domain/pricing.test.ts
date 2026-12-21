@@ -47,6 +47,11 @@ describe("pricing", () => {
     expect(derivePaymentStatus(1000, 1200, 0)).toBe("overpaid");
     expect(derivePaymentStatus(1000, 0, 500)).toBe("refunded");
     expect(derivePaymentStatus(0, 0, 0)).toBe("paid");
+    expect(derivePaymentStatus(1000, 0, 0, 1000)).toBe("to_collect_from_rider");
+    expect(derivePaymentStatus(1000, 500, 0, 500)).toBe("to_collect_from_rider");
+    expect(derivePaymentStatus(1000, 0, 0, 500)).toBe("partially_paid");
+    expect(derivePaymentStatus(1000, 500, 0, 400)).toBe("partially_paid");
+    expect(derivePaymentStatus(1000, 0, 0, 0)).toBe("unpaid");
   });
 
   it("validates price overrides", () => {

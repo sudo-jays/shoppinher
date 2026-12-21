@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ScanLine } from "lucide-react";
 
+import { PaymentStatusBadge } from "@/components/order/order-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
@@ -193,13 +194,14 @@ export default async function QrResolverPage({
       payment_status: string;
       total: string;
       balance: string;
+      rider_collect_due: string;
       fulfillment_type: "pickup" | "delivery";
       payment_intent: PaymentIntent;
       collected_amount: string | null;
       cod_remitted: boolean;
     }>(
       `select o.id, o.order_no, o.status, o.payment_status, o.total, o.balance,
-              o.fulfillment_type, o.payment_intent, d.collected_amount,
+              o.rider_collect_due, o.fulfillment_type, o.payment_intent, d.collected_amount,
               exists(
                 select 1 from rider_remittance_items ri
                 join rider_remittances r on r.id = ri.remittance_id
@@ -238,7 +240,7 @@ export default async function QrResolverPage({
             <CardContent className="flex flex-col gap-2 text-sm">
               <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary">{order.status.replaceAll("_", " ")}</Badge>
-                <Badge variant="outline">{order.payment_status}</Badge>
+                <PaymentStatusBadge status={order.payment_status} />
                 <Badge variant="outline">
                   {order.fulfillment_type === "delivery" ? "Delivery" : "Pickup"}
                 </Badge>
@@ -252,7 +254,12 @@ export default async function QrResolverPage({
                 </p>
               ) : null}
               <p>Total {formatPeso(Number(order.total))}</p>
-              <p>Balance {formatPeso(balance)}</p>
+              <p>Customer balance {formatPeso(balance)}</p>
+              {Number(order.rider_collect_due) > 0 ? (
+                <p className="font-medium text-warning">
+                  To collect from rider {formatPeso(Number(order.rider_collect_due))}
+                </p>
+              ) : null}
               {canConfirmCash ? (
                 <form action={confirmCashPaymentAction} className="mt-2">
                   <input type="hidden" name="order_id" value={order.id} />
@@ -312,6 +319,7 @@ export default async function QrResolverPage({
       status: string;
       cod_amount: string;
       rider_fee: string;
+      rider_fee_status: string;
       rider_pay_status: string;
       rider_payout_id: string | null;
       delivered_at: Date | string | null;
@@ -332,7 +340,8 @@ export default async function QrResolverPage({
     }>(
       `select d.id, d.control_no, d.carrier_type, d.rider_id, d.courier_name, d.courier_ref,
               d.address_line, d.barangay, d.municipality, d.landmark, d.status,
-              d.cod_amount, d.rider_fee, d.rider_pay_status, d.rider_payout_id, d.delivered_at,
+              d.cod_amount, d.rider_fee, d.rider_fee_status, d.rider_pay_status,
+              d.rider_payout_id, d.delivered_at,
               o.id as order_id, o.order_no, o.branch_id, o.status as order_status,
               o.recipient_name, o.recipient_mobile,
               to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
@@ -384,6 +393,7 @@ export default async function QrResolverPage({
             riderPayStatus: delivery.rider_pay_status,
             controlNo: delivery.control_no,
             riderFee: Number(delivery.rider_fee),
+            riderFeeStatus: delivery.rider_fee_status,
           });
       const carrierText =
         delivery.carrier_type === "rider"

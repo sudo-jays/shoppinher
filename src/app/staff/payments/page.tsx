@@ -131,7 +131,7 @@ export default async function PaymentsPage({
                   'order_id', o.id,
                   'order_no', o.order_no,
                   'amount', ri.amount,
-                  'order_balance', o.balance,
+                  'order_balance', (o.balance + o.rider_collect_due),
                   'recipient_name', o.recipient_name
                 ) order by o.order_no) filter (where ri.id is not null),
                 '[]'

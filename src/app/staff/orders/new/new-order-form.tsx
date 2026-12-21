@@ -323,7 +323,7 @@ export function NewOrderForm({
                 />
               </label>
               <label className="flex min-w-0 flex-col gap-1">
-                <span className={LABEL}>Time slot (batch) *</span>
+                <span className={LABEL}>Delivery / pickup time *</span>
                 <select
                   name="slot_id"
                   value={draft.slotId}
@@ -333,7 +333,9 @@ export function NewOrderForm({
                 >
                   {slots.map((slot) => (
                     <option key={slot.id} value={slot.id}>
-                      {slot.letter} · {slot.label}
+                      {slot.label.toLowerCase() === "open time"
+                        ? slot.label
+                        : `${slot.letter} · ${slot.label}`}
                     </option>
                   ))}
                 </select>
@@ -704,7 +706,12 @@ export function NewOrderForm({
               <div className="flex justify-between gap-3">
                 <dt className="text-muted-foreground">Slot</dt>
                 <dd className="font-medium">
-                  {slots.find((slot) => slot.id === draft.slotId)?.letter ?? "—"}
+                  {slots.find((slot) => slot.id === draft.slotId)
+                    ? slots.find((slot) => slot.id === draft.slotId)?.label.toLowerCase() ===
+                      "open time"
+                      ? "Open time"
+                      : slots.find((slot) => slot.id === draft.slotId)?.letter
+                    : "—"}
                 </dd>
               </div>
               <div className="flex justify-between gap-3 border-t border-border pt-2">

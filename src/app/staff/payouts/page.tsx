@@ -110,6 +110,7 @@ export default async function StaffPayoutsPage({
         id: string;
         control_no: string;
         rider_fee: string;
+        rider_fee_status: string;
         delivery_status: string;
         cod_amount: string;
         order_id: string;
@@ -124,7 +125,8 @@ export default async function StaffPayoutsPage({
         slot_letter: string | null;
         slot_color: string | null;
       }>(
-        `select d.id, d.control_no, d.rider_fee, d.status as delivery_status,
+        `select d.id, d.control_no, d.rider_fee, d.rider_fee_status,
+                d.status as delivery_status,
                 d.cod_amount, o.id as order_id, o.order_no, o.status as order_status,
                 to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
                 o.recipient_name, d.address_line, d.barangay, d.municipality, d.landmark,
@@ -168,6 +170,7 @@ export default async function StaffPayoutsPage({
       orderId: row.order_id,
       orderNo: row.order_no,
       riderFee: Number(row.rider_fee),
+      riderFeeStatus: row.rider_fee_status,
       deliveryStatus: row.delivery_status,
       orderStatus: row.order_status,
       recipientName: row.recipient_name,

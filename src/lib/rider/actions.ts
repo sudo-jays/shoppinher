@@ -511,6 +511,121 @@ export async function riderStartDeliveryAction(formData: FormData): Promise<void
   );
 }
 
+export async function riderAcceptFeeAction(formData: FormData): Promise<void> {
+  const rider = await requireRider();
+  const orderId = str(formData, "order_id");
+  if (!UUID_RE.test(orderId)) redirect("/rider/deliveries?error=Missing+order.");
+
+  try {
+    await withTransaction(async (client) => {
+      const orderResult = await client.query<{ branch_id: string; order_no: string }>(
+        `select branch_id, order_no from orders where id = $1`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      await setAuditContext(client, {
+        actorKind: "rider",
+        actorRiderId: rider.riderId,
+        branchId: order.branch_id,
+      });
+      await client.query(`select 1 from public.rider_accept_rider_fee($1, $2)`, [
+        orderId,
+        rider.riderId,
+      ]);
+      await logRiderScan({
+        code: order.order_no,
+        context: "rider_fee_accept",
+        result: `accepted:${order.order_no}`,
+        riderId: rider.riderId,
+        branchId: order.branch_id,
+      });
+    });
+  } catch (error) {
+    redirect(
+      withParam(
+        `/rider/deliveries/${orderId}`,
+        "error",
+        dbErrorMessage(error, "Could not accept the rider fee."),
+      ),
+    );
+  }
+  revalidatePath(`/rider/deliveries/${orderId}`);
+  revalidatePath("/rider/home");
+  revalidatePath("/staff/dispatch");
+  redirect(
+    withParam(
+      `/rider/deliveries/${orderId}`,
+      "notice",
+      "Rider fee accepted. You can pick up once the order is ready.",
+    ),
+  );
+}
+
+export async function riderRequestFeeChangeAction(formData: FormData): Promise<void> {
+  const rider = await requireRider();
+  const orderId = str(formData, "order_id");
+  const proposed = Number(str(formData, "proposed_fee"));
+  const note = str(formData, "note") || null;
+  if (!UUID_RE.test(orderId)) redirect("/rider/deliveries?error=Missing+order.");
+  if (!Number.isFinite(proposed) || proposed <= 0) {
+    redirect(
+      withParam(
+        `/rider/deliveries/${orderId}`,
+        "error",
+        "Enter a rider fee greater than 0.",
+      ),
+    );
+  }
+
+  try {
+    await withTransaction(async (client) => {
+      const orderResult = await client.query<{ branch_id: string; order_no: string }>(
+        `select branch_id, order_no from orders where id = $1`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      await setAuditContext(client, {
+        actorKind: "rider",
+        actorRiderId: rider.riderId,
+        branchId: order.branch_id,
+      });
+      await client.query(`select 1 from public.rider_request_rider_fee($1, $2, $3, $4)`, [
+        orderId,
+        rider.riderId,
+        roundMoney(proposed),
+        note,
+      ]);
+      await logRiderScan({
+        code: order.order_no,
+        context: "rider_fee_request",
+        result: `requested:${order.order_no}`,
+        riderId: rider.riderId,
+        branchId: order.branch_id,
+      });
+    });
+  } catch (error) {
+    redirect(
+      withParam(
+        `/rider/deliveries/${orderId}`,
+        "error",
+        dbErrorMessage(error, "Could not send the rider fee request."),
+      ),
+    );
+  }
+  revalidatePath(`/rider/deliveries/${orderId}`);
+  revalidatePath("/rider/home");
+  revalidatePath("/staff/dispatch");
+  redirect(
+    withParam(
+      `/rider/deliveries/${orderId}`,
+      "notice",
+      "Rider fee request sent to staff for approval.",
+    ),
+  );
+}
+
 export async function riderMarkDeliveredAction(
   _prev: RiderDeliveryState | null,
   formData: FormData,

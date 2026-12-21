@@ -657,10 +657,15 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
   const orderId = str(formData, "order_id");
   const back = `/staff/orders/${orderId}`;
   const customerFee = Number(str(formData, "delivery_fee"));
-  const riderFee = Number(str(formData, "rider_fee") || "0");
+  const riderFeeRaw = str(formData, "rider_fee");
+  let riderFee: number | null = null;
+  if (riderFeeRaw !== "") {
+    const parsed = Number(riderFeeRaw);
+    if (!Number.isFinite(parsed) || parsed < 0) fail(back, "Enter a valid rider fee.");
+    riderFee = roundMoney(parsed);
+  }
   if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   if (!Number.isFinite(customerFee) || customerFee < 0) fail(back, "Enter a valid delivery fee.");
-  if (!Number.isFinite(riderFee) || riderFee < 0) fail(back, "Enter a valid rider fee.");
 
   try {
     await withTransaction(async (client) => {
@@ -674,6 +679,9 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
       if (order.fulfillment_type !== "delivery") {
         throw new Error("Only delivery orders have a delivery fee.");
       }
+      if (["completed", "cancelled", "expired"].includes(order.status)) {
+        throw new Error("Delivery fee cannot be changed on a completed or cancelled order.");
+      }
       await client.query(
         `update orders set delivery_fee = $2, delivery_fee_status = 'set' where id = $1`,
         [orderId, roundMoney(customerFee)],
@@ -683,10 +691,40 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
          on conflict (order_id) do nothing`,
         [orderId],
       );
-      await client.query(`update deliveries set rider_fee = $2 where order_id = $1`, [
-        orderId,
-        roundMoney(riderFee),
-      ]);
+      const deliveryResult = await client.query<{
+        carrier_type: string | null;
+        rider_fee: string;
+        rider_fee_status: string;
+      }>(
+        `select carrier_type, rider_fee, rider_fee_status
+           from deliveries where order_id = $1 for update`,
+        [orderId],
+      );
+      const delivery = deliveryResult.rows[0]!;
+      let riderFeeNote = `Rider fee unchanged (₱${Number(delivery.rider_fee).toFixed(2)})`;
+      if (riderFee !== null) {
+        const sameAccepted =
+          delivery.rider_fee_status === "accepted" &&
+          roundMoney(Number(delivery.rider_fee)) === riderFee;
+        if (!sameAccepted) {
+          const courierFee = delivery.carrier_type === "courier";
+          await client.query(
+            `update deliveries set
+               rider_fee = $2,
+               rider_fee_status = $3,
+               rider_fee_proposed = null,
+               rider_fee_note = null,
+               rider_fee_accepted_at = case when $3 = 'accepted' then coalesce(rider_fee_accepted_at, now()) else null end
+             where order_id = $1`,
+            [orderId, riderFee, courierFee ? "accepted" : "pending"],
+          );
+          riderFeeNote = courierFee
+            ? `Courier fee ₱${riderFee.toFixed(2)}`
+            : `Rider fee ₱${riderFee.toFixed(2)} — waiting for rider acceptance`;
+        } else {
+          riderFeeNote = `Rider fee ₱${riderFee.toFixed(2)} accepted`;
+        }
+      }
       const recalc = await client.query<{ total: string; amount_paid: string }>(
         `select total, amount_paid from public.recalc_order_totals($1)`,
         [orderId],
@@ -697,14 +735,51 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
       await client.query(
         `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
          values ($1, 'delivery_fee_set', $2, $3, 'staff', $4)`,
-        [orderId, String(roundMoney(customerFee)), `Rider fee ₱${roundMoney(riderFee).toFixed(2)}`, session.userId],
+        [orderId, String(roundMoney(customerFee)), riderFeeNote, session.userId],
       );
     });
   } catch (error) {
     fail(back, dbErrorMessage(error, "Could not set the delivery fee."));
   }
   revalidatePath(back);
+  revalidatePath("/staff/dispatch");
   done(back, "Delivery fee set and totals recalculated.");
+}
+
+export async function approveRiderFeeAction(formData: FormData): Promise<void> {
+  const session = await requireOrderStaff();
+  const orderId = str(formData, "order_id");
+  const back = safeReturn(
+    str(formData, "return_to"),
+    orderId ? `/staff/orders/${orderId}` : "/staff/dispatch",
+  );
+  if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
+  let approvedFee = 0;
+  try {
+    approvedFee = await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId });
+      const orderResult = await client.query<{ branch_id: string }>(
+        `select branch_id from orders where id = $1`,
+        [orderId],
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      const result = await client.query<{ rider_fee: string }>(
+        `select rider_fee from public.staff_approve_rider_fee($1, $2)`,
+        [orderId, session.userId],
+      );
+      return Number(result.rows[0]?.rider_fee ?? 0);
+    });
+  } catch (error) {
+    fail(back, dbErrorMessage(error, "Could not approve the rider fee."));
+  }
+  revalidatePath(back);
+  revalidatePath(`/staff/orders/${orderId}`);
+  revalidatePath("/staff/dispatch");
+  done(back, `Rider fee ₱${approvedFee.toFixed(2)} approved.`);
 }
 
 export async function setDeliveryCarrierAction(formData: FormData): Promise<void> {
@@ -760,13 +835,13 @@ export async function setDeliveryCarrierAction(formData: FormData): Promise<void
       controlNo = result.rows[0]?.control_no ?? null;
     });
   } catch (error) {
-    fail(back, dbErrorMessage(error, "Could not assign the carrier."));
+    fail(back, dbErrorMessage(error, "Could not assign the courier."));
   }
   revalidatePath(back);
   revalidatePath(`/staff/orders/${orderId}`);
   revalidatePath("/staff/orders");
   revalidatePath("/staff/dispatch");
-  done(back, `Carrier assigned${controlNo ? ` · ${controlNo}` : ""}.`);
+  done(back, `Courier assigned${controlNo ? ` · ${controlNo}` : ""}.`);
 }
 
 export async function requestBalanceAction(formData: FormData): Promise<void> {

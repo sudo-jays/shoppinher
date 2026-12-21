@@ -42,6 +42,7 @@ export async function ReceiptPrint({
     total: string;
     amount_paid: string;
     balance: string;
+    rider_collect_due: string;
     tracking_token: string;
     branch_id: string;
     branch_code: string;
@@ -53,7 +54,8 @@ export async function ReceiptPrint({
     `select o.id, o.order_no, o.source, o.status, o.fulfillment_type,
             to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date, o.created_at,
             o.subtotal, o.discount_total, o.delivery_fee, o.delivery_fee_status,
-            o.other_charges, o.total, o.amount_paid, o.balance, o.tracking_token,
+            o.other_charges, o.total, o.amount_paid, o.balance, o.rider_collect_due,
+            o.tracking_token,
             o.branch_id, b.code as branch_code, c.full_name as buyer_name,
             ts.letter as slot_letter, ts.label as slot_label,
             sp.email as cashier_email
@@ -231,8 +233,15 @@ export async function ReceiptPrint({
           </p>
           <p>
             <span>Paid</span>
-            <span>{formatPeso(Number(order.amount_paid))}</span>
+            <span>
+              {formatPeso(Number(order.amount_paid) + Number(order.rider_collect_due))}
+            </span>
           </p>
+          {Number(order.rider_collect_due) > 0 ? (
+            <p className="doc-note">
+              Includes cash paid to rider {formatPeso(Number(order.rider_collect_due))}
+            </p>
+          ) : null}
           <p className="doc-total-row">
             <span>Balance</span>
             <span>{formatPeso(Number(order.balance))}</span>

@@ -18,6 +18,7 @@ const base: RiderPayoutCandidate = {
   riderPayStatus: "unpaid",
   controlNo: "DL-261221-001",
   riderFee: 60,
+  riderFeeStatus: "accepted",
 };
 
 describe("rider payout rules", () => {
@@ -32,6 +33,10 @@ describe("rider payout rules", () => {
     expect(riderPayoutBlockReason({ ...base, status: "out_for_delivery" })).toMatch(/delivered/);
     expect(riderPayoutBlockReason({ ...base, riderPayStatus: "paid" })).toMatch(/Already paid/);
     expect(riderPayoutBlockReason({ ...base, riderFee: -1 })).toMatch(/rider fee/);
+    expect(riderPayoutBlockReason({ ...base, riderFeeStatus: "pending" })).toMatch(/accept/);
+    expect(riderPayoutBlockReason({ ...base, riderFeeStatus: "change_requested" })).toMatch(
+      /accept/,
+    );
   });
 
   it("sums rider fees safely with centavo rounding", () => {

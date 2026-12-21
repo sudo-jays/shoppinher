@@ -10,7 +10,11 @@ import { deliveryAddressText, googleMapsUrl } from "@/lib/domain/delivery";
 import { formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { remittanceStatusLabel } from "@/lib/domain/rider";
-import { riderStartDeliveryAction } from "@/lib/rider/actions";
+import {
+  riderAcceptFeeAction,
+  riderRequestFeeChangeAction,
+  riderStartDeliveryAction,
+} from "@/lib/rider/actions";
 import { requireRider } from "@/lib/rider/session";
 import { MarkDeliveredForm } from "./delivery-actions";
 
@@ -50,6 +54,10 @@ interface DetailRow {
   lng: string | null;
   cod_amount: string;
   rider_fee: string;
+  rider_fee_status: string;
+  rider_fee_proposed: string | null;
+  rider_fee_note: string | null;
+  rider_fee_accepted_at: Date | string | null;
   rider_pay_status: string;
   collected_amount: string;
   delivered_at: Date | string | null;
@@ -77,7 +85,9 @@ export default async function RiderDeliveryDetailPage({
             b.code as branch_code,
             d.id as delivery_id, d.control_no, d.carrier_type, d.rider_id,
             d.status as delivery_status, d.address_line, d.barangay, d.municipality,
-            d.landmark, d.lat, d.lng, d.cod_amount, d.rider_fee, d.rider_pay_status,
+            d.landmark, d.lat, d.lng, d.cod_amount, d.rider_fee,
+            d.rider_fee_status, d.rider_fee_proposed, d.rider_fee_note,
+            d.rider_fee_accepted_at, d.rider_pay_status,
             d.collected_amount, d.delivered_at, d.received_by
        from orders o
        join deliveries d on d.order_id = o.id
@@ -147,6 +157,13 @@ export default async function RiderDeliveryDetailPage({
   const mapUrl = googleMapsUrl(detail.lat, detail.lng);
   const balance = Number(detail.balance);
   const collected = Number(detail.collected_amount);
+  const riderFee = Number(detail.rider_fee);
+  const feeProposed =
+    detail.rider_fee_proposed === null ? null : Number(detail.rider_fee_proposed);
+  const feeAccepted = detail.rider_fee_status === "accepted";
+  const feeChangeRequested = detail.rider_fee_status === "change_requested";
+  const canChangeFee = !["out_for_delivery", "delivered"].includes(detail.delivery_status) &&
+    !["completed", "cancelled", "expired"].includes(detail.order_status);
   const latestRemittance = remittancesResult.rows[0] ?? null;
   const waitingRemittance = latestRemittance?.status === "submitted";
 
@@ -266,10 +283,102 @@ export default async function RiderDeliveryDetailPage({
           </dd>
           <dt className="text-muted-foreground">Your rider fee</dt>
           <dd className="text-right font-semibold">
-            {formatPeso(Number(detail.rider_fee))} ·{" "}
+            {formatPeso(riderFee)} · {feeAccepted ? "accepted" : feeChangeRequested ? "change requested" : "pending"} ·{" "}
             {detail.rider_pay_status === "paid" ? "paid" : "unpaid"}
           </dd>
         </dl>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <h2 className="text-base font-semibold">Your rider fee</h2>
+        {feeAccepted ? (
+          <p className="rounded-xl border border-success/30 bg-success/5 px-3 py-2 text-sm font-medium text-success">
+            Rider fee {formatPeso(riderFee)} accepted
+            {detail.rider_fee_accepted_at
+              ? ` · ${formatManilaDateTime(detail.rider_fee_accepted_at)}`
+              : ""}
+            .
+          </p>
+        ) : feeChangeRequested ? (
+          <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p className="font-semibold">
+              You requested {formatPeso(feeProposed ?? riderFee)}. Waiting for staff approval.
+            </p>
+            <p className="text-xs">
+              Current staff fee: {formatPeso(riderFee)}. Pickup stays locked until staff approves
+              a fee.
+              {detail.rider_fee_note ? ` Note: ${detail.rider_fee_note}` : ""}
+            </p>
+          </div>
+        ) : riderFee > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Staff set your rider fee at <strong>{formatPeso(riderFee)}</strong>. Accept this fee or
+            request a change before picking up.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No rider fee has been set yet. Enter the fee you are requesting; staff will approve it
+            in dispatch before you can pick up.
+          </p>
+        )}
+
+        {canChangeFee && !feeAccepted ? (
+          <div className="flex flex-col gap-3 border-t border-border pt-3">
+            {riderFee > 0 && !feeChangeRequested ? (
+              <form action={riderAcceptFeeAction}>
+                <input type="hidden" name="order_id" value={detail.order_id} />
+                <button
+                  type="submit"
+                  className="min-h-12 w-full rounded-xl bg-primary px-4 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
+                >
+                  Accept rider fee {formatPeso(riderFee)}
+                </button>
+              </form>
+            ) : null}
+            <form action={riderRequestFeeChangeAction} className="flex flex-col gap-2">
+              <input type="hidden" name="order_id" value={detail.order_id} />
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                {feeChangeRequested || riderFee <= 0
+                  ? "Requested rider fee ₱"
+                  : "Or request a different fee ₱"}
+                <input
+                  name="proposed_fee"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  defaultValue={
+                    feeProposed !== null
+                      ? feeProposed
+                      : riderFee > 0
+                        ? riderFee
+                        : ""
+                  }
+                  required
+                  className="min-h-12 rounded-xl border border-input bg-background px-3 text-base text-foreground"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                Note for staff (optional)
+                <textarea
+                  name="note"
+                  rows={2}
+                  defaultValue={detail.rider_fee_note ?? ""}
+                  className="w-full rounded-xl border border-input bg-background px-3 py-2 text-base text-foreground"
+                />
+              </label>
+              <button
+                type="submit"
+                className="min-h-12 rounded-xl border border-border bg-background px-4 text-base font-semibold hover:bg-muted"
+              >
+                {feeChangeRequested ? "Update fee request" : "Request rider fee change"}
+              </button>
+            </form>
+          </div>
+        ) : canChangeFee && feeAccepted ? (
+          <p className="text-xs text-muted-foreground">
+            Rider fee is settled. Changing it later is handled by staff in dispatch.
+          </p>
+        ) : null}
       </section>
 
       {detail.order_status === "ready" ? (
@@ -282,6 +391,10 @@ export default async function RiderDeliveryDetailPage({
           {detail.delivery_fee_status !== "set" ? (
             <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
               Delivery fee is not set yet — ask staff before picking up.
+            </p>
+          ) : !feeAccepted ? (
+            <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
+              Accept your rider fee above before picking up this delivery.
             </p>
           ) : (
             <form action={riderStartDeliveryAction}>

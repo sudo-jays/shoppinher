@@ -46,20 +46,34 @@ export function orderBalance(total: number, amountPaid: number): number {
   return roundMoney(total - amountPaid);
 }
 
-export type PaymentStatus = "unpaid" | "partially_paid" | "paid" | "overpaid" | "refunded";
+export type PaymentStatus =
+  | "unpaid"
+  | "partially_paid"
+  | "paid"
+  | "overpaid"
+  | "refunded"
+  | "to_collect_from_rider";
 
-/** Derive payment status from verified payments (matches recalc_order_totals in SQL). */
+/**
+ * Derive payment status (matches recalc_order_totals in SQL).
+ * `riderCollectDue` is cash collected by a rider from the customer but not
+ * yet remitted/verified by the shop: customer is settled, shop must collect.
+ */
 export function derivePaymentStatus(
   total: number,
   verifiedPayments: number,
   verifiedRefunds: number,
+  riderCollectDue = 0,
 ): PaymentStatus {
   const paid = verifiedPayments - verifiedRefunds;
-  if (total > 0 && paid <= 0) {
+  const riderDue = Math.max(0, riderCollectDue);
+  const customerPaid = paid + riderDue;
+  if (riderDue > 0 && customerPaid >= total) return "to_collect_from_rider";
+  if (total > 0 && customerPaid <= 0) {
     return verifiedRefunds > 0 ? "refunded" : "unpaid";
   }
-  if (paid < total) return "partially_paid";
-  if (paid === total) return "paid";
+  if (customerPaid < total) return "partially_paid";
+  if (customerPaid === total) return "paid";
   return "overpaid";
 }
 

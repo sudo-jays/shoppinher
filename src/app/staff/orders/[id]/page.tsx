@@ -34,6 +34,7 @@ import {
 } from "@/lib/domain/statusGates";
 import { serverEnv } from "@/lib/env";
 import {
+  approveRiderFeeAction,
   confirmCashPaymentAction,
   recordPaymentAction,
   reassignOrderScheduleAction,
@@ -98,6 +99,7 @@ export default async function StaffOrderViewPage({
     total: string;
     amount_paid: string;
     balance: string;
+    rider_collect_due: string;
     min_payment_required: string;
     balance_requested_at: Date | string | null;
     payment_intent: PaymentIntent;
@@ -117,6 +119,9 @@ export default async function StaffOrderViewPage({
     delivery_control_no: string | null;
     delivery_status: string | null;
     delivery_rider_fee: string | null;
+    delivery_rider_fee_status: string | null;
+    delivery_rider_fee_proposed: string | null;
+    delivery_rider_fee_note: string | null;
     delivery_address_line: string | null;
     delivery_barangay: string | null;
     delivery_municipality: string | null;
@@ -144,7 +149,8 @@ export default async function StaffOrderViewPage({
             o.slot_id, o.shelf_no, o.tag_outdated, o.tracking_token, o.recipient_name,
             o.recipient_mobile, o.card_message, o.special_instructions, o.internal_notes,
             o.subtotal, o.discount_total, o.delivery_fee, o.delivery_fee_status,
-            o.other_charges, o.total, o.amount_paid, o.balance, o.min_payment_required,
+            o.other_charges, o.total, o.amount_paid, o.balance, o.rider_collect_due,
+            o.min_payment_required,
             o.balance_requested_at, o.payment_intent, o.payment_intent_at, o.created_at,
             b.code as branch_code, b.name as branch_name,
             ts.letter as slot_letter, ts.label as slot_label, ts.color_hex as slot_color,
@@ -152,6 +158,9 @@ export default async function StaffOrderViewPage({
             d.carrier_type as delivery_carrier_type, d.courier_name as delivery_courier_name,
             d.courier_ref as delivery_courier_ref, d.control_no as delivery_control_no,
             d.status as delivery_status, d.rider_fee as delivery_rider_fee,
+            d.rider_fee_status as delivery_rider_fee_status,
+            d.rider_fee_proposed as delivery_rider_fee_proposed,
+            d.rider_fee_note as delivery_rider_fee_note,
             d.address_line as delivery_address_line, d.barangay as delivery_barangay,
             d.municipality as delivery_municipality, d.landmark as delivery_landmark,
             d.id as delivery_id, d.rider_id as delivery_rider_id,
@@ -350,6 +359,7 @@ export default async function StaffOrderViewPage({
   }));
   const methods = methodsResult.rows;
   const balance = Number(order.balance);
+  const riderCollectDue = Number(order.rider_collect_due);
   const hasVerifiedPayments = payments.some((p) => p.status === "verified");
   const hasCarrier = Boolean(order.delivery_carrier_type);
   const deliveryCarrierLabel = order.delivery_carrier_type
@@ -369,6 +379,7 @@ export default async function StaffOrderViewPage({
           riderPayStatus: order.delivery_rider_pay_status ?? "unpaid",
           controlNo: order.delivery_control_no,
           riderFee: Number(order.delivery_rider_fee ?? 0),
+          riderFeeStatus: order.delivery_rider_fee_status,
         })
       : null;
   const canPayRider =
@@ -552,7 +563,7 @@ export default async function StaffOrderViewPage({
                       </p>
                     ) : null}
                     <p className="mt-1 text-muted-foreground">
-                      Carrier:{" "}
+                      Courier:{" "}
                       {hasCarrier
                         ? `${order.delivery_carrier_type} · ${deliveryCarrierLabel}${
                             order.delivery_control_no ? ` · ${order.delivery_control_no}` : ""
@@ -644,7 +655,7 @@ export default async function StaffOrderViewPage({
                       {status === "ready" && fulfillmentType === "pickup"
                         ? "Hand over the order once the balance is fully settled."
                         : status === "ready" && fulfillmentType === "delivery"
-                          ? "Dispatch after the delivery fee is set and a carrier is assigned. Any remaining balance is collected on delivery (COD)."
+                          ? "Dispatch after the delivery fee is set and a courier is assigned. Any remaining balance is collected on delivery (COD)."
                           : status === "out_for_delivery"
                             ? "Mark delivered when the recipient receives the order (collect COD if applicable), or return it to Ready if delivery failed."
                             : "Continue the order workflow."}
@@ -824,9 +835,17 @@ export default async function StaffOrderViewPage({
                   <dd className="border-t border-border pt-1 text-right font-semibold">
                     {formatPeso(Number(order.total))}
                   </dd>
-                  <dt className="text-muted-foreground">Paid</dt>
+                  <dt className="text-muted-foreground">Paid (verified)</dt>
                   <dd className="text-right">{formatPeso(Number(order.amount_paid))}</dd>
-                  <dt className="font-medium">Balance</dt>
+                  {riderCollectDue > 0 ? (
+                    <>
+                      <dt className="font-medium text-warning">To collect from rider</dt>
+                      <dd className="text-right font-semibold text-warning">
+                        {formatPeso(riderCollectDue)}
+                      </dd>
+                    </>
+                  ) : null}
+                  <dt className="font-medium">Customer balance</dt>
                   <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
                 </dl>
 
@@ -969,7 +988,7 @@ export default async function StaffOrderViewPage({
                     />
                   </label>
                   <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    Time slot (batch)
+                    Delivery / pickup time
                     <select
                       name="slot_id"
                       defaultValue={order.slot_id ?? ""}
@@ -978,7 +997,9 @@ export default async function StaffOrderViewPage({
                     >
                       {slotsResult.rows.map((slot) => (
                         <option key={slot.id} value={slot.id}>
-                          {slot.letter} · {slot.label}
+                          {slot.label.toLowerCase() === "open time"
+                            ? slot.label
+                            : `${slot.letter} · ${slot.label}`}
                         </option>
                       ))}
                     </select>
@@ -1038,13 +1059,18 @@ export default async function StaffOrderViewPage({
                           />
                         </label>
                         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-                          Rider fee ₱
+                          Rider fee ₱ (optional)
                           <input
                             name="rider_fee"
                             type="number"
                             min={0}
                             step="0.01"
-                            defaultValue={order.delivery_rider_fee ?? "0"}
+                            placeholder="Leave blank — rider can enter"
+                            defaultValue={
+                              Number(order.delivery_rider_fee ?? 0) > 0
+                                ? (order.delivery_rider_fee ?? "")
+                                : ""
+                            }
                             className="min-h-10 rounded-lg border border-input bg-background px-2 text-sm text-foreground"
                           />
                         </label>
@@ -1057,10 +1083,57 @@ export default async function StaffOrderViewPage({
                           </button>
                         </div>
                       </form>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Rider fee is a shop cost and never changes the customer total. Changing it
+                        resets it for the rider to accept.
+                      </p>
+                      {order.delivery_rider_fee_status === "change_requested" ? (
+                        <div className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs">
+                          <p className="font-semibold text-warning">
+                            Rider requested fee{" "}
+                            {formatPeso(Number(order.delivery_rider_fee_proposed ?? 0))}
+                          </p>
+                          <p className="mt-0.5 text-muted-foreground">
+                            Current staff fee {formatPeso(Number(order.delivery_rider_fee ?? 0))}
+                            {order.delivery_rider_fee_note
+                              ? ` · “${order.delivery_rider_fee_note}”`
+                              : ""}
+                            . Approve it below or enter a different fee above.
+                          </p>
+                          <form action={approveRiderFeeAction} className="mt-2">
+                            <input type="hidden" name="order_id" value={order.id} />
+                            <input
+                              type="hidden"
+                              name="return_to"
+                              value={`/staff/orders/${order.id}`}
+                            />
+                            <button
+                              type="submit"
+                              className="min-h-10 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary-hover"
+                            >
+                              Approve rider fee{" "}
+                              {formatPeso(Number(order.delivery_rider_fee_proposed ?? 0))}
+                            </button>
+                          </form>
+                        </div>
+                      ) : order.delivery_rider_fee_status === "accepted" ? (
+                        <p className="mt-2 rounded-xl border border-success/30 bg-success/5 px-3 py-2 text-xs font-medium text-success">
+                          Rider fee {formatPeso(Number(order.delivery_rider_fee ?? 0))} accepted.
+                        </p>
+                      ) : Number(order.delivery_rider_fee ?? 0) > 0 ? (
+                        <p className="mt-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2 text-xs font-medium text-warning">
+                          Rider fee {formatPeso(Number(order.delivery_rider_fee ?? 0))} — waiting for
+                          rider acceptance.
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          No rider fee set yet — the rider can enter/request a fee before pickup.
+                        </p>
+                      )}
                     </div>
 
                     <div>
-                      <h3 className="text-sm font-semibold">Carrier</h3>
+                      <h3 className="text-sm font-semibold">Courier</h3>
                       <p className="mt-1 text-xs text-muted-foreground">
                         Current:{" "}
                         {hasCarrier
@@ -1121,7 +1194,7 @@ export default async function StaffOrderViewPage({
                             type="submit"
                             className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted"
                           >
-                            Assign carrier
+                            Assign courier
                           </button>
                         </div>
                       </form>
@@ -1297,7 +1370,7 @@ export default async function StaffOrderViewPage({
                         )
                       ) : (
                         <p className="mt-2 text-xs text-muted-foreground">
-                          No delivery record yet — set the delivery fee or assign a carrier first.
+                          No delivery record yet — set the delivery fee or assign a courier first.
                         </p>
                       )}
                       {order.delivery_control_no ? (
