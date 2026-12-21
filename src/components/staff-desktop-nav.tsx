@@ -13,6 +13,7 @@ const ITEMS = [
   { href: "/staff/dispatch", label: "Dispatch", match: (p: string) => p.startsWith("/staff/dispatch"), sellOnly: true },
   { href: "/staff/payouts", label: "Rider payouts", match: (p: string) => p.startsWith("/staff/payouts"), sellOnly: true },
   { href: "/staff/payments", label: "Payments", match: (p: string) => p.startsWith("/staff/payments"), sellOnly: true },
+  { href: "/staff/cash", label: "Cash", match: (p: string) => p.startsWith("/staff/cash") },
   { href: "/staff/production", label: "Production", match: (p: string) => p.startsWith("/staff/production") },
   { href: "/staff/display", label: "Make display", match: (p: string) => p.startsWith("/staff/display") },
   { href: "/staff/transfers", label: "Transfers", match: (p: string) => p.startsWith("/staff/transfers"), transferOnly: true },

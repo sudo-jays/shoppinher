@@ -1,6 +1,7 @@
 import "server-only";
 
 import { query } from "@/lib/db/server";
+import { getManilaToday } from "@/lib/db/manila";
 import { marginPercent, roundMoney } from "@/lib/domain/costing";
 import { computeProfitMetrics, averageOrderValue } from "@/lib/domain/reports";
 
@@ -118,12 +119,7 @@ export interface ReportOrderRow {
   riderFees: number;
 }
 
-export async function getManilaToday(): Promise<string> {
-  const result = await query<{ today: string }>(
-    `select to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') as today`,
-  );
-  return result.rows[0]?.today ?? new Date().toISOString().slice(0, 10);
-}
+export { getManilaToday };
 
 const COMPLETED_ORDER_SCOPE = `o.status = 'completed'
   and o.completed_at >= ($1::date::timestamp at time zone 'Asia/Manila')

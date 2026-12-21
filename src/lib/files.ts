@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { serverEnv } from "@/lib/env";
@@ -65,6 +65,17 @@ export async function saveUploadedImage(file: File, folder: string): Promise<str
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(/*turbopackIgnore: true*/ target, buffer);
   return relativePath;
+}
+
+/** Remove a stored file (used to clean up when the DB transaction fails). */
+export async function deleteStoredFile(relativePath: string): Promise<void> {
+  const target = safeResolve(relativePath);
+  if (!target) return;
+  try {
+    await unlink(/*turbopackIgnore: true*/ target);
+  } catch {
+    // Best-effort cleanup.
+  }
 }
 
 /** Read a stored file safely (path-traversal protected). */

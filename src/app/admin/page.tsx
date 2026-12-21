@@ -1,5 +1,6 @@
 import Link from "next/link";
 import {
+  AlertTriangle,
   BarChart3,
   Boxes,
   Package,
@@ -13,6 +14,7 @@ import {
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdminPortal, requireWorkingBranch } from "@/lib/auth/session";
+import { query } from "@/lib/db/server";
 import { canManageMaterials, canViewAudit } from "@/lib/domain/access";
 
 export const instant = false;
@@ -22,6 +24,21 @@ export default async function AdminHomePage() {
   const { branch } = await requireWorkingBranch();
   const isOwner = canViewAudit(staff.roles);
   const isMaterials = canManageMaterials(staff.roles);
+
+  const ownerBranchIds = staff.branches.filter((b) => b.isActive).map((b) => b.id);
+  const overdueAdvancesResult =
+    isOwner && ownerBranchIds.length > 0
+      ? await query<{ count: string }>(
+          `select count(*) as count
+           from cash_advances
+           where status = 'recorded'
+             and reverses_id is null
+             and created_at < now() - interval '24 hours'
+             and branch_id = any($1::uuid[])`,
+          [ownerBranchIds],
+        )
+      : { rows: [{ count: "0" }] };
+  const overdueAdvances = Number(overdueAdvancesResult.rows[0]?.count ?? 0);
 
   const modules = [
     {
@@ -96,6 +113,24 @@ export default async function AdminHomePage() {
           .
         </p>
       </div>
+
+      {overdueAdvances > 0 ? (
+        <Link
+          href="/staff/cash"
+          className="flex items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive shadow-sm transition-colors hover:bg-destructive/10"
+        >
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0">
+            <span className="block font-semibold">
+              {overdueAdvances} cash advance{overdueAdvances === 1 ? "" : "s"} unacknowledged
+              for more than 24 hours
+            </span>
+            <span className="block text-xs">
+              Open the cash drawer page (switch working branch if needed) to review and follow up.
+            </span>
+          </span>
+        </Link>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {modules.map((module) => {

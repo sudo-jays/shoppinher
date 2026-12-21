@@ -3,6 +3,7 @@ import {
   Banknote,
   ClipboardCheck,
   ClipboardList,
+  HandCoins,
   Package,
   ScanLine,
   Settings,
@@ -81,6 +82,14 @@ export default async function StaffHomePage() {
           },
         ]
       : []),
+    {
+      href: "/staff/cash",
+      label: isOrders ? "Cash drawer" : "My advances",
+      description: isOrders
+        ? "Open/close, expenses & cash advances"
+        : "Acknowledge advances & see your balance",
+      icon: HandCoins,
+    },
     {
       href: "/staff/production",
       label: "Production",

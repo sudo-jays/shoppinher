@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardList, Home, Package, ScanLine, ShoppingBag } from "lucide-react";
+import { ClipboardList, HandCoins, Home, Package, ScanLine, ShoppingBag } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -41,6 +41,12 @@ export function PortalBottomNav({ canSell }: { canSell: boolean }) {
           },
         ]
       : []),
+    {
+      href: "/staff/cash",
+      label: canSell ? "Cash" : "Advances",
+      icon: HandCoins,
+      match: (p) => p.startsWith("/staff/cash"),
+    },
     {
       href: "/staff/production",
       label: "Produce",
