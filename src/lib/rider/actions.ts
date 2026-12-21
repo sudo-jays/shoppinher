@@ -155,7 +155,7 @@ export async function setupRiderPinAction(
   }
 
   await createRiderSession(riderId);
-  redirect("/rider/home?notice=PIN created — welcome!");
+  redirect(withParam("/rider/home", "notice", "PIN created — welcome!"));
 }
 
 export async function riderLoginAction(
