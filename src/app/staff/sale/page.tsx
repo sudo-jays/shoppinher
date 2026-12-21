@@ -16,7 +16,10 @@ export default async function StaffSalePage({
   const { staff, branch } = await requireWorkingBranch();
   if (!hasAdminAccess(staff.roles)) redirect("/staff");
   const params = await searchParams;
-  const [data, capacity] = await Promise.all([loadSaleData(), loadCapacityMap(branch.id)]);
+  const [data, capacity] = await Promise.all([
+    loadSaleData(branch.id),
+    loadCapacityMap(branch.id),
+  ]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -30,6 +33,7 @@ export default async function StaffSalePage({
         layout="mobile"
         branchId={branch.id}
         variants={data.variants}
+        stockUnits={data.stockUnits}
         slots={data.slots}
         methods={data.methods}
         today={data.today}

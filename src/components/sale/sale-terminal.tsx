@@ -22,6 +22,7 @@ import type {
   SaleLookupResult,
   SalePaymentMethodOption,
   SaleSlotOption,
+  SaleStockUnitOption,
   SaleVariantOption,
 } from "@/lib/pos/types";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ interface CartItem {
   variantId: string;
   unitId: string | null;
   unitCode: string | null;
+  labelCode: string | null;
   sku: string;
   productName: string;
   variantName: string;
@@ -46,6 +48,7 @@ export function SaleTerminal({
   layout,
   branchId,
   variants,
+  stockUnits,
   slots,
   methods,
   today,
@@ -55,6 +58,7 @@ export function SaleTerminal({
   layout: "mobile" | "desktop";
   branchId: string;
   variants: SaleVariantOption[];
+  stockUnits: SaleStockUnitOption[];
   slots: SaleSlotOption[];
   methods: SalePaymentMethodOption[];
   today: string;
@@ -107,6 +111,7 @@ export function SaleTerminal({
             variantId: item.variantId,
             unitId: item.unitId,
             unitCode: item.unitCode,
+            labelCode: item.labelCode ?? null,
             sku: item.sku,
             productName: item.productName,
             variantName: item.variantName,
@@ -139,6 +144,7 @@ export function SaleTerminal({
           variantId: item.variantId,
           unitId: null,
           unitCode: null,
+          labelCode: null,
           sku: item.sku,
           productName: item.productName,
           variantName: item.variantName,
@@ -223,22 +229,37 @@ export function SaleTerminal({
         )
       : null;
 
+  const matchesQuery = (query: string, values: (string | null | undefined)[]) =>
+    values.some((text) => (text ?? "").toLowerCase().includes(query));
+  const variantMatches = (variant: SaleVariantOption, query: string) =>
+    matchesQuery(query, [variant.productName, variant.name, variant.sku]) ||
+    stockUnits.some(
+      (unit) =>
+        unit.variantId === variant.id &&
+        matchesQuery(query, [unit.unitCode, unit.labelCode]),
+    );
+  const stockUnitMatches = (unit: SaleStockUnitOption, query: string) =>
+    matchesQuery(query, [
+      unit.unitCode,
+      unit.labelCode,
+      unit.sku,
+      unit.productName,
+      unit.variantName,
+    ]);
   const searchQuery = search.trim().toLowerCase();
   const filteredVariants = searchQuery
-    ? variants.filter((variant) =>
-        [variant.productName, variant.name, variant.sku].some((text) =>
-          text.toLowerCase().includes(searchQuery),
-        ),
-      )
+    ? variants.filter((variant) => variantMatches(variant, searchQuery))
+    : [];
+  const filteredStockUnits = searchQuery
+    ? stockUnits.filter((unit) => stockUnitMatches(unit, searchQuery))
     : [];
   const dialogQuery = dialogSearch.trim().toLowerCase();
   const dialogVariants = dialogQuery
-    ? variants.filter((variant) =>
-        [variant.productName, variant.name, variant.sku].some((text) =>
-          text.toLowerCase().includes(dialogQuery),
-        ),
-      )
+    ? variants.filter((variant) => variantMatches(variant, dialogQuery))
     : variants;
+  const dialogStockUnits = dialogQuery
+    ? stockUnits.filter((unit) => stockUnitMatches(unit, dialogQuery))
+    : [];
 
   useEffect(() => {
     if (!allOpen) return;
@@ -249,7 +270,65 @@ export function SaleTerminal({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [allOpen]);
 
+  function addStockUnit(unit: SaleStockUnitOption) {
+    if (cart.some((line) => line.unitId === unit.unitId)) {
+      setError(`Unit ${unit.labelCode ?? unit.unitCode} is already in the cart.`);
+      return;
+    }
+    setError(null);
+    addLookupItem({
+      kind: "unit",
+      variantId: unit.variantId,
+      unitId: unit.unitId,
+      unitCode: unit.unitCode,
+      labelCode: unit.labelCode,
+      sku: unit.sku,
+      productName: unit.productName,
+      variantName: unit.variantName,
+      price: unit.price,
+      isAddon: false,
+    });
+    setAmountTouched(false);
+  }
+
   function addVariant(variant: SaleVariantOption) {
+    setError(null);
+    if (variant.isAddon) {
+      if (variant.availableCount <= 0) {
+        setError(
+          `No counted stock on hand for ${variant.productName} — ${variant.name}.`,
+        );
+        return;
+      }
+      addLookupItem({
+        kind: "variant",
+        variantId: variant.id,
+        unitId: null,
+        unitCode: null,
+        sku: variant.sku,
+        productName: variant.productName,
+        variantName: variant.name,
+        price: variant.price,
+        isAddon: true,
+      });
+      setAmountTouched(false);
+      return;
+    }
+    const availableUnit = stockUnits.find(
+      (unit) =>
+        unit.variantId === variant.id &&
+        !cart.some((line) => line.unitId === unit.unitId),
+    );
+    if (availableUnit) {
+      addStockUnit(availableUnit);
+      return;
+    }
+    if (variant.availableCount > 0) {
+      setError(
+        `All available stock units for ${variant.productName} — ${variant.name} are already in the cart.`,
+      );
+      return;
+    }
     addLookupItem({
       kind: "variant",
       variantId: variant.id,
@@ -259,7 +338,7 @@ export function SaleTerminal({
       productName: variant.productName,
       variantName: variant.name,
       price: variant.price,
-      isAddon: variant.isAddon,
+      isAddon: false,
     });
     setAmountTouched(false);
   }
@@ -492,15 +571,15 @@ export function SaleTerminal({
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search products or SKU…"
+              placeholder="Search product, SKU, PU code or SL label…"
               className="min-h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-sm"
             />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               {searchQuery
-                ? `${filteredVariants.length} match${filteredVariants.length === 1 ? "" : "es"}`
-                : "Type a product name or SKU to see matches, or browse all products."}
+                ? `${filteredVariants.length} product match${filteredVariants.length === 1 ? "" : "es"} · ${filteredStockUnits.length} stock unit${filteredStockUnits.length === 1 ? "" : "s"}`
+                : "Type a product name, SKU, PU code or SL label to see matches, or browse all products."}
             </p>
             <button
               type="button"
@@ -525,19 +604,41 @@ export function SaleTerminal({
                 No products match “{search.trim()}”. Try another name or SKU.
               </p>
             ) : (
-              <div
-                className={cn(
-                  "mt-3 grid gap-2",
-                  layout === "desktop" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1 sm:grid-cols-2",
-                )}
-              >
-                {filteredVariants.map((variant) => (
-                  <ProductPickButton
-                    key={variant.id}
-                    variant={variant}
-                    onPick={() => addVariant(variant)}
-                  />
-                ))}
+              <div className="mt-3 flex flex-col gap-3">
+                {filteredStockUnits.length > 0 ? (
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Matching available stock ({filteredStockUnits.length})
+                    </p>
+                    <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                      {filteredStockUnits.map((unit) => (
+                        <StockUnitPickButton
+                          key={unit.unitId}
+                          unit={unit}
+                          onPick={() => addStockUnit(unit)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {filteredVariants.length > 0 ? (
+                  <div
+                    className={cn(
+                      "grid gap-2",
+                      layout === "desktop"
+                        ? "sm:grid-cols-2 xl:grid-cols-3"
+                        : "grid-cols-1 sm:grid-cols-2",
+                    )}
+                  >
+                    {filteredVariants.map((variant) => (
+                      <ProductPickButton
+                        key={variant.id}
+                        variant={variant}
+                        onPick={() => addVariant(variant)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             )
           ) : null}
@@ -578,28 +679,51 @@ export function SaleTerminal({
                   value={dialogSearch}
                   onChange={(event) => setDialogSearch(event.target.value)}
                   autoFocus
-                  placeholder="Search products or SKU…"
+                  placeholder="Search product, SKU, PU code or SL label…"
                   className="min-h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-base"
                 />
               </div>
             </div>
             <div className="overflow-y-auto p-3">
-              {dialogVariants.length === 0 ? (
+              {dialogVariants.length === 0 && dialogStockUnits.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  No products match your search.
+                  No products or stock codes match your search.
                 </p>
               ) : (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {dialogVariants.map((variant) => (
-                    <ProductPickButton
-                      key={variant.id}
-                      variant={variant}
-                      onPick={() => {
-                        addVariant(variant);
-                        setAllOpen(false);
-                      }}
-                    />
-                  ))}
+                <div className="flex flex-col gap-4">
+                  {dialogStockUnits.length > 0 ? (
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Matching available stock ({dialogStockUnits.length})
+                      </p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {dialogStockUnits.map((unit) => (
+                          <StockUnitPickButton
+                            key={unit.unitId}
+                            unit={unit}
+                            onPick={() => {
+                              addStockUnit(unit);
+                              setAllOpen(false);
+                            }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {dialogVariants.length > 0 ? (
+                    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {dialogVariants.map((variant) => (
+                        <ProductPickButton
+                          key={variant.id}
+                          variant={variant}
+                          onPick={() => {
+                            addVariant(variant);
+                            setAllOpen(false);
+                          }}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               )}
             </div>
@@ -630,7 +754,13 @@ export function SaleTerminal({
                         </p>
                         <p className="font-mono text-[11px] text-muted-foreground">
                           {line.sku}
-                          {line.unitCode ? ` · unit ${line.unitCode}` : ""}
+                          {line.unitCode
+                            ? ` · unit ${
+                                line.labelCode
+                                  ? `${line.labelCode} (${line.unitCode})`
+                                  : line.unitCode
+                              }`
+                            : ""}
                         </p>
                       </div>
                       <button
@@ -1010,6 +1140,9 @@ function ProductPickButton({
   variant: SaleVariantOption;
   onPick: () => void;
 }) {
+  const stockLabel = variant.isAddon
+    ? `${variant.availableCount} on hand`
+    : `${variant.availableCount} in stock`;
   return (
     <button
       type="button"
@@ -1024,8 +1157,45 @@ function ProductPickButton({
           {variant.sku}
           {variant.isAddon ? " · add-on" : ""}
         </span>
+        <span
+          className={cn(
+            "mt-0.5 block text-[11px] font-medium",
+            variant.availableCount > 0 ? "text-success" : "text-muted-foreground",
+          )}
+        >
+          {stockLabel}
+        </span>
       </span>
       <span className="whitespace-nowrap text-sm font-semibold">{formatPeso(variant.price)}</span>
+    </button>
+  );
+}
+
+function StockUnitPickButton({
+  unit,
+  onPick,
+}: {
+  unit: SaleStockUnitOption;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="flex min-h-14 items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-secondary active:bg-secondary"
+    >
+      <span className="min-w-0">
+        <span className="block font-mono text-xs font-semibold text-brand-plum-strong">
+          {unit.labelCode ?? unit.unitCode}
+          {unit.labelCode ? (
+            <span className="ml-1 font-normal text-muted-foreground">({unit.unitCode})</span>
+          ) : null}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {unit.productName} — {unit.variantName} · {unit.sku}
+        </span>
+      </span>
+      <span className="whitespace-nowrap text-sm font-semibold">{formatPeso(unit.price)}</span>
     </button>
   );
 }

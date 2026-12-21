@@ -6,6 +6,19 @@ export interface SaleVariantOption {
   categoryCode: string;
   price: number;
   isAddon: boolean;
+  /** In-stock serialized units, or counted on-hand for add-ons, at the working branch. */
+  availableCount: number;
+}
+
+export interface SaleStockUnitOption {
+  unitId: string;
+  unitCode: string;
+  labelCode: string | null;
+  variantId: string;
+  sku: string;
+  productName: string;
+  variantName: string;
+  price: number;
 }
 
 export interface SaleSlotOption {
@@ -28,6 +41,7 @@ export type SaleLookupResult =
         variantId: string;
         unitId: string | null;
         unitCode: string | null;
+        labelCode?: string | null;
         sku: string;
         productName: string;
         variantName: string;

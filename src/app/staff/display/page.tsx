@@ -78,6 +78,38 @@ export default async function MakeDisplayPage({
   });
 
   const addons = inventory.variants.filter((variant) => variant.isAddon);
+  const qRaw = firstParam(params.q).trim();
+  const q = qRaw.toLowerCase();
+  const matches = (text: string | null | undefined) =>
+    !q || (text ?? "").toLowerCase().includes(q);
+  const matchedUnits = q
+    ? inventory.availableUnits.filter((unit) =>
+        [unit.unitCode, unit.labelCode, unit.productName, unit.variantName, unit.sku].some(
+          matches,
+        ),
+      )
+    : inventory.availableUnits;
+  const matchedVariantIds = new Set(matchedUnits.map((unit) => unit.variantId));
+  const visibleVariants = q
+    ? inventory.variants.filter(
+        (variant) =>
+          [variant.productName, variant.variantName, variant.sku].some(matches) ||
+          matchedVariantIds.has(variant.variantId),
+      )
+    : inventory.variants;
+  const visibleRecent = q
+    ? inventory.recentUnits.filter((unit) =>
+        [unit.unitCode, unit.labelCode, unit.productName, unit.variantName, unit.sku].some(
+          matches,
+        ),
+      )
+    : inventory.recentUnits;
+  const unitsByVariant = new Map<string, typeof matchedUnits>();
+  for (const unit of matchedUnits) {
+    const list = unitsByVariant.get(unit.variantId) ?? [];
+    list.push(unit);
+    unitsByVariant.set(unit.variantId, list);
+  }
   const canManageLabels =
     canManageCatalog(staff.roles) || canManageMaterials(staff.roles);
 
@@ -115,6 +147,42 @@ export default async function MakeDisplayPage({
       </div>
 
       <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
+
+      <Card className="min-w-0">
+        <CardContent className="p-3">
+          <form
+            method="get"
+            action="/staff/display"
+            className="flex min-w-0 flex-wrap items-center gap-2"
+          >
+            <input
+              name="q"
+              defaultValue={qRaw}
+              placeholder="Search product, SKU, PU code or SL label…"
+              className={`${FIELD} min-w-0 flex-1`}
+            />
+            <button
+              type="submit"
+              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary-hover"
+            >
+              Search stock
+            </button>
+            {qRaw ? (
+              <Link
+                href="/staff/display"
+                className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3.5 text-sm font-semibold hover:bg-secondary"
+              >
+                Clear
+              </Link>
+            ) : null}
+          </form>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {qRaw
+              ? `${visibleVariants.length} product variant(s) and ${matchedUnits.length} available unit(s) match "${qRaw}".`
+              : "Each display bouquet piece is one serialized stock unit with its own PU code and optional SL label. Counted add-ons are tracked by quantity."}
+          </p>
+        </CardContent>
+      </Card>
 
       <section className="grid min-w-0 gap-3 grid-cols-2 lg:grid-cols-4">
         <Card className="min-w-0">
@@ -326,20 +394,25 @@ export default async function MakeDisplayPage({
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle className="text-base">
-            Stock by product ({inventory.variants.length} variants)
+            Stock by product ({visibleVariants.length} variant{visibleVariants.length === 1 ? "" : "s"})
           </CardTitle>
           <CardDescription>
-            How many products you made and how many are still available at {branch.code}.
+            What is available now at {branch.code}: product/variant SKU, quantity, and every
+            available unit code for serialized display pieces.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {inventory.variants.length === 0 ? (
+          {visibleVariants.length === 0 ? (
             <p className="rounded-2xl border border-border bg-background p-4 text-sm text-muted-foreground">
-              No active products in the Catalog yet.
+              {qRaw
+                ? `No products or stock codes match "${qRaw}".`
+                : "No active products in the Catalog yet."}
             </p>
           ) : (
             <ul className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {inventory.variants.map((variant) => (
+              {visibleVariants.map((variant) => {
+                const variantUnits = unitsByVariant.get(variant.variantId) ?? [];
+                return (
                 <li
                   key={variant.variantId}
                   className="min-w-0 rounded-2xl border border-border bg-background p-3.5 text-sm"
@@ -360,9 +433,37 @@ export default async function MakeDisplayPage({
                       {variant.countedOnHand} on hand
                     </p>
                   ) : (
-                    <p className="mt-2 font-heading text-lg font-semibold">
-                      {variant.inStockUnits} in stock
-                    </p>
+                    <>
+                      <p className="mt-2 font-heading text-lg font-semibold">
+                        {variant.inStockUnits} in stock
+                      </p>
+                      {variantUnits.length > 0 ? (
+                        <div className="mt-2">
+                          <p className="text-xs font-medium text-muted-foreground">
+                            Available unit codes ({variantUnits.length})
+                          </p>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {variantUnits.map((unit) => (
+                              <a
+                                key={unit.id}
+                                href={`/q/${encodeURIComponent(unit.unitCode)}`}
+                                title={`PU ${unit.unitCode}`}
+                                className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-border bg-card px-2.5 font-mono text-[11px] font-semibold text-brand-plum hover:bg-secondary"
+                              >
+                                {unit.labelCode ?? unit.unitCode}
+                                {unit.labelCode ? (
+                                  <span className="text-[10px] font-normal text-muted-foreground">
+                                    {unit.unitCode}
+                                  </span>
+                                ) : null}
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      ) : variant.inStockUnits === 0 ? (
+                        <p className="mt-1 text-xs text-muted-foreground">No available units</p>
+                      ) : null}
+                    </>
                   )}
                   <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
                     <div className="flex justify-between gap-2">
@@ -388,7 +489,8 @@ export default async function MakeDisplayPage({
                     Price {formatPeso(variant.price)} · cost {formatPeso(variant.unitCost)}
                   </p>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </CardContent>
@@ -397,21 +499,24 @@ export default async function MakeDisplayPage({
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle className="text-base">
-            Recent units ({inventory.recentUnits.length})
+            Recent production units ({visibleRecent.length})
           </CardTitle>
           <CardDescription>
-            Latest serialized display pieces produced at {branch.code}, including their PU/assigned
-            SL label codes.
+            Each row is one physical display item made at {branch.code}: <span className="font-mono">PU-…</span>{" "}
+            is its permanent unit code; an <span className="font-mono">SL-…</span> badge is a
+            pre-printed generic label attached to that same piece.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {inventory.recentUnits.length === 0 ? (
+          {visibleRecent.length === 0 ? (
             <p className="rounded-2xl border border-border bg-background p-4 text-sm text-muted-foreground">
-              No display units produced at this branch yet.
+              {qRaw
+                ? `No production units match "${qRaw}".`
+                : "No display units produced at this branch yet."}
             </p>
           ) : (
             <ul className="flex min-w-0 flex-col gap-2">
-              {inventory.recentUnits.map((unit) => (
+              {visibleRecent.map((unit) => (
                 <li
                   key={unit.id}
                   className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-2xl border border-border bg-background px-3.5 py-2.5 text-sm"
@@ -435,14 +540,12 @@ export default async function MakeDisplayPage({
                       {unit.producedByName ?? "staff"} · {formatPeso(Number(unit.unitCost))}
                     </p>
                   </div>
-                  {unit.status === "in_stock" ? (
-                    <Link
-                      href={`/q/${encodeURIComponent(unit.unitCode)}`}
-                      className="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-brand-plum hover:bg-secondary"
-                    >
-                      Open unit
-                    </Link>
-                  ) : null}
+                  <a
+                    href={`/q/${encodeURIComponent(unit.unitCode)}`}
+                    className="inline-flex min-h-10 shrink-0 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold text-brand-plum hover:bg-secondary"
+                  >
+                    {unit.status === "in_stock" ? "Open unit" : "View unit"}
+                  </a>
                 </li>
               ))}
             </ul>

@@ -115,6 +115,7 @@ export async function lookupSaleCodeAction(
       const unitResult = await query<{
         id: string;
         unit_code: string;
+        label_code: string | null;
         status: string;
         branch_id: string;
         variant_id: string;
@@ -124,11 +125,14 @@ export async function lookupSaleCodeAction(
         price: string;
         is_addon: boolean;
       }>(
-        `select pu.id, pu.unit_code, pu.status, pu.branch_id, v.id as variant_id,
-                v.sku, v.name as variant_name, p.name as product_name, v.price, p.is_addon
+        `select pu.id, pu.unit_code, sl.code as label_code, pu.status, pu.branch_id,
+                v.id as variant_id, v.sku, v.name as variant_name,
+                p.name as product_name, v.price, p.is_addon
          from product_units pu
          join product_variants v on v.id = pu.variant_id
          join products p on p.id = v.product_id
+         left join sku_labels sl
+           on sl.product_unit_id = pu.id and sl.status = 'assigned'
          where pu.id = $1`,
         [unitLookupId],
       );
@@ -148,6 +152,7 @@ export async function lookupSaleCodeAction(
           variantId: unit.variant_id,
           unitId: unit.id,
           unitCode: unit.unit_code,
+          labelCode: unit.label_code,
           sku: unit.sku,
           productName: unit.product_name,
           variantName: unit.variant_name,

@@ -257,6 +257,7 @@ export interface RecentProductionUnit {
   id: string;
   unitCode: string;
   labelCode: string | null;
+  variantId: string;
   productName: string;
   variantName: string;
   sku: string;
@@ -266,9 +267,22 @@ export interface RecentProductionUnit {
   producedByName: string | null;
 }
 
+export interface AvailableStockUnit {
+  id: string;
+  unitCode: string;
+  labelCode: string | null;
+  variantId: string;
+  productName: string;
+  variantName: string;
+  sku: string;
+  unitCost: string;
+  producedAt: Date | string;
+}
+
 export interface ProductionInventoryData {
   variants: ProductionVariantStock[];
   recentUnits: RecentProductionUnit[];
+  availableUnits: AvailableStockUnit[];
   unassignedLabelCount: number;
   totals: {
     inStockUnits: number;
@@ -281,7 +295,7 @@ export interface ProductionInventoryData {
 export async function loadProductionInventory(
   branchId: string,
 ): Promise<ProductionInventoryData> {
-  const [variantsResult, recentResult, labelResult] = await Promise.all([
+  const [variantsResult, recentResult, availableResult, labelResult] = await Promise.all([
     query<{
       variant_id: string;
       product_id: string;
@@ -348,6 +362,7 @@ export async function loadProductionInventory(
     query<RecentProductionUnit>(
       `select pu.id, pu.unit_code,
               sl.code as label_code,
+              v.id as variant_id,
               p.name as product_name, v.name as variant_name, v.sku,
               pu.status, pu.unit_cost, pu.produced_at,
               sp.full_name as produced_by_name
@@ -360,6 +375,20 @@ export async function loadProductionInventory(
        where pu.branch_id = $1
        order by pu.produced_at desc, pu.created_at desc
        limit 30`,
+      [branchId],
+    ),
+    query<AvailableStockUnit>(
+      `select pu.id, pu.unit_code, sl.code as label_code, v.id as variant_id,
+              p.name as product_name, v.name as variant_name, v.sku,
+              pu.unit_cost, pu.produced_at
+       from product_units pu
+       join product_variants v on v.id = pu.variant_id
+       join products p on p.id = v.product_id
+       join categories c on c.id = p.category_id
+       left join sku_labels sl
+         on sl.product_unit_id = pu.id and sl.status = 'assigned'
+       where pu.branch_id = $1 and pu.status = 'in_stock'
+       order by c.sort_order, p.name, v.sort_order, v.variant_no, pu.unit_code`,
       [branchId],
     ),
     query<{ count: number }>(
@@ -389,6 +418,7 @@ export async function loadProductionInventory(
   return {
     variants,
     recentUnits: recentResult.rows,
+    availableUnits: availableResult.rows,
     unassignedLabelCount: labelResult.rows[0]?.count ?? 0,
     totals: {
       inStockUnits: variants
