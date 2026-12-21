@@ -6,9 +6,13 @@ import { redirect } from "next/navigation";
 
 import { canManageMaterials } from "@/lib/domain/access";
 import { extractScanCode } from "@/lib/domain/codes";
+import { isValidIsoDate } from "@/lib/domain/format";
 import { withTransaction } from "@/lib/db/server";
 import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
 import { getSession } from "@/lib/auth/session";
+import { deleteStoredFile, saveUploadedImage } from "@/lib/files";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function str(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -46,6 +50,8 @@ export async function createMaterialAction(formData: FormData): Promise<void> {
   const unitsPerPurchase = num(formData, "units_per_purchase", 1);
   const unitCost = num(formData, "unit_cost", 0);
   const reorderLevel = num(formData, "reorder_level", 0);
+  const supplierIdRaw = str(formData, "supplier_id");
+  const supplierId = supplierIdRaw || null;
 
   if (!name) fail(back, "Material name is required.");
   if (!categoryId) fail(back, "Choose a material category.");
@@ -59,6 +65,7 @@ export async function createMaterialAction(formData: FormData): Promise<void> {
   if (reorderLevel === null || Number.isNaN(reorderLevel) || reorderLevel < 0) {
     fail(back, "Reorder level must be 0 or more.");
   }
+  if (supplierId && !UUID_RE.test(supplierId)) fail(back, "Choose a valid supplier.");
 
   try {
     await withTransaction(async (client) => {
@@ -66,8 +73,8 @@ export async function createMaterialAction(formData: FormData): Promise<void> {
       await client.query(
         `insert into materials (
            category_id, name, stock_unit, purchase_unit, units_per_purchase,
-           unit_cost, reorder_level, is_perishable, is_active, created_by
-         ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+           unit_cost, reorder_level, is_perishable, supplier_id, is_active, created_by
+         ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [
           categoryId,
           name,
@@ -77,6 +84,7 @@ export async function createMaterialAction(formData: FormData): Promise<void> {
           unitCost,
           reorderLevel,
           formData.get("is_perishable") === "on",
+          supplierId,
           formData.get("is_active") === "on",
           session.userId,
         ],
@@ -101,6 +109,8 @@ export async function updateMaterialAction(formData: FormData): Promise<void> {
   const unitsPerPurchase = num(formData, "units_per_purchase", 1);
   const unitCost = num(formData, "unit_cost", 0);
   const reorderLevel = num(formData, "reorder_level", 0);
+  const supplierIdRaw = str(formData, "supplier_id");
+  const supplierId = supplierIdRaw || null;
 
   if (!name) fail(back, "Material name is required.");
   if (!categoryId) fail(back, "Choose a material category.");
@@ -114,6 +124,7 @@ export async function updateMaterialAction(formData: FormData): Promise<void> {
   if (reorderLevel === null || Number.isNaN(reorderLevel) || reorderLevel < 0) {
     fail(back, "Reorder level must be 0 or more.");
   }
+  if (supplierId && !UUID_RE.test(supplierId)) fail(back, "Choose a valid supplier.");
 
   try {
     await withTransaction(async (client) => {
@@ -122,7 +133,7 @@ export async function updateMaterialAction(formData: FormData): Promise<void> {
         `update materials set
            category_id = $2, name = $3, stock_unit = $4, purchase_unit = $5,
            units_per_purchase = $6, unit_cost = $7, reorder_level = $8,
-           is_perishable = $9, is_active = $10
+           is_perishable = $9, supplier_id = $10, is_active = $11
          where id = $1`,
         [
           id,
@@ -134,6 +145,7 @@ export async function updateMaterialAction(formData: FormData): Promise<void> {
           unitCost,
           reorderLevel,
           formData.get("is_perishable") === "on",
+          supplierId,
           formData.get("is_active") === "on",
         ],
       );
@@ -493,4 +505,172 @@ export async function receiveTransferAction(formData: FormData): Promise<void> {
   revalidatePath(back);
   revalidatePath("/staff/transfers");
   done(back, "Transfer received.");
+}
+
+function redirectPurchases(
+  branchId: string,
+  key: "notice" | "error",
+  value: string,
+): never {
+  const params = new URLSearchParams();
+  if (UUID_RE.test(branchId)) params.set("branch", branchId);
+  params.set(key, value);
+  redirect(`/admin/purchases?${params.toString()}`);
+}
+
+function revalidatePurchases(): void {
+  for (const path of [
+    "/admin/purchases",
+    "/admin/materials",
+    "/admin/materials/forecast",
+    "/admin",
+    "/staff/cash",
+    "/staff/cash/drawer",
+    "/staff/cash/history",
+  ]) {
+    revalidatePath(path);
+  }
+}
+
+export async function createSupplierAction(formData: FormData): Promise<void> {
+  const session = await requireMaterialsManager();
+  const branchId = str(formData, "branch_id");
+  const name = str(formData, "name");
+  const contact = str(formData, "contact") || null;
+  const notes = str(formData, "notes") || null;
+  if (!name) redirectPurchases(branchId, "error", "Supplier name is required.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, {
+        actorUserId: session.userId,
+        branchId: UUID_RE.test(branchId) ? branchId : null,
+      });
+      await client.query(
+        `insert into suppliers (name, contact, notes, created_by)
+         values ($1, $2, $3, $4)`,
+        [name, contact, notes, session.userId],
+      );
+    });
+  } catch (error) {
+    redirectPurchases(
+      branchId,
+      "error",
+      dbErrorMessage(error, "Could not add the supplier."),
+    );
+  }
+  revalidatePurchases();
+  redirectPurchases(branchId, "notice", "Supplier added.");
+}
+
+export async function recordPurchaseAction(formData: FormData): Promise<void> {
+  const session = await requireMaterialsManager();
+  const branchId = str(formData, "branch_id");
+  if (
+    !UUID_RE.test(branchId) ||
+    !session.branches.some((branch) => branch.id === branchId && branch.isActive)
+  ) {
+    redirectPurchases(branchId, "error", "You do not have access to this branch.");
+  }
+
+  const supplierIdRaw = str(formData, "supplier_id");
+  const supplierId = supplierIdRaw || null;
+  if (supplierId && !UUID_RE.test(supplierId)) {
+    redirectPurchases(branchId, "error", "Choose a valid supplier.");
+  }
+  const accountId = str(formData, "paid_from_account");
+  if (!UUID_RE.test(accountId)) {
+    redirectPurchases(branchId, "error", "Choose where the purchase was paid from.");
+  }
+  const purchasedOn = str(formData, "purchased_on");
+  if (purchasedOn && !isValidIsoDate(purchasedOn)) {
+    redirectPurchases(branchId, "error", "Enter a valid purchase date.");
+  }
+  const purchasedAt = purchasedOn ? `${purchasedOn}T12:00:00+08:00` : null;
+  const notes = str(formData, "notes") || null;
+
+  const materialIds = formData.getAll("material_id").map((value) => String(value).trim());
+  const qtys = formData
+    .getAll("qty_purchase_unit")
+    .map((value) => String(value).trim());
+  const costs = formData.getAll("line_cost").map((value) => String(value).trim());
+  if (materialIds.length !== qtys.length || materialIds.length !== costs.length) {
+    redirectPurchases(branchId, "error", "Invalid purchase lines.");
+  }
+
+  const lines: {
+    material_id: string;
+    qty_purchase_unit: number;
+    line_cost: number;
+  }[] = [];
+  for (let index = 0; index < materialIds.length; index += 1) {
+    const materialId = materialIds[index];
+    const qtyRaw = qtys[index];
+    const costRaw = costs[index];
+    if (!materialId && !qtyRaw && !costRaw) continue;
+    if (!UUID_RE.test(materialId)) {
+      redirectPurchases(branchId, "error", "Choose a material for every purchase line.");
+    }
+    const qty = Number(qtyRaw);
+    if (!qtyRaw || !Number.isFinite(qty) || qty <= 0) {
+      redirectPurchases(branchId, "error", "Purchase quantity must be greater than 0.");
+    }
+    const lineCost = Number(costRaw);
+    if (costRaw === "" || !Number.isFinite(lineCost) || lineCost < 0) {
+      redirectPurchases(branchId, "error", "Line cost must be 0 or more.");
+    }
+    lines.push({
+      material_id: materialId,
+      qty_purchase_unit: Math.round(qty * 1000) / 1000,
+      line_cost: Math.round(lineCost * 100) / 100,
+    });
+  }
+  if (lines.length === 0) {
+    redirectPurchases(branchId, "error", "Add at least one purchase line.");
+  }
+
+  const upload = formData.get("receipt");
+  const receiptFile = upload instanceof File && upload.size > 0 ? upload : null;
+  let savedPath: string | null = null;
+  if (receiptFile) {
+    try {
+      savedPath = await saveUploadedImage(receiptFile, "purchases");
+    } catch (error) {
+      redirectPurchases(
+        branchId,
+        "error",
+        error instanceof Error ? error.message : "Could not save the receipt.",
+      );
+    }
+  }
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, { actorUserId: session.userId, branchId });
+      await client.query(
+        `select 1 from public.record_purchase(
+           $1, $2, $3::timestamptz, $4, $5, $6, $7::jsonb, $8
+         )`,
+        [
+          branchId,
+          supplierId,
+          purchasedAt,
+          accountId,
+          notes,
+          savedPath,
+          JSON.stringify(lines),
+          session.userId,
+        ],
+      );
+    });
+  } catch (error) {
+    if (savedPath) await deleteStoredFile(savedPath);
+    redirectPurchases(
+      branchId,
+      "error",
+      dbErrorMessage(error, "Could not record the purchase."),
+    );
+  }
+  revalidatePurchases();
+  redirectPurchases(branchId, "notice", "Purchase recorded and stock updated.");
 }

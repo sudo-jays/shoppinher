@@ -44,3 +44,26 @@ export function movingAverageCost(
 export function inventoryValue(movements: readonly LedgerEntry[], unitCost: number): number {
   return roundMoney(Math.max(0, sumOnHand(movements)) * unitCost);
 }
+
+/** FR-INV-11: shortfall to buy = max(0, recipe requirement − branch on-hand). */
+export function forecastShortfall(required: number, onHand: number): number {
+  const need = Number.isFinite(required) ? required : 0;
+  const stock = Number.isFinite(onHand) ? onHand : 0;
+  return roundQty(Math.max(0, need - stock));
+}
+
+/** Suggested purchase units to cover a shortfall (rounded up; 0 when covered). */
+export function purchaseUnitsForShortfall(
+  shortfall: number,
+  unitsPerPurchase: number,
+): number {
+  if (
+    !Number.isFinite(shortfall) ||
+    shortfall <= 0 ||
+    !Number.isFinite(unitsPerPurchase) ||
+    unitsPerPurchase <= 0
+  ) {
+    return 0;
+  }
+  return Math.ceil(Number((shortfall / unitsPerPurchase).toFixed(6)));
+}

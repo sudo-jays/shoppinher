@@ -24,6 +24,7 @@ interface MaterialDetail {
   reorder_level: string;
   is_perishable: boolean;
   is_active: boolean;
+  supplier_id: string | null;
   category_name: string;
 }
 
@@ -61,9 +62,13 @@ export default async function MaterialDetailPage({
   const material = materialResult.rows[0];
   if (!material) notFound();
 
-  const [categoriesResult, movementsResult, stockByBranchResult] = await Promise.all([
+  const [categoriesResult, suppliersResult, movementsResult, stockByBranchResult] =
+    await Promise.all([
     query<{ id: string; name: string }>(
       `select id, name from material_categories order by sort_order, name`,
+    ),
+    query<{ id: string; name: string }>(
+      `select id, name from suppliers order by name`,
     ),
     query<{
       id: string;
@@ -391,6 +396,24 @@ export default async function MaterialDetailPage({
                 defaultValue={material.reorder_level}
                 className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
               />
+            </div>
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor="em-supplier" className="text-xs font-medium text-muted-foreground">
+                Supplier (optional)
+              </label>
+              <select
+                id="em-supplier"
+                name="supplier_id"
+                defaultValue={material.supplier_id ?? ""}
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              >
+                <option value="">No default supplier</option>
+                {suppliersResult.rows.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="flex items-end gap-4 sm:col-span-2">
               <label className="flex h-9 items-center gap-2 text-sm">

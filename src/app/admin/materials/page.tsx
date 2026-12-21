@@ -24,6 +24,8 @@ interface MaterialRow {
   is_perishable: boolean;
   is_active: boolean;
   category_name: string;
+  supplier_id: string | null;
+  supplier_name: string | null;
   on_hand: string;
 }
 
@@ -36,24 +38,30 @@ export default async function MaterialsPage({
   if (!canManageMaterials(staff.roles)) redirect("/staff");
   const params = await searchParams;
 
-  const [categoriesResult, materialsResult] = await Promise.all([
+  const [categoriesResult, suppliersResult, materialsResult] = await Promise.all([
     query<{ id: string; name: string }>(
       `select id, name from material_categories order by sort_order, name`,
+    ),
+    query<{ id: string; name: string }>(
+      `select id, name from suppliers order by name`,
     ),
     query<MaterialRow>(
       `select m.id, m.name, m.stock_unit, m.purchase_unit, m.units_per_purchase,
               m.unit_cost, m.reorder_level, m.is_perishable, m.is_active,
+              m.supplier_id, s.name as supplier_name,
               mc.name as category_name,
               coalesce((select sum(mm.qty) from material_movements mm
                         where mm.material_id = m.id and mm.branch_id = $1), 0) as on_hand
        from materials m
        join material_categories mc on mc.id = m.category_id
+       left join suppliers s on s.id = m.supplier_id
        order by mc.sort_order, m.name`,
       [branch.id],
     ),
   ]);
 
   const categories = categoriesResult.rows;
+  const suppliers = suppliersResult.rows;
   const materials = materialsResult.rows;
   const lowStockCount = materials.filter(
     (m) => isLowStock(Number(m.on_hand), Number(m.reorder_level)),
@@ -68,10 +76,22 @@ export default async function MaterialsPage({
             On-hand for {branch.code} · {branch.name}. Stock changes only through ledger movements.
           </p>
         </div>
-        <div className="flex gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <Badge variant={lowStockCount > 0 ? "destructive" : "secondary"}>
             {lowStockCount} low stock
           </Badge>
+          <Link
+            href="/admin/purchases"
+            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3.5 text-sm font-semibold shadow-sm hover:bg-secondary"
+          >
+            Purchases &amp; restock
+          </Link>
+          <Link
+            href="/admin/materials/forecast"
+            className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3.5 text-sm font-semibold shadow-sm hover:bg-secondary"
+          >
+            Materials forecast
+          </Link>
         </div>
       </div>
 
@@ -176,6 +196,24 @@ export default async function MaterialsPage({
                 className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
               />
             </div>
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor="m-supplier" className="text-xs font-medium text-muted-foreground">
+                Supplier (optional)
+              </label>
+              <select
+                id="m-supplier"
+                name="supplier_id"
+                defaultValue=""
+                className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+              >
+                <option value="">No default supplier</option>
+                {suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex items-end gap-4 sm:col-span-2">
               <label className="flex h-9 items-center gap-2 text-sm">
                 <input type="checkbox" name="is_perishable" className="size-4 accent-primary" />
@@ -242,6 +280,9 @@ export default async function MaterialsPage({
                       </td>
                       <td className="px-2 py-2.5 text-xs text-muted-foreground">
                         {material.category_name}
+                        {material.supplier_name ? (
+                          <span className="block">Supplier: {material.supplier_name}</span>
+                        ) : null}
                       </td>
                       <td className="whitespace-nowrap px-2 py-2.5">
                         {formatPeso(Number(material.unit_cost))}

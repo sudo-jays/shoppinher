@@ -10,6 +10,7 @@ import {
   Package,
   ScrollText,
   Settings,
+  ShoppingCart,
   Store,
   Tags,
   Truck,
@@ -48,6 +49,13 @@ export function AdminNav({
       show: isOwner || isMaterials,
     },
     { href: "/admin/materials", label: "Materials", icon: Boxes, exact: false, show: isMaterials },
+    {
+      href: "/admin/purchases",
+      label: "Purchases",
+      icon: ShoppingCart,
+      exact: false,
+      show: isMaterials,
+    },
     { href: "/admin/riders", label: "Riders", icon: Truck, exact: false, show: isOwner },
     {
       href: "/admin/checklists",

@@ -8,6 +8,7 @@ import { formatPeso } from "@/lib/domain/costing";
 import { serverEnv } from "@/lib/env";
 import { PrintButton } from "./print-button";
 import { DeliveryFormPrint } from "./delivery-form-print";
+import { MaterialsForecastPrint } from "./materials-forecast-print";
 import { OrderFormPrint } from "./order-form-print";
 import { PayoutSlipPrint } from "./payout-slip-print";
 import { ReceiptPrint } from "./receipt-print";
@@ -91,6 +92,9 @@ export default async function PrintDocPage({
   }
   if (doc === "payout-slip") {
     return <PayoutSlipPrint staff={staff} searchParams={sp} />;
+  }
+  if (doc === "materials-forecast") {
+    return <MaterialsForecastPrint staff={staff} searchParams={sp} />;
   }
   if (doc !== "sku-labels" && doc !== "unit-labels") notFound();
   const isUnitLabels = doc === "unit-labels";

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   costPerStockUnit,
+  forecastShortfall,
   inventoryValue,
   isLowStock,
   movingAverageCost,
+  purchaseUnitsForShortfall,
   sumOnHand,
 } from "./inventory";
 
@@ -40,5 +42,16 @@ describe("inventory", () => {
   it("values positive inventory at unit cost", () => {
     expect(inventoryValue([{ qty: 10 }, { qty: -2 }], 40)).toBe(320);
     expect(inventoryValue([{ qty: -2 }], 40)).toBe(0);
+  });
+
+  it("computes forecast shortfall and suggested purchase units", () => {
+    expect(forecastShortfall(120, 20)).toBe(100);
+    expect(forecastShortfall(20, 20)).toBe(0);
+    expect(forecastShortfall(10, 25)).toBe(0);
+    expect(forecastShortfall(Number.NaN, 5)).toBe(0);
+    expect(purchaseUnitsForShortfall(100, 20)).toBe(5);
+    expect(purchaseUnitsForShortfall(101, 20)).toBe(6);
+    expect(purchaseUnitsForShortfall(0, 20)).toBe(0);
+    expect(purchaseUnitsForShortfall(10, 0)).toBe(0);
   });
 });

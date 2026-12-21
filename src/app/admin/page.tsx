@@ -11,6 +11,7 @@ import {
   Package,
   ScrollText,
   Settings,
+  ShoppingCart,
   Store,
   Tags,
   Truck,
@@ -148,6 +149,13 @@ export default async function AdminHomePage() {
       label: "Materials",
       description: "Material master, opening stock, ledger & low stock",
       icon: Boxes,
+      show: isMaterials,
+    },
+    {
+      href: "/admin/purchases",
+      label: "Purchases & restock",
+      description: "Record stock purchases, moving-average cost & materials forecast",
+      icon: ShoppingCart,
       show: isMaterials,
     },
     {
