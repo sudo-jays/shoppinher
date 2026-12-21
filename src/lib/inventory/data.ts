@@ -359,7 +359,19 @@ export async function loadProductionInventory(
        order by c.sort_order, p.name, v.sort_order, v.variant_no`,
       [branchId],
     ),
-    query<RecentProductionUnit>(
+    query<{
+      id: string;
+      unit_code: string;
+      label_code: string | null;
+      variant_id: string;
+      product_name: string;
+      variant_name: string;
+      sku: string;
+      status: string;
+      unit_cost: string;
+      produced_at: Date | string;
+      produced_by_name: string | null;
+    }>(
       `select pu.id, pu.unit_code,
               sl.code as label_code,
               v.id as variant_id,
@@ -377,7 +389,17 @@ export async function loadProductionInventory(
        limit 30`,
       [branchId],
     ),
-    query<AvailableStockUnit>(
+    query<{
+      id: string;
+      unit_code: string;
+      label_code: string | null;
+      variant_id: string;
+      product_name: string;
+      variant_name: string;
+      sku: string;
+      unit_cost: string;
+      produced_at: Date | string;
+    }>(
       `select pu.id, pu.unit_code, sl.code as label_code, v.id as variant_id,
               p.name as product_name, v.name as variant_name, v.sku,
               pu.unit_cost, pu.produced_at
@@ -415,10 +437,36 @@ export async function loadProductionInventory(
     countedOnHand: Number(row.counted_on_hand),
   }));
 
+  const recentUnits: RecentProductionUnit[] = recentResult.rows.map((row) => ({
+    id: row.id,
+    unitCode: row.unit_code,
+    labelCode: row.label_code,
+    variantId: row.variant_id,
+    productName: row.product_name,
+    variantName: row.variant_name,
+    sku: row.sku,
+    status: row.status,
+    unitCost: row.unit_cost,
+    producedAt: row.produced_at,
+    producedByName: row.produced_by_name,
+  }));
+
+  const availableUnits: AvailableStockUnit[] = availableResult.rows.map((row) => ({
+    id: row.id,
+    unitCode: row.unit_code,
+    labelCode: row.label_code,
+    variantId: row.variant_id,
+    productName: row.product_name,
+    variantName: row.variant_name,
+    sku: row.sku,
+    unitCost: row.unit_cost,
+    producedAt: row.produced_at,
+  }));
+
   return {
     variants,
-    recentUnits: recentResult.rows,
-    availableUnits: availableResult.rows,
+    recentUnits,
+    availableUnits,
     unassignedLabelCount: labelResult.rows[0]?.count ?? 0,
     totals: {
       inStockUnits: variants
