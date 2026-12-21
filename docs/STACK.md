@@ -58,7 +58,7 @@
 - Staff authorization needs app-specific concepts: multiple roles per user, multiple branches, a "working branch" chosen after login, and the last-owner protection rule. These live in SQL (`staff_roles`, `staff_branches`, `set_staff_access`, last-owner guards) rather than in an auth framework's session model.
 - Keeping auth app-owned avoids an extra framework, gives full control over session revocation (deactivated staff stop working immediately), and keeps deployment simple on the VM (no external auth service).
 - Implementation: `src/lib/auth` — `password.ts` (`scrypt` hash/verify), `session-token.ts` (random token + SHA-256 hash), opaque `shx_session` HttpOnly/Secure/SameSite=Lax cookie, `staff_sessions` table, `staff_invites` single-use expiring tokens, `src/proxy.ts` guard for `/admin`, `/staff`, `/select-branch`, `/print`, server-side authorization in data/actions.
-- Rider portal (D-52): `src/lib/rider` — separate `shx_rider` cookie in `rider_sessions`, `riders.pin_hash` scrypt + lockout, host rewrite `rider.shoppinher.app` → `/rider/*` in `src/proxy.ts`; staff and rider sessions never mix.
+- Rider portal (D-52): `src/lib/rider` — separate `shx_rider` cookie in `rider_sessions`, `riders.pin_hash` scrypt + lockout, `rider.shoppinher.app` mapped to `/rider/*` in Nginx (see `deploy/nginx/shoppinher.app.conf`); staff and rider sessions never mix.
 
 ## Explicitly not used
 

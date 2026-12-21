@@ -116,7 +116,7 @@ sudo systemctl enable nginx
 sudo systemctl restart nginx
 ```
 
-The site config serves both `shoppinher.app` and `rider.shoppinher.app` (and redirects `www` to the apex). The Next.js proxy rewrites rider-host paths to `/rider/*`; the same app process serves both hosts.
+The site config serves both `shoppinher.app` and `rider.shoppinher.app` (and redirects `www` to the apex). The rider server block maps its paths to `/rider/*` before proxying to Next.js; the same app process serves both hosts.
 
 ## 6. Cloudflare Tunnel
 
