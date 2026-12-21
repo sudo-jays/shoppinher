@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireWorkingBranch } from "@/lib/auth/session";
@@ -83,12 +83,7 @@ export default async function MakeDisplayPage({
   return (
     <div className="flex flex-col gap-4 lg:mx-auto lg:max-w-3xl">
       <div>
-        <Link
-          href="/staff/production"
-          className="text-sm text-brand-plum underline-offset-4 hover:underline"
-        >
-          ← Production
-        </Link>
+        <BackButton href="/staff/production" label="Production" />
         <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">
           Make display pieces
         </h1>

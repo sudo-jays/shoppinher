@@ -1,0 +1,188 @@
+"use client";
+
+import { useActionState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Upload } from "lucide-react";
+
+import { formatPeso } from "@/lib/domain/costing";
+import {
+  submitCustomerPaymentAction,
+  type CustomerPaymentState,
+} from "@/lib/payments/customer-actions";
+
+interface OnlineMethod {
+  id: string;
+  code: string;
+  name: string;
+  account_name: string | null;
+  account_no_masked: string | null;
+  instructions: string | null;
+}
+
+export function TrackerPaymentForm({
+  token,
+  balance,
+  methods,
+}: {
+  token: string;
+  balance: number;
+  methods: OnlineMethod[];
+}) {
+  const router = useRouter();
+  const formRef = useRef<HTMLFormElement>(null);
+  const [state, formAction, isPending] = useActionState<CustomerPaymentState | null, FormData>(
+    submitCustomerPaymentAction,
+    null,
+  );
+
+  useEffect(() => {
+    if (state?.ok) {
+      formRef.current?.reset();
+      router.refresh();
+    }
+  }, [state, router]);
+
+  if (methods.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Online payment methods are not configured yet. Please message us on Facebook to arrange
+        payment.
+      </p>
+    );
+  }
+
+  if (state?.ok) {
+    return (
+      <div className="flex flex-col gap-2 rounded-xl border border-success/40 bg-success/10 p-4">
+        <p className="flex items-center gap-2 font-semibold text-success">
+          <CheckCircle2 className="size-5" aria-hidden="true" />
+          Payment submitted for verification
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Thank you! Our staff will check your reference and verify the payment shortly. You can
+          keep this page open or revisit your tracking link.
+        </p>
+        <button
+          type="button"
+          onClick={() => router.refresh()}
+          className="mt-1 inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-background px-4 text-sm font-medium"
+        >
+          Refresh summary
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      ref={formRef}
+      action={formAction}
+      encType="multipart/form-data"
+      className="flex flex-col gap-4"
+    >
+      <input type="hidden" name="token" value={token} />
+
+      {state?.error ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          {state.error}
+        </p>
+      ) : null}
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-semibold">Choose payment method</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {methods.map((method, index) => (
+            <label
+              key={method.id}
+              className="flex cursor-pointer flex-col items-center rounded-xl border border-border p-3 text-center transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+            >
+              <input
+                type="radio"
+                name="method_id"
+                value={method.id}
+                defaultChecked={index === 0}
+                required
+                className="sr-only"
+              />
+              <span className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1 text-xs font-semibold">
+                {method.name}
+              </span>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/payment-methods/${method.code}/qr`}
+                alt={`${method.name} QR code`}
+                className="size-36 rounded-lg border border-border bg-white object-contain p-1.5"
+              />
+              {method.account_name ? (
+                <p className="mt-2 text-sm font-semibold">{method.account_name}</p>
+              ) : null}
+              {method.account_no_masked ? (
+                <p className="font-mono text-xs text-muted-foreground">
+                  {method.account_no_masked}
+                </p>
+              ) : null}
+              {method.instructions ? (
+                <p className="mt-1 text-[11px] text-muted-foreground">{method.instructions}</p>
+              ) : null}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Amount paid ₱
+          <input
+            name="amount"
+            type="number"
+            min="0.01"
+            step="0.01"
+            max={balance}
+            defaultValue={balance}
+            required
+            className="min-h-12 rounded-xl border border-input bg-background px-3 text-base font-normal text-foreground"
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          Reference no.
+          <input
+            name="reference_no"
+            required
+            placeholder="e.g. GCash ref / bank ref"
+            className="min-h-12 rounded-xl border border-input bg-background px-3 font-mono text-base font-normal text-foreground"
+          />
+        </label>
+      </div>
+
+      <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        Payment screenshot (JPG/PNG/WebP, ≤ 5 MB)
+        <span className="flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border border-dashed border-input bg-background px-3 py-2 text-sm font-normal text-foreground">
+          <Upload className="size-4 text-brand-plum" aria-hidden="true" />
+          <input
+            name="proof"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            required
+            className="min-w-0 flex-1 text-xs"
+          />
+        </span>
+      </label>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          Remaining balance: <strong>{formatPeso(balance)}</strong>
+        </p>
+        <button
+          type="submit"
+          disabled={isPending}
+          className="min-h-12 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60"
+        >
+          {isPending ? "Submitting…" : "Submit payment for verification"}
+        </button>
+      </div>
+    </form>
+  );
+}

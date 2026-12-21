@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
@@ -21,12 +22,7 @@ export default async function NewProductPage({
 
   return (
     <div className="mx-auto max-w-3xl">
-      <Link
-        href="/admin/products"
-        className="text-sm text-brand-plum underline-offset-4 hover:underline"
-      >
-        ← Catalog
-      </Link>
+      <BackButton href="/admin/products" label="Catalog" />
       <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">New product</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Product numbers and SKUs are generated automatically from the category code.

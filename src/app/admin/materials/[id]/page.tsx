@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { notFound, redirect } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
@@ -108,12 +108,7 @@ export default async function MaterialDetailPage({
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div>
-        <Link
-          href="/admin/materials"
-          className="text-sm text-brand-plum underline-offset-4 hover:underline"
-        >
-          ← Materials
-        </Link>
+        <BackButton href="/admin/materials" label="Materials" />
         <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">
           {material.name}
         </h1>

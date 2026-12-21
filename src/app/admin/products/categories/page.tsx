@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
@@ -38,12 +38,7 @@ export default async function CategoriesPage({
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div>
-        <Link
-          href="/admin/products"
-          className="text-sm text-brand-plum underline-offset-4 hover:underline"
-        >
-          ← Catalog
-        </Link>
+        <BackButton href="/admin/products" label="Catalog" />
         <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">Categories</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           2-letter category codes (reserved: SH, DL, PU, PY, CA, TR). Codes are immutable once

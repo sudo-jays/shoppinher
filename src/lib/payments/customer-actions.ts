@@ -1,0 +1,121 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { dbErrorMessage, setAuditContext } from "@/lib/db/audit";
+import { query, withTransaction } from "@/lib/db/server";
+import { roundMoney } from "@/lib/domain/costing";
+import { saveUploadedImage } from "@/lib/files";
+
+export interface CustomerPaymentState {
+  error?: string;
+  ok?: boolean;
+}
+
+const TOKEN_RE = /^[A-Za-z0-9_-]{16,}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function str(formData: FormData, key: string): string {
+  return String(formData.get(key) ?? "").trim();
+}
+
+/**
+ * Public (tracking-token) payment submission: customer picks a payment method,
+ * enters amount + reference no., attaches a screenshot, and the payment enters
+ * the staff verification queue as `submitted`.
+ */
+export async function submitCustomerPaymentAction(
+  _prev: CustomerPaymentState | null,
+  formData: FormData,
+): Promise<CustomerPaymentState> {
+  const token = str(formData, "token");
+  const methodId = str(formData, "method_id");
+  const amount = Number(str(formData, "amount"));
+  const referenceNo = str(formData, "reference_no");
+  const proof = formData.get("proof");
+
+  if (!TOKEN_RE.test(token)) return { error: "This tracking link is invalid." };
+  if (!UUID_RE.test(methodId)) return { error: "Choose a payment method." };
+  if (!Number.isFinite(amount) || amount <= 0) return { error: "Enter a valid amount." };
+  if (!referenceNo) return { error: "Enter the payment reference number." };
+  if (!(proof instanceof File) || proof.size === 0) {
+    return { error: "Attach a screenshot of your payment reference." };
+  }
+
+  const orderResult = await query<{
+    id: string;
+    branch_id: string;
+    status: string;
+    balance: string;
+  }>(
+    `select id, branch_id, status, balance from orders where tracking_token = $1`,
+    [token],
+  );
+  const order = orderResult.rows[0];
+  if (!order) return { error: "This tracking link is invalid." };
+  if (["cancelled", "expired"].includes(order.status)) {
+    return { error: "This order is closed and cannot accept payments." };
+  }
+  const balance = Number(order.balance);
+  if (balance <= 0) return { error: "There is no balance due on this order." };
+  const roundedAmount = roundMoney(amount);
+  if (roundedAmount > roundMoney(balance)) {
+    return { error: `Amount cannot be more than the remaining balance (₱${balance.toFixed(2)}).` };
+  }
+
+  const methodResult = await query<{ id: string; name: string }>(
+    `select id, name from payment_methods where id = $1 and is_active and available_online`,
+    [methodId],
+  );
+  const method = methodResult.rows[0];
+  if (!method) return { error: "That payment method is not available online." };
+
+  let proofPath: string;
+  try {
+    proofPath = await saveUploadedImage(proof, "payment-proofs");
+  } catch (error) {
+    return { error: dbErrorMessage(error, "Could not upload the payment screenshot.") };
+  }
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, {
+        actorUserId: null,
+        actorKind: "customer",
+        branchId: order.branch_id,
+      });
+      const paymentNoResult = await client.query<{ code: string }>(
+        `select next_code('PY', null, 'PY', 4) as code`,
+      );
+      const paymentNo = paymentNoResult.rows[0].code;
+      const paymentResult = await client.query<{ id: string }>(
+        `insert into payments (
+           payment_no, order_id, branch_id, method_id, kind, amount, reference_no,
+           paid_at, status, submitted_by_kind, created_by
+         ) values ($1,$2,$3,$4,'payment',$5,$6,now(),'submitted','customer',null)
+         returning id`,
+        [paymentNo, order.id, order.branch_id, methodId, roundedAmount, referenceNo],
+      );
+      const paymentId = paymentResult.rows[0].id;
+      await client.query(
+        `insert into attachments (owner_type, owner_id, path, kind)
+         values ('payment', $1, $2, 'payment_proof')`,
+        [paymentId, proofPath],
+      );
+      await client.query(
+        `insert into order_events (order_id, type, to_value, note, actor_kind)
+         values ($1, 'payment_submitted', $2, $3, 'customer')`,
+        [
+          order.id,
+          `₱${roundedAmount.toFixed(2)}`,
+          `${method.name} · ref ${referenceNo} · awaiting verification`,
+        ],
+      );
+    });
+  } catch (error) {
+    return { error: dbErrorMessage(error, "Could not submit the payment. Please try again.") };
+  }
+
+  revalidatePath(`/t/${token}`);
+  return { ok: true };
+}

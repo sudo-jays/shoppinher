@@ -1,10 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
-import { MessageCircle } from "lucide-react";
 
 import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/order/order-status-badge";
+import { TrackerPaymentForm } from "./tracker-payment-form";
 import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { displayName, formatManilaDate, maskMobile } from "@/lib/domain/format";
@@ -90,13 +90,14 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
     ),
     Number(order.balance) > 0
       ? query<{
+          id: string;
           code: string;
           name: string;
           account_name: string | null;
           account_no_masked: string | null;
           instructions: string | null;
         }>(
-          `select code, name, account_name, account_no_masked, instructions
+          `select id, code, name, account_name, account_no_masked, instructions
            from payment_methods
            where is_active and available_online order by sort_order, code`,
         )
@@ -263,7 +264,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
         </section>
 
         {balance > 0 ? (
-          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <section id="pay" className="rounded-2xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold">Pay balance</h2>
             {order.balance_requested_at ? (
               <p className="mt-2 rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-sm text-info">
@@ -275,59 +276,25 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                 Remaining balance: <strong>{formatPeso(balance)}</strong>
               </p>
             )}
-            {methodsResult.rows.length > 0 ? (
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {methodsResult.rows.map((method) => (
-                  <div
-                    key={method.code}
-                    className="flex flex-col items-center rounded-xl border border-border p-3 text-center"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={`/api/payment-methods/${method.code}/qr`}
-                      alt={`${method.name} QR code`}
-                      className="size-36 rounded-lg border border-border bg-white object-contain p-1.5"
-                    />
-                    <p className="mt-2 text-sm font-semibold">{method.name}</p>
-                    {method.account_name ? (
-                      <p className="text-xs text-muted-foreground">{method.account_name}</p>
-                    ) : null}
-                    {method.account_no_masked ? (
-                      <p className="font-mono text-xs">{method.account_no_masked}</p>
-                    ) : null}
-                    {method.instructions ? (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        {method.instructions}
-                      </p>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-2 text-sm text-muted-foreground">
-                Please message us on Facebook to arrange payment.
-              </p>
-            )}
-            <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+            <div className="mt-4">
+              <TrackerPaymentForm
+                token={token}
+                balance={balance}
+                methods={methodsResult.rows}
+              />
+            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              After submitting, a staff member will verify your payment and update this page.
+              Need help?{" "}
               <a
                 href={profile.facebookUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+                className="text-brand-plum underline-offset-4 hover:underline"
               >
-                <MessageCircle className="size-4" aria-hidden="true" />
-                Send payment reference on Messenger
+                Message us on Facebook
               </a>
-              <Link
-                href="/"
-                className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border px-4 text-sm font-medium"
-              >
-                Visit shop
-              </Link>
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Include your order number <span className="font-mono">{order.order_no}</span> with
-              the reference number after paying. A staff member will verify the payment.
+              .
             </p>
           </section>
         ) : null}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { redirect } from "next/navigation";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -61,12 +62,7 @@ export default async function NewOrderPage({
 
   return (
     <div className="mx-auto max-w-4xl">
-      <Link
-        href="/staff/orders"
-        className="text-sm text-brand-plum underline-offset-4 hover:underline"
-      >
-        ← Orders
-      </Link>
+      <BackButton href="/staff/orders" label="Orders" />
       <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">New order</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Staff-encoded order — confirmed immediately with no payment minimum.

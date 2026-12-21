@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { redirect } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
@@ -54,12 +55,7 @@ export default async function SkuLabelsPage({
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div>
-        <Link
-          href="/admin/products"
-          className="text-sm text-brand-plum underline-offset-4 hover:underline"
-        >
-          ← Catalog
-        </Link>
+        <BackButton href="/admin/products" label="Catalog" />
         <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">
           Generic SKU labels
         </h1>

@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { BackButton } from "@/components/back-button";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -123,12 +124,7 @@ export default async function ProductDetailPage({
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <Link
-            href="/admin/products"
-            className="text-sm text-brand-plum underline-offset-4 hover:underline"
-          >
-            ← Catalog
-          </Link>
+          <BackButton href="/admin/products" label="Catalog" />
           <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">
             {product.name}
           </h1>

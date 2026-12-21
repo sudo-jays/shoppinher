@@ -76,6 +76,27 @@ describe("status gates", () => {
     expect(gateBlockReason({ ...ctx, amountPaid: 500 }, "confirmed")).toBeNull();
   });
 
+  it("offers fulfillment actions only for the matching fulfillment type", () => {
+    const pickupReady = availableStatusActions({
+      ...base,
+      status: "ready",
+      fulfillmentType: "pickup",
+    });
+    expect(pickupReady.map((a) => a.to)).toContain("completed");
+    expect(pickupReady.map((a) => a.to)).not.toContain("out_for_delivery");
+
+    const deliveryReady = availableStatusActions({
+      ...base,
+      status: "ready",
+      fulfillmentType: "delivery",
+    });
+    expect(deliveryReady.map((a) => a.to)).toContain("out_for_delivery");
+    expect(deliveryReady.map((a) => a.to)).not.toContain("completed");
+
+    const confirmedActions = availableStatusActions({ ...base, status: "confirmed" });
+    expect(confirmedActions.map((a) => a.to)).not.toContain("completed");
+  });
+
   it("only owners see cancel when payments are verified", () => {
     const ctx: StatusActionContext = {
       ...base,

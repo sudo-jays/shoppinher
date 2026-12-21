@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { MapPin } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -100,9 +100,7 @@ export default async function SelectBranchPage({
         )}
 
         <div className="mt-6 text-center text-sm">
-          <Link href="/" className="text-brand-plum underline-offset-4 hover:underline">
-            ← Back to storefront
-          </Link>
+          <BackButton href="/" label="Storefront" className="mt-2" />
         </div>
       </section>
     </main>

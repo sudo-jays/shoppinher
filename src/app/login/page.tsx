@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { redirect } from "next/navigation";
 
 import { getSession } from "@/lib/auth/session";
@@ -63,9 +63,7 @@ export default async function LoginPage({
           </div>
 
           <div className="mt-5 text-center text-sm">
-            <Link href="/" className="text-brand-plum underline-offset-4 hover:underline">
-              ← Back to storefront
-            </Link>
+            <BackButton href="/" label="Storefront" className="mt-2" />
           </div>
         </div>
       </section>

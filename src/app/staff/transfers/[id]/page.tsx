@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
@@ -79,12 +80,7 @@ export default async function TransferDetailPage({
   return (
     <div className="flex flex-col gap-4 lg:mx-auto lg:max-w-3xl">
       <div>
-        <Link
-          href="/staff/transfers"
-          className="text-sm text-brand-plum underline-offset-4 hover:underline"
-        >
-          ← Transfers
-        </Link>
+        <BackButton href="/staff/transfers" label="Transfers" />
         <h1 className="mt-2 font-mono text-2xl font-semibold tracking-tight">
           {transfer.transfer_no}
         </h1>

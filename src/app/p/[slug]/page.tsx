@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { BackButton } from "@/components/back-button";
 import Image from "next/image";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { MessageCircle } from "lucide-react";
@@ -92,9 +92,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
       <div aria-hidden="true" className="h-1 w-full bg-brand-gradient" />
       <header className="border-b border-border bg-background">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
-          <Link href={backHref} className="text-sm text-brand-plum underline-offset-4 hover:underline">
-            ← Back
-          </Link>
+          <BackButton href={backHref} label="Back" />
           <p className="truncate font-heading text-sm font-semibold">{profile.name}</p>
         </div>
       </header>

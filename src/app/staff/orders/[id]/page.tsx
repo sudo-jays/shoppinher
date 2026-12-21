@@ -2,8 +2,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CheckCircle2, Clock, Hammer, Package } from "lucide-react";
 
+import { BackButton } from "@/components/back-button";
 import { CopyButton } from "@/components/order/copy-button";
 import { OrderActionButtons } from "@/components/order/order-action-buttons";
+import { PaymentHistory, type PaymentHistoryItem } from "@/components/order/payment-history";
 import {
   BalanceRequestedBadge,
   OrderStatusBadge,
@@ -35,6 +37,21 @@ import {
 import { cn } from "@/lib/utils";
 
 export const instant = false;
+
+interface PaymentHistoryRow {
+  id: string;
+  payment_no: string;
+  kind: string;
+  amount: string;
+  status: string;
+  reference_no: string | null;
+  paid_at: Date | string;
+  verified_at: Date | string | null;
+  rejection_reason: string | null;
+  method_name: string;
+  verified_by_email: string | null;
+  proof_path: string | null;
+}
 
 export default async function StaffOrderViewPage({
   params,
@@ -145,19 +162,16 @@ export default async function StaffOrderViewPage({
          where oi.order_id = $1 order by oi.created_at, oi.id`,
         [id],
       ),
-      query<{
-        id: string;
-        payment_no: string;
-        kind: string;
-        amount: string;
-        status: string;
-        reference_no: string | null;
-        paid_at: Date | string;
-        method_name: string;
-      }>(
+      query<PaymentHistoryRow>(
         `select p.id, p.payment_no, p.kind, p.amount, p.status, p.reference_no, p.paid_at,
-                pm.name as method_name
-         from payments p join payment_methods pm on pm.id = p.method_id
+                p.verified_at, p.rejection_reason,
+                pm.name as method_name, sp.email as verified_by_email,
+                (select a.path from attachments a
+                 where a.owner_type = 'payment' and a.owner_id = p.id and a.kind = 'payment_proof'
+                 order by a.created_at desc limit 1) as proof_path
+         from payments p
+         join payment_methods pm on pm.id = p.method_id
+         left join staff_profiles sp on sp.user_id = p.verified_by
          where p.order_id = $1 order by p.created_at desc`,
         [id],
       ),
@@ -192,6 +206,20 @@ export default async function StaffOrderViewPage({
 
   const items = itemsResult.rows;
   const payments = paymentsResult.rows;
+  const paymentHistory: PaymentHistoryItem[] = payments.map((payment) => ({
+    id: payment.id,
+    payment_no: payment.payment_no,
+    kind: payment.kind,
+    amount: payment.amount,
+    status: payment.status,
+    reference_no: payment.reference_no,
+    paid_at: new Date(payment.paid_at).toISOString(),
+    method_name: payment.method_name,
+    verified_at: payment.verified_at ? new Date(payment.verified_at).toISOString() : null,
+    verified_by_email: payment.verified_by_email,
+    rejection_reason: payment.rejection_reason,
+    proof_path: payment.proof_path,
+  }));
   const methods = methodsResult.rows;
   const balance = Number(order.balance);
   const hasVerifiedPayments = payments.some((p) => p.status === "verified");
@@ -214,6 +242,8 @@ export default async function StaffOrderViewPage({
       ? actions.filter((a) => a.to === "in_production" || a.to === "ready")
       : [];
   const otherActions = actions.filter((a) => !productionActions.includes(a));
+  const fulfillmentActions = otherActions.filter((a) => a.to !== "cancelled");
+  const cancelActions = otherActions.filter((a) => a.to === "cancelled");
 
   const cancelled = status === "cancelled" || status === "expired";
   const backHref = canManage ? "/staff/orders" : "/staff/production";
@@ -245,9 +275,7 @@ export default async function StaffOrderViewPage({
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href={backHref} className="text-sm text-brand-plum underline-offset-4 hover:underline">
-          ← {canManage ? "Orders" : "Production"}
-        </Link>
+        <BackButton href={backHref} label={canManage ? "Orders" : "Production"} />
         <div className="flex flex-wrap gap-2">
           <Link
             href={`/print/order-form?order=${order.id}`}
@@ -313,18 +341,6 @@ export default async function StaffOrderViewPage({
           </div>
         </div>
 
-        {otherActions.length > 0 ? (
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Actions
-            </span>
-            <OrderActionButtons
-              orderId={order.id}
-              returnTo={`/staff/orders/${order.id}`}
-              actions={otherActions}
-            />
-          </div>
-        ) : null}
       </section>
 
       <div
@@ -333,9 +349,9 @@ export default async function StaffOrderViewPage({
           canManage ? "lg:grid-cols-[minmax(0,1fr)_340px]" : "mx-auto w-full max-w-3xl",
         )}
       >
-        <div className="flex flex-col gap-5">
+        <div className="flex min-w-0 flex-col gap-5">
           {/* Customer & fulfillment — clearly visible above production */}
-          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
             <h2 className="text-base font-semibold">Customer &amp; fulfillment</h2>
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl bg-muted/50 p-3 text-sm">
@@ -347,7 +363,7 @@ export default async function StaffOrderViewPage({
                   <p className="text-muted-foreground">{order.buyer_mobile}</p>
                 ) : null}
                 {order.buyer_email ? (
-                  <p className="truncate text-muted-foreground">{order.buyer_email}</p>
+                  <p className="break-all text-muted-foreground">{order.buyer_email}</p>
                 ) : null}
               </div>
               <div className="rounded-xl bg-muted/50 p-3 text-sm">
@@ -406,12 +422,12 @@ export default async function StaffOrderViewPage({
             ) : null}
           </section>
 
-          {/* Production workflow card */}
-          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+          {/* Order workflow card: production + fulfillment + cancel */}
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-base font-semibold">
                 <Hammer className="size-4 text-brand-plum" aria-hidden="true" />
-                Production
+                Production &amp; fulfillment
               </h2>
               <span className="text-xs text-muted-foreground">
                 {fulfillmentType === "delivery"
@@ -451,8 +467,40 @@ export default async function StaffOrderViewPage({
                     Production is finished for this order.
                   </p>
                 ) : null}
+
+                {canManage && fulfillmentActions.length > 0 ? (
+                  <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Next fulfillment step
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {status === "ready" && fulfillmentType === "pickup"
+                        ? "Hand over the order and collect any remaining balance."
+                        : status === "ready" && fulfillmentType === "delivery"
+                          ? "Dispatch only after the delivery fee is set, carrier is assigned and balance is zero."
+                          : status === "out_for_delivery"
+                            ? "Mark delivered when the recipient receives the order, or return it to Ready if delivery failed."
+                            : "Continue the order workflow."}
+                    </p>
+                    <OrderActionButtons
+                      orderId={order.id}
+                      returnTo={`/staff/orders/${order.id}`}
+                      actions={fulfillmentActions}
+                    />
+                  </div>
+                ) : null}
               </>
             )}
+
+            {canManage && cancelActions.length > 0 ? (
+              <div className="mt-4 border-t border-border pt-4">
+                <OrderActionButtons
+                  orderId={order.id}
+                  returnTo={`/staff/orders/${order.id}`}
+                  actions={cancelActions}
+                />
+              </div>
+            ) : null}
 
             <div className="mt-4 border-t border-border pt-4">
               <h3 className="text-sm font-semibold">Items ({items.length})</h3>
@@ -543,7 +591,7 @@ export default async function StaffOrderViewPage({
 
           {canManage ? (
             <>
-              <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+              <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-semibold">Payments</h2>
                   <PaymentStatusBadge status={order.payment_status} />
@@ -572,37 +620,6 @@ export default async function StaffOrderViewPage({
                   <dt className="font-medium">Balance</dt>
                   <dd className="text-right font-semibold">{formatPeso(balance)}</dd>
                 </dl>
-
-                {payments.length > 0 ? (
-                  <ul className="mt-3 flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
-                    {payments.map((payment) => (
-                      <li key={payment.id} className="flex items-center justify-between gap-2">
-                        <span>
-                          {payment.kind === "refund" ? "−" : ""}
-                          {formatPeso(Number(payment.amount))}{" "}
-                          <span className="text-xs text-muted-foreground">
-                            {payment.method_name} · {payment.payment_no}
-                            {payment.reference_no ? ` · ${payment.reference_no}` : ""}
-                          </span>
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full border px-2 py-0.5 text-[11px] font-semibold capitalize",
-                            payment.status === "verified"
-                              ? "border-success/40 bg-success/10 text-success"
-                              : payment.status === "rejected"
-                                ? "border-destructive/40 bg-destructive/10 text-destructive"
-                                : "border-warning/40 bg-warning/10 text-warning",
-                          )}
-                        >
-                          {payment.status}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-3 text-sm text-muted-foreground">No payments recorded yet.</p>
-                )}
 
                 <div className="mt-4 border-t border-border pt-4">
                   <h3 className="text-sm font-semibold">Record payment</h3>
@@ -683,9 +700,14 @@ export default async function StaffOrderViewPage({
                   <CopyButton text={messengerMessage} label="Copy Messenger message" />
                   <CopyButton text={trackingUrl} label="Copy tracking link" />
                 </div>
+
+                <div className="mt-4 border-t border-border pt-4">
+                  <h3 className="mb-2 text-sm font-semibold">Payment history ({payments.length})</h3>
+                  <PaymentHistory payments={paymentHistory} />
+                </div>
               </section>
 
-              <section className="rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
+              <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm lg:p-5">
                 <h2 className="text-base font-semibold">Schedule &amp; delivery</h2>
                 <form
                   action={reassignOrderScheduleAction}
@@ -868,7 +890,7 @@ export default async function StaffOrderViewPage({
         </div>
 
         {canManage ? (
-          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <section className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm">
             <h2 className="text-base font-semibold">Timeline</h2>
             {eventsResult.rows.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">No events recorded.</p>

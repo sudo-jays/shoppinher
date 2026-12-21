@@ -91,9 +91,24 @@ export function gateBlockReason(context: StatusActionContext, to: OrderStatus): 
   return null;
 }
 
-/** Actions the current staff member can attempt from the current status. */
+/**
+ * Actions the current staff member can attempt from the current status.
+ * Fulfillment-specific transitions are filtered by pickup vs delivery so a
+ * pickup order never offers dispatch and a delivery order never offers
+ * pickup completion before dispatch.
+ */
 export function availableStatusActions(context: StatusActionContext): StatusAction[] {
-  const next = STATUS_TRANSITIONS[context.status] ?? [];
+  let next = STATUS_TRANSITIONS[context.status] ?? [];
+  if (context.status === "confirmed") {
+    next = next.filter((to) => to !== "completed");
+  }
+  if (context.status === "ready") {
+    next = next.filter((to) => {
+      if (to === "out_for_delivery") return context.fulfillmentType === "delivery";
+      if (to === "completed") return context.fulfillmentType === "pickup";
+      return true;
+    });
+  }
   const actions: StatusAction[] = [];
   for (const to of next) {
     if (!roleAllowed(to, context.roles)) continue;

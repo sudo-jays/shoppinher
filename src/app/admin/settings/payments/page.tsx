@@ -1,5 +1,5 @@
 import Image from "next/image";
-import Link from "next/link";
+import { BackButton } from "@/components/back-button";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,12 +40,7 @@ export default async function PaymentMethodsPage({
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div>
-        <Link
-          href="/admin/settings"
-          className="text-sm text-brand-plum underline-offset-4 hover:underline"
-        >
-          ← Settings
-        </Link>
+        <BackButton href="/admin/settings" label="Settings" />
         <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">
           Payment methods &amp; QR images
         </h1>
