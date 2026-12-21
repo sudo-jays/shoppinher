@@ -4,7 +4,7 @@
 |---|---|
 | **Product** | Shoppinher Storefront + Shop Management System (Orders, POS, Inventory, Delivery, Finance, Staff Portal) |
 | **Business** | Shoppinher — floral crafts & personalized gifts, Roxas City, Capiz, PH |
-| **Document status** | **v0.30 — Build in progress (D-61 checklist customization & multi-role behavior; step 17 next).** All design questions resolved (see [Decision Log](#17-decision-log)). |
+| **Document status** | **v0.31 — Build in progress (D-61 complete; step 17 split into 17a/17b/17c, then 18→go-live→Phases 2–4).** All design questions resolved (see [Decision Log](#17-decision-log)). |
 | **Last updated** | 2026-12-21 |
 | **Source inputs** | `notes.txt`, owner answers (2026-12-20), `References/Shoppinher_OrderingSys.accdb` (legacy MS Access), `References/Dec. 2026_Shoppinher_Sales Monitoring Report.xlsx` (Excel tracker) |
 
@@ -1111,6 +1111,8 @@ shoppinher/
 | **4 — Finance & analytics** | May 16 – Jun 30 | Recurring costs, money accounts, P&L, analytics, stock counts, valuation, statements (FR-FIN-07/08, FR-RPT-04..07, FR-INV-12/13, FR-CAT-10, FR-DLV-10) | Excel tracker retired |
 | **5 — Enhancements** | H2 2027 | Payment gateway (Maya/PayMongo), SMS, discount codes, PWA install | — |
 
+> **Revised sequence (owner directive 2026-12-21):** continue beyond MVP go-live directly through **Phase 2 storefront ordering → Phase 3 custom orders & quotes → Phase 4 finance & analytics → Phase 5 enhancements**. Step 17 is split into three small slices: **17a** dashboard + daily sales + cash session report, **17b** purchases/restock + materials forecast, **17c** slot capacity; then **18** Valentine's rehearsal, go-live, Phase 2, Phase 3, Phase 4, Phase 5.
+
 ---
 
 ## 16. Vibe-Coding Playbook & Build Order
@@ -1143,7 +1145,9 @@ shoppinher/
 14. Riders + dispatch board + delivery form/stub + rider payouts (spot & EOD) + rider portal on `rider.shoppinher.app` (name+PIN access, scan/claim/deliver with proof photos, COD collection and cash/transfer remittance with staff verification) (D-52) + tracker Cash on Delivery/Pickup preference and scan/order cash confirmation (D-53).
 15. Cash sessions + quick expenses + cash advances (acknowledge/dispute/void).
 16. Checklists (templates, runs, auto rules) + staff home + owner board.
-17. Dashboard + daily sales + cash session report + materials forecast + capacity + purchases.
+17. **Step 17a** — Dashboard + daily sales + cash session report (FR-RPT-01..03; reuse D-56 report helpers; dashboard operational tiles + today's sales link + cash session detail report).
+17b. **Step 17b** — Purchases/restock + materials forecast (FR-INV-04/11; purchases/purchase_lines migration + moving-average update + cash-paid purchase cash-out; printable forecast required vs on-hand vs shortfall).
+17c. **Step 17c** — Slot capacity (FR-ORD-09; capacity_rules admin + staff over-capacity warning; storefront enforcement later in Phase 2).
 18. Valentine's rehearsal seed script + fixes.
 
 See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
@@ -1271,6 +1275,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | 0.20 | 2026-12-21 | Rider portal + COD remittance (D-52): `rider.shoppinher.app` host routing; rider name + PIN auth with first-time mobile-last4 check, lockout and owner reset; rider claim/scan guards (pickup/courier blocked, unassigned/other-rider requires confirm-with-staff); rider pickup (`rider_start_delivery`) and delivered-with-proof + actual collected cash (`rider_mark_delivered`); proof attachments; `rider_remittances`/`rider_remittance_items` (`RM-YYMMDD-NNN`) with cash recipient staff selection and transfer proof, staff verify/reject in payments queue, verified payments + cash-movement hook + order recalculation, no double remittance, fee-payout unremitted-cash guard; rider home/deliveries/scan/remit/history UI; migration `20261221000010` |
 | 0.21 | 2026-12-21 | Payment preference & cash confirmation (D-53): tracker Cash on Delivery/Cash on Pickup preference (`orders.payment_intent`); `record_staff_payment` centralized staff cash/e-wallet recording with cash-session/movement hooks (used by Record payment, POS and scan); `confirm_cash_payment` one-tap full-balance cash confirmation on `/q/SH-…` and order view with delivery unremitted-rider-COD guard; pickup scan quick view Complete pickup; fulfillment conversion updates cash preference; rider/customer preference display; Next/Nginx upload limit 25 MB fixing rider delivery photo error 1138553911; migration `20261221000011` |
 | 0.22 | 2026-12-21 | Rider-collected COD settlement + rider-fee agreement + Open time + Courier wording (D-54): `orders.rider_collect_due` / `to_collect_from_rider` status (customer tracker settled, staff to collect from rider), rider fee `pending`/`accepted`/`change_requested` workflow with rider accept/request and staff approve/counter in dispatch/order view, payout requires accepted fee, staff double-collection guard, Open time slot default, all UI carrier labels changed to Courier; migration `20261221000012` |
+| 0.31 | 2026-12-21 | Revised delivery sequence (owner directive): split step 17 into 17a dashboard/daily sales/cash session report, 17b purchases/forecast, 17c capacity; then step 18 rehearsal, go-live, and continue immediately through Phase 2 storefront ordering → Phase 3 custom orders & quotes → Phase 4 finance & analytics → Phase 5 enhancements |
 | 0.30 | 2026-12-21 | Checklist customization & multi-role behavior (D-61): templates/items manageable by owner + Admin-portal cashier; template name/role/branch edit form; board remains owner-only; multi-role staff get one run per matching template (combined progress, separate cards); access helper/test + D-60 SQL multi-role assertion |
 | 0.29 | 2026-12-21 | Daily checklists (D-60): checklist tables + atomic SQL functions (daily idempotent run generation, v1 auto-check rules, manual toggle with photo enforcement, completion %), Appendix A.5 seeds, staff `/staff/checklist` page + home progress-ring card, owner `/admin/checklists` template editor and `/admin/checklists/board`, admin nav/card, migration `20261221000016`, domain tests + SQL auto-rule assertions |
 | 0.28 | 2026-12-21 | Sale checkout partial-payment rule (D-59) implemented: pure `resolveSaleCheckoutPayment` rules + Vitest tests; `completeSaleAction` allows partial/zero payment for Pickup/Delivery, records only actual received, skips payment row at zero, rejects non-cash overpay, returns Paid/Balance/paymentStatus; `SaleTerminal` per-type amount UI, Paid/Balance preview, inline validation, saved-order success with Paid/Balance + order form/tag print links; order event paid/balance note; SQL workflow assertions for pickup balance gate and delivery COD sync |
