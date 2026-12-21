@@ -1,13 +1,12 @@
 import Image from "next/image";
 import { BackButton } from "@/components/back-button";
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
-import { requireWorkingBranch } from "@/lib/auth/session";
-import { canViewAudit } from "@/lib/domain/access";
+import { requireOwner } from "@/lib/auth/session";
 import {
   addVariantAction,
   deleteProductImageAction,
@@ -64,8 +63,7 @@ export default async function ProductDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { staff, branch } = await requireWorkingBranch();
-  if (!canViewAudit(staff.roles)) redirect("/staff");
+  await requireOwner();
   const { id } = await params;
   const queryParams = await searchParams;
 
@@ -78,7 +76,7 @@ export default async function ProductDetailPage({
   const product = productResult.rows[0];
   if (!product) notFound();
 
-  const [imagesResult, variantsResult, materialsResult, recipesResult, settingsResult, stockResult] =
+  const [imagesResult, variantsResult, materialsResult, recipesResult, settingsResult] =
     await Promise.all([
     query<{ id: string; path_full: string; alt: string | null; is_primary: boolean }>(
       `select id, path_full, alt, is_primary from product_images
@@ -104,33 +102,7 @@ export default async function ProductDetailPage({
     query<{ value: string | number }>(
       `select value from settings where key = 'low_margin_threshold_pct'`,
     ),
-    query<{
-      variant_id: string;
-      in_stock_units: number;
-      produced_total: number;
-      sold_units: number;
-      wasted_units: number;
-      counted_on_hand: string;
-    }>(
-      `select v.id as variant_id,
-              (select count(*)::int from product_units pu
-                where pu.branch_id = $2 and pu.variant_id = v.id and pu.status = 'in_stock') as in_stock_units,
-              (select count(*)::int from product_units pu
-                where pu.branch_id = $2 and pu.variant_id = v.id) as produced_total,
-              (select count(*)::int from product_units pu
-                where pu.branch_id = $2 and pu.variant_id = v.id and pu.status = 'sold') as sold_units,
-              (select count(*)::int from product_units pu
-                where pu.branch_id = $2 and pu.variant_id = v.id and pu.status = 'wasted') as wasted_units,
-              coalesce((select sum(fm.qty) from finished_movements fm
-                         where fm.branch_id = $2 and fm.variant_id = v.id
-                           and fm.product_unit_id is null), 0)::text as counted_on_hand
-         from product_variants v
-        where v.product_id = $1
-        order by v.sort_order, v.variant_no`,
-      [id, branch.id],
-    ),
   ]);
-  const stockByVariant = new Map(stockResult.rows.map((row) => [row.variant_id, row]));
 
   const variants = variantsResult.rows;
   const images = imagesResult.rows;
@@ -168,12 +140,6 @@ export default async function ProductDetailPage({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link
-            href="/staff/display"
-            className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-sm font-semibold hover:bg-muted"
-          >
-            Production &amp; stock
-          </Link>
           <Link
             href={`/print/sku-labels?product=${product.id}`}
             className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
@@ -460,32 +426,13 @@ export default async function ProductDetailPage({
         </form>
       </div>
 
-      {variants.map((variant) => {
-        const stock = stockByVariant.get(variant.id);
-        return (
+      {variants.map((variant) => (
         <Card key={variant.id} id={`variant-${variant.id}`}>
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2 text-base">
               <span className="font-mono text-sm">{variant.sku}</span>
               <span>{variant.name}</span>
               {!variant.is_active ? <Badge variant="outline">Inactive</Badge> : null}
-              {product.is_addon ? (
-                <Badge variant="secondary">
-                  {Number(stock?.counted_on_hand ?? 0)} counted on hand at {branch.code}
-                </Badge>
-              ) : (
-                <>
-                  <Badge variant="secondary">
-                    {stock?.in_stock_units ?? 0} in stock at {branch.code}
-                  </Badge>
-                  <Badge variant="outline">
-                    {stock?.produced_total ?? 0} made · {stock?.sold_units ?? 0} sold
-                    {Number(stock?.wasted_units ?? 0) > 0
-                      ? ` · ${stock?.wasted_units} wasted`
-                      : ""}
-                  </Badge>
-                </>
-              )}
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -638,8 +585,7 @@ export default async function ProductDetailPage({
             ) : null}
           </CardContent>
         </Card>
-        );
-      })}
+      ))}
 
       <Card>
         <CardHeader>

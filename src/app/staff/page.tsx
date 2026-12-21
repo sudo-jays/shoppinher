@@ -10,7 +10,6 @@ import {
   ShoppingBag,
   Truck,
   Wallet,
-  Wrench,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -96,14 +95,8 @@ export default async function StaffHomePage() {
     {
       href: "/staff/production",
       label: "Production",
-      description: "Batches, start & mark Ready",
+      description: "Pending orders, labels & product stock",
       icon: Package,
-    },
-    {
-      href: "/staff/display",
-      label: "Production & stock",
-      description: "Make units, assign labels & see product stock",
-      icon: Wrench,
     },
     ...(isMaterials
       ? [

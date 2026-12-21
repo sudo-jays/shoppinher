@@ -132,10 +132,10 @@ export default async function AdminHomePage() {
     },
     {
       href: "/admin/products",
-      label: "Catalog & labels",
-      description: "Products, variants, recipes, stock & generic SKU labels",
+      label: "Catalog",
+      description: "Categories, products, variants, recipes & images",
       icon: Package,
-      show: isOwner || isMaterials,
+      show: isOwner,
     },
     {
       href: "/admin/materials",

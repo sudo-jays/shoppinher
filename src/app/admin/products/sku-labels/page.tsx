@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 export const instant = false;
 
-/** D-65: generic SKU labels now live in Catalog & labels. */
+/** Generic labels now live in the staff Production module. */
 export default function LegacySkuLabelsPage() {
-  redirect("/admin/products#labels");
+  redirect("/staff/production/labels");
 }

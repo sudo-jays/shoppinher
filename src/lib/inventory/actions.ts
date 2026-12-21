@@ -1,6 +1,5 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -207,45 +206,6 @@ export async function recordMaterialMovementAction(formData: FormData): Promise<
   done(back, "Stock movement recorded.");
 }
 
-export async function produceUnitsAction(formData: FormData): Promise<void> {
-  const session = await getSession();
-  if (!session) redirect("/login");
-  const branchId = str(formData, "branch_id");
-  const variantId = str(formData, "variant_id");
-  const qty = Number(str(formData, "qty"));
-  const back = "/staff/display";
-  if (!UUID_RE.test(branchId) || !UUID_RE.test(variantId)) fail(back, "Choose a variant.");
-  if (!Number.isInteger(qty) || qty < 1 || qty > 200) {
-    fail(back, "Quantity must be between 1 and 200.");
-  }
-  if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
-    fail(back, "You do not have access to that branch.");
-  }
-  if (!canManageMaterials(session.roles) && !session.roles.includes("florist")) {
-    redirect("/staff");
-  }
-
-  const batchId = randomUUID();
-  try {
-    await withTransaction(async (client) => {
-      await setAuditContext(client, { actorUserId: session.userId, branchId });
-      await client.query(`select public.produce_units($1,$2,$3,$4,$5)`, [
-        branchId,
-        variantId,
-        qty,
-        session.userId,
-        batchId,
-      ]);
-    });
-  } catch (error) {
-    fail(back, dbErrorMessage(error, "Could not produce display units."));
-  }
-  revalidatePath("/staff/display");
-  revalidatePath("/admin/products");
-  revalidatePath("/staff/transfers");
-  redirect(`/print/unit-labels?batch=${batchId}&paper=half`);
-}
-
 export async function recordCountedStockAction(formData: FormData): Promise<void> {
   const session = await getSession();
   if (!session) redirect("/login");
@@ -254,7 +214,7 @@ export async function recordCountedStockAction(formData: FormData): Promise<void
   const type = str(formData, "type");
   const rawQty = str(formData, "qty");
   const reason = str(formData, "reason") || null;
-  const back = "/staff/display";
+  const back = "/staff/production/addons";
 
   if (!UUID_RE.test(branchId)) fail(back, "Missing branch.");
   if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
@@ -285,8 +245,9 @@ export async function recordCountedStockAction(formData: FormData): Promise<void
   } catch (error) {
     fail(back, dbErrorMessage(error, "Could not update counted stock."));
   }
-  revalidatePath("/staff/display");
-  revalidatePath("/admin/products");
+  revalidatePath("/staff/production/addons");
+  revalidatePath("/staff/production");
+  revalidatePath("/staff/production/stock");
   revalidatePath("/staff/transfers");
   done(
     back,
@@ -578,6 +539,7 @@ function revalidatePurchases(): void {
     "/admin/purchases",
     "/admin/materials",
     "/admin/materials/forecast",
+    "/staff/production/stock",
     "/admin",
     "/staff/cash",
     "/staff/cash/drawer",

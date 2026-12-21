@@ -18,7 +18,7 @@ function fail(path: string, message: string): never {
 }
 
 function labelsRedirect(key: "notice" | "error", message: string): never {
-  redirect(`/admin/products?${key}=${encodeURIComponent(message)}#labels`);
+  redirect(`/staff/production/labels?${key}=${encodeURIComponent(message)}`);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,7 +61,9 @@ export async function generateSkuLabelsAction(formData: FormData): Promise<void>
     labelsRedirect("error", dbErrorMessage(error, "Could not generate labels."));
   }
 
-  revalidatePath("/admin/products");
+  revalidatePath("/staff/production/labels");
+  revalidatePath("/staff/production");
+  revalidatePath("/staff/production/stock");
   redirect(`/print/sku-labels?batch=${batchId}&paper=${paper}`);
 }
 
@@ -97,8 +99,9 @@ export async function assignSkuLabelAction(formData: FormData): Promise<void> {
   }
 
   revalidatePath(back);
-  revalidatePath("/staff/display");
-  revalidatePath("/admin/products");
+  revalidatePath("/staff/production/stock");
+  revalidatePath("/staff/production");
+  revalidatePath("/staff/production/labels");
   redirect(
     `${back}?notice=${encodeURIComponent(
       `Label assigned — unit ${unitCode} added to inventory and recipe materials consumed.`,
@@ -128,6 +131,6 @@ export async function voidSkuLabelAction(formData: FormData): Promise<void> {
     fail(back, dbErrorMessage(error, "Could not void the label."));
   }
   revalidatePath(back);
-  revalidatePath("/admin/products");
+  revalidatePath("/staff/production/labels");
   redirect(`${back}?notice=${encodeURIComponent("Label voided.")}`);
 }

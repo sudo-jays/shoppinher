@@ -196,10 +196,10 @@ export default async function PrintDocPage({
 
   const backHref = isUnitLabels
     ? batchFilter
-      ? "/staff/display"
+      ? "/staff/production/stock"
       : "/staff/production"
     : batchFilter
-      ? "/admin/products#labels"
+      ? "/staff/production/labels"
       : productFilter
         ? `/admin/products/${productFilter}`
         : "/admin/products";

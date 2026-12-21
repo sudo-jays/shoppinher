@@ -156,7 +156,7 @@ export function FulfillFromStock({
               <div className="mt-3 rounded-xl border border-dashed border-border px-3 py-4 text-center text-sm text-muted-foreground">
                 <p>No in-stock display units for this variant at this branch.</p>
                 <Link
-                  href="/staff/display"
+                  href="/staff/production/stock"
                   className="mt-2 inline-flex min-h-10 items-center text-sm font-medium text-brand-plum underline-offset-4 hover:underline"
                 >
                   Make display pieces →

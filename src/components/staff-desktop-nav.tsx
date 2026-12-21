@@ -15,8 +15,7 @@ const ITEMS = [
   { href: "/staff/payments", label: "Payments", match: (p: string) => p.startsWith("/staff/payments"), sellOnly: true },
   { href: "/staff/cash", label: "Cash", match: (p: string) => p.startsWith("/staff/cash") },
   { href: "/staff/checklist", label: "Checklist", match: (p: string) => p.startsWith("/staff/checklist") },
-  { href: "/staff/production", label: "Production", match: (p: string) => p.startsWith("/staff/production") },
-  { href: "/staff/display", label: "Stock & labels", match: (p: string) => p.startsWith("/staff/display") },
+  { href: "/staff/production", label: "Production", match: (p: string) => p.startsWith("/staff/production") || p.startsWith("/staff/display") },
   { href: "/staff/transfers", label: "Transfers", match: (p: string) => p.startsWith("/staff/transfers"), transferOnly: true },
 ];
 

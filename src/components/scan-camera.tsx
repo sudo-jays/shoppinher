@@ -12,10 +12,9 @@ type CameraPermission = "checking" | "granted" | "prompt" | "denied" | "unsuppor
  * Reusable camera QR scanner. Decodes Shoppinher QR URLs or raw codes and
  * reports the canonical code. Debounces duplicate reads of the same code.
  *
- * Camera permission is checked with the Permissions API before opening the
- * camera: when already granted it starts automatically (no repeat prompt);
- * when not granted the user explicitly taps "Start camera" once. This avoids
- * re-requesting camera access on every mount/navigation.
+ * D-67: the camera starts automatically once the scan UI opens (browser
+ * permission prompt appears only on first use). Staff can still stop/restart
+ * it with the button; denied/unsupported environments fall back to manual entry.
  */
 export function ScanCamera({
   onScan,
@@ -40,42 +39,52 @@ export function ScanCamera({
     let cancelled = false;
     let cleanup: (() => void) | undefined;
 
-    async function check() {
+    async function init() {
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-        if (!cancelled) setPermission("unsupported");
+        if (!cancelled) {
+          setPermission("unsupported");
+          setCameraOn(false);
+        }
         return;
       }
       const permissions = navigator.permissions;
       if (!permissions?.query) {
-        if (!cancelled) setPermission("prompt");
+        if (!cancelled) {
+          setPermission("prompt");
+          setCameraOn(true);
+        }
         return;
       }
       try {
         const status = await permissions.query({ name: "camera" as PermissionName });
         if (cancelled) return;
-        const apply = (state: PermissionState) => {
-          if (state === "granted") {
-            setPermission("granted");
-            setCameraOn(true);
-          } else if (state === "denied") {
+        const apply = (state: PermissionState, initial = false) => {
+          if (state === "denied") {
             setPermission("denied");
             setCameraOn(false);
+          } else if (state === "granted") {
+            setPermission("granted");
+            if (initial) setCameraOn(true);
           } else {
             setPermission("prompt");
-            setCameraOn(false);
+            if (initial) setCameraOn(true);
           }
         };
-        apply(status.state);
+        apply(status.state, true);
         const onChange = () => apply(status.state);
         status.addEventListener?.("change", onChange);
         cleanup = () => status.removeEventListener?.("change", onChange);
       } catch {
-        // Browser without camera permission query (e.g. iOS Safari): require one tap.
-        if (!cancelled) setPermission("prompt");
+        // Browser without camera permission query (e.g. iOS Safari): open and
+        // let the browser prompt once.
+        if (!cancelled) {
+          setPermission("prompt");
+          setCameraOn(true);
+        }
       }
     }
 
-    void check();
+    void init();
     return () => {
       cancelled = true;
       cleanup?.();
@@ -111,9 +120,9 @@ export function ScanCamera({
               ? "Camera is blocked in your browser settings"
               : permission === "unsupported"
                 ? "Camera not available here — use manual entry or a wedge scanner"
-                : permission === "granted"
-                  ? "Camera ready — tap to open it"
-                  : "Tap once to enable the camera (permission is remembered)"}
+                : cameraError
+                  ? "Camera unavailable — tap Start camera to try again"
+                  : "Camera is off — tap Start camera"}
         </p>
         {permission !== "unsupported" && permission !== "denied" ? (
           <button
