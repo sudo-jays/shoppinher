@@ -1,5 +1,15 @@
 import Link from "next/link";
-import { Boxes, Package, ScrollText, Settings, Store, Tags, Truck, Users } from "lucide-react";
+import {
+  BarChart3,
+  Boxes,
+  Package,
+  ScrollText,
+  Settings,
+  Store,
+  Tags,
+  Truck,
+  Users,
+} from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireAdminPortal, requireWorkingBranch } from "@/lib/auth/session";
@@ -14,6 +24,13 @@ export default async function AdminHomePage() {
   const isMaterials = canManageMaterials(staff.roles);
 
   const modules = [
+    {
+      href: "/admin/reports",
+      label: "Reports & analytics",
+      description: "Sales for a date range, profit margins, top products & CSV export",
+      icon: BarChart3,
+      show: isOwner,
+    },
     {
       href: "/admin/products",
       label: "Catalog",
