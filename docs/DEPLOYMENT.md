@@ -25,7 +25,7 @@ sudo bash /tmp/shoppinher/scripts/bootstrap.sh
 
 `scripts/bootstrap.sh` is deliberately minimal: it installs `git`/`curl`/`ca-certificates` if missing, clones or updates the repository into `/opt/shoppinher/repo`, then executes `/opt/shoppinher/repo/scripts/ops.sh bootstrap`. `ops.sh bootstrap` is the single idempotent provisioning path and repeats safely, preserving the existing database, `/var/lib/shoppinher/files`, `/etc/shoppinher/app.env` secrets and `/etc/shoppinher/ops.env` config. It covers:
 
-- system packages (`git`, `curl`, `gnupg`, `openssl`, `sudo`, PostgreSQL + client, Nginx, `unattended-upgrades`, `ufw`), Node.js 24 (NodeSource) and `cloudflared`;
+- system packages (`git`, `curl`, `gnupg`, `openssl`, `sudo`, `openssh-server`, PostgreSQL + client, Nginx, `unattended-upgrades`, `ufw`), Node.js 24 (NodeSource) and `cloudflared`;
 - the `shoppinher` runtime user (system, nologin, owns only data files/cache — never code or ops scripts) and root-owned directories/release layout;
 - cloning/updating `/opt/shoppinher/repo` (root-owned);
 - generating `/etc/shoppinher/app.env` (mode 600) with a strong database password and `CRON_SECRET`/`OTP_SECRET` without printing them, and `/etc/shoppinher/ops.env` (mode 640) with non-secret operational defaults; missing secrets are appended to an existing `app.env`, never overwritten; a legacy `/opt/shoppinher/.env.local` is migrated into `app.env`;
@@ -111,7 +111,7 @@ Edit with `sudoedit /etc/shoppinher/ops.env`; rerun `sudo shoppinher-ops bootstr
 - Debian 13 (trixie) VM with a UPS (see DESIGN §12.6) and outbound internet.
 - Domain `shoppinher.app` on Cloudflare (nameservers pointed at Cloudflare).
 - Git access to the `shoppinher` repository (HTTPS deploy or public clone; root-owned clone lives at `/opt/shoppinher/repo`).
-- Packages installed by bootstrap: `git`, `curl`, `ca-certificates`, `postgresql`, `postgresql-client`, `nginx`, `cloudflared`, Node.js 24 (CI and production use Node 24), `unattended-upgrades`, `ufw`.
+- Packages installed by bootstrap: `git`, `curl`, `ca-certificates`, `openssh-server`, `postgresql`, `postgresql-client`, `nginx`, `cloudflared`, Node.js 24 (CI and production use Node 24), `unattended-upgrades`, `ufw`.
 - `pg_dump`/`pg_restore` come from the same PostgreSQL major version as the server (Debian repo package).
 
 ## 2. Runtime user, directories, repository

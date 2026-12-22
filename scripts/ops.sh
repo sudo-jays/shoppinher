@@ -1487,7 +1487,7 @@ install_system_packages() {
   apt-get update -y || return 1
   apt-get install -y --no-install-recommends \
     ca-certificates curl gnupg git openssl sudo \
-    postgresql postgresql-client nginx unattended-upgrades ufw || return 1
+    openssh-server postgresql postgresql-client nginx unattended-upgrades ufw || return 1
 }
 
 ensure_node() {
@@ -1829,6 +1829,12 @@ enable_backup_timers() {
 }
 
 configure_ssh_key_only() {
+  # A fresh VM may not have openssh-server yet; the tunnel SSH ingress needs sshd.
+  if [ "${DRY_RUN:-0}" -eq 1 ]; then
+    log "[dry-run] systemctl enable --now ssh"
+  elif command -v sshd >/dev/null 2>&1 || systemctl cat ssh.service >/dev/null 2>&1; then
+    systemctl enable --now ssh 2>/dev/null || systemctl enable --now sshd 2>/dev/null || true
+  fi
   if [ "${SSH_KEY_ONLY:-1}" != "1" ]; then
     log "==> Skipping SSH key-only hardening (SSH_KEY_ONLY != 1)"
     return 0
