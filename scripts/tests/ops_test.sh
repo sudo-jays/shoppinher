@@ -434,6 +434,24 @@ EOF
   assert_contains "$captured" "scripts/create-owner.mjs ops@example.com Ops Owner --branch MAIN --all-branches" "custom glassbreak account args"
 }
 
+test_service_unit_route_cache_writable() {
+  local unit
+  unit="$(cat "$REPO_ROOT/deploy/systemd/shoppinher.service")"
+  assert_contains "$unit" "/opt/shoppinher/current/.next/cache" "service allows .next/cache writes"
+  assert_contains "$unit" "/opt/shoppinher/current/.next/server/route-cache" "service allows .next/server/route-cache writes"
+  assert_contains "$unit" "ProtectSystem=strict" "service keeps strict system protection"
+
+  new_tmp
+  write_fake_config "$TEST_TMP"
+  OPS_ENV="$TEST_TMP/etc/ops.env"
+  load_config
+  mkdir -p "$TEST_TMP/release/.next/server"
+  APP_USER="$(id -un)" APP_GROUP="$(id -g)"
+  ensure_release_cache_dirs "$TEST_TMP/release"
+  assert_file_exists "$TEST_TMP/release/.next/cache"
+  assert_file_exists "$TEST_TMP/release/.next/server/route-cache"
+}
+
 test_timer_calendars() {
   local timer value
   local timers_dir="$REPO_ROOT/deploy/systemd"
@@ -479,6 +497,7 @@ run_test "deploy dry-run (no mutations)" test_deploy_dry_run
 run_test "failed deploy automatic rollback" test_failed_deploy_rolls_back
 run_test "deploy migration failure restores backup" test_deploy_migration_failure_restores_backup
 run_test "glassbreak owner command" test_glassbreak_command
+run_test "service unit route-cache writable" test_service_unit_route_cache_writable
 run_test "timer calendars + retention math" test_timer_calendars
 
 printf '\nops tests: %d passed, %d failed\n' "$PASSED" "$FAILED"

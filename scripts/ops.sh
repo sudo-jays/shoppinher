@@ -763,6 +763,15 @@ update_repo() {
   git -C "$REPO_DIR" pull --ff-only origin "$BRANCH" || { err "git pull --ff-only failed"; return 1; }
 }
 
+ensure_release_cache_dirs() { # <release_dir>
+  local dir="$1"
+  [ -d "$dir/.next" ] || return 0
+  mkdir -p "$dir/.next/cache" "$dir/.next/server/route-cache" || return 1
+  chown -R "$APP_USER:$APP_GROUP" "$dir/.next/cache" "$dir/.next/server/route-cache" 2>/dev/null || true
+  chmod 750 "$dir/.next/cache" "$dir/.next/server/route-cache" 2>/dev/null || true
+  return 0
+}
+
 build_release() { # <commit> <release_id>
   local commit="$1" id="$2" dir="$RELEASES_DIR/$2"
   validate_release_id "$id" || { err "Invalid release id: $id"; return 1; }
@@ -801,11 +810,7 @@ build_release() { # <commit> <release_id>
   write_release_metadata "$dir" "$id" "$commit" || true
   chown -R root:root "$dir" 2>/dev/null || true
   chmod -R a+rX "$dir" 2>/dev/null || true
-  if [ -d "$dir/.next" ]; then
-    mkdir -p "$dir/.next/cache"
-    chown -R "$APP_USER:$APP_GROUP" "$dir/.next/cache" 2>/dev/null || true
-    chmod 750 "$dir/.next/cache" 2>/dev/null || true
-  fi
+  ensure_release_cache_dirs "$dir" || return 1
   return 0
 }
 
@@ -1109,6 +1114,10 @@ cmd_rollback() {
     fi
   fi
 
+  if ! ensure_release_cache_dirs "$RELEASES_DIR/$target"; then
+    state_write rollback failed "$target" "$target_commit" "$current" "$backup_file" "could not prepare runtime cache dirs"
+    return 1
+  fi
   if ! switch_current_release "$target"; then
     state_write rollback failed "$target" "$target_commit" "$current" "$backup_file" "symlink switch failed"
     return 1
@@ -1840,6 +1849,9 @@ install_systemd_units() {
     return 0
   fi
   [ -d "$REPO_DIR/deploy/systemd" ] || die "Missing systemd templates: $REPO_DIR/deploy/systemd"
+  if [ -d "$CURRENT_LINK/.next" ]; then
+    ensure_release_cache_dirs "$CURRENT_LINK" || true
+  fi
   for unit in "$REPO_DIR"/deploy/systemd/*; do
     [ -f "$unit" ] || continue
     name="$(basename "$unit")"

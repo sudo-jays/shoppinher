@@ -35,7 +35,7 @@ RestrictNamespaces=true
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 UMask=0077
-ReadWritePaths=/var/lib/shoppinher /opt/shoppinher/current/.next/cache
+ReadWritePaths=/var/lib/shoppinher /opt/shoppinher/current/.next/cache /opt/shoppinher/current/.next/server/route-cache
 
 [Install]
 WantedBy=multi-user.target
