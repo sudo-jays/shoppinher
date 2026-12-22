@@ -452,6 +452,21 @@ test_service_unit_route_cache_writable() {
   assert_file_exists "$TEST_TMP/release/.next/server/route-cache"
 }
 
+test_server_power_hardening_dry_run() {
+  new_tmp
+  write_fake_config "$TEST_TMP"
+  OPS_ENV="$TEST_TMP/etc/ops.env"
+  load_config
+  local captured
+  captured="$(DRY_RUN=1 configure_server_power_hardening 2>&1)"
+  assert_contains "$captured" "mask sleep.target suspend.target hibernate.target hybrid-sleep.target" "masks sleep targets"
+  assert_contains "$captured" "10-shoppinher-no-sleep.conf" "writes sleep.conf drop-in"
+  assert_contains "$captured" "10-shoppinher-server.conf" "writes logind drop-in"
+  assert_contains "$captured" "GNOME dconf" "writes GNOME dconf policy"
+  assert_contains "$captured" "Wi-Fi powersave" "disables Wi-Fi powersave"
+  assert_contains "$(cat "$OPS_SCRIPT")" "Restart=always" "cloudflared drop-in restarts always"
+}
+
 test_timer_calendars() {
   local timer value
   local timers_dir="$REPO_ROOT/deploy/systemd"
@@ -498,6 +513,7 @@ run_test "failed deploy automatic rollback" test_failed_deploy_rolls_back
 run_test "deploy migration failure restores backup" test_deploy_migration_failure_restores_backup
 run_test "glassbreak owner command" test_glassbreak_command
 run_test "service unit route-cache writable" test_service_unit_route_cache_writable
+run_test "server power/sleep hardening (dry-run)" test_server_power_hardening_dry_run
 run_test "timer calendars + retention math" test_timer_calendars
 
 printf '\nops tests: %d passed, %d failed\n' "$PASSED" "$FAILED"

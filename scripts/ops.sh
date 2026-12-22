@@ -1253,6 +1253,24 @@ cmd_doctor() {
       if systemctl is-enabled --quiet shoppinher-update.timer 2>/dev/null; then note "optional update timer is enabled (ENABLE_UPDATE_TIMER=0)"; else pass "optional update timer disabled"; fi
     fi
     if systemctl is-active --quiet cloudflared; then pass "cloudflared active"; else note "cloudflared not active (tunnel may still need setup)"; fi
+    local sleep_unit sleep_masked=1
+    for sleep_unit in sleep.target suspend.target hibernate.target hybrid-sleep.target; do
+      if [ "$(systemctl is-enabled "$sleep_unit" 2>/dev/null || true)" != "masked" ]; then sleep_masked=0; fi
+    done
+    if [ "$sleep_masked" -eq 1 ]; then pass "sleep/suspend/hibernate targets masked"; else fail "sleep/suspend/hibernate targets are not masked (server can sleep and drop the tunnel)"; fi
+    if [ -f /etc/systemd/sleep.conf.d/10-shoppinher-no-sleep.conf ] && grep -q '^AllowSuspend=no' /etc/systemd/sleep.conf.d/10-shoppinher-no-sleep.conf 2>/dev/null; then pass "systemd sleep disabled (AllowSuspend=no)"; else fail "systemd sleep config missing/not hardened"; fi
+    if [ -f /etc/systemd/logind.conf.d/10-shoppinher-server.conf ] && grep -q '^HandleLidSwitch=ignore' /etc/systemd/logind.conf.d/10-shoppinher-server.conf 2>/dev/null && grep -q '^IdleAction=ignore' /etc/systemd/logind.conf.d/10-shoppinher-server.conf 2>/dev/null; then pass "logind lid/idle sleep disabled"; else fail "logind sleep/lid hardening missing"; fi
+    if command -v dconf >/dev/null 2>&1; then
+      if [ -f /etc/dconf/db/local.d/00-shoppinher-no-suspend ] && [ -f /etc/dconf/db/local.d/locks/00-shoppinher-no-suspend ]; then pass "GNOME idle suspend policy installed + locked"; else fail "GNOME idle suspend policy missing"; fi
+    else
+      pass "GNOME dconf not installed (skipped)"
+    fi
+    if [ -d /etc/NetworkManager ]; then
+      if [ -f /etc/NetworkManager/conf.d/99-shoppinher-wifi-powersave.conf ] && grep -q 'wifi.powersave = 2' /etc/NetworkManager/conf.d/99-shoppinher-wifi-powersave.conf 2>/dev/null; then pass "NetworkManager Wi-Fi power save disabled"; else fail "NetworkManager Wi-Fi power-save config missing"; fi
+    else
+      pass "NetworkManager not installed (wired/other network; skipped)"
+    fi
+    if [ -f /etc/systemd/system/cloudflared.service.d/10-shoppinher.conf ] && grep -q '^Restart=always' /etc/systemd/system/cloudflared.service.d/10-shoppinher.conf 2>/dev/null; then pass "cloudflared supervised (Restart=always)"; else fail "cloudflared drop-in missing Restart=always"; fi
   else
     note "systemctl not available; skipped service checks"
   fi
@@ -1843,6 +1861,49 @@ sync_nginx() {
   fi
 }
 
+configure_server_power_hardening() {
+  log "==> Hardening server against sleep/suspend and Wi-Fi power save"
+  if [ "${DRY_RUN:-0}" -eq 1 ]; then
+    log "[dry-run] mask sleep.target suspend.target hibernate.target hybrid-sleep.target"
+    log "[dry-run] write /etc/systemd/sleep.conf.d/10-shoppinher-no-sleep.conf and /etc/systemd/logind.conf.d/10-shoppinher-server.conf"
+    log "[dry-run] write GNOME dconf system policy (idle suspend off + locks) and NetworkManager Wi-Fi powersave off"
+    return 0
+  fi
+
+  # A production server must never suspend/hibernate. GNOME on Debian desktops
+  # auto-suspends after 15 minutes idle by default; masking sleep targets and
+  # disabling logind sleep makes that request fail safely.
+  systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null 2>&1 || return 1
+  install -d -m 0755 /etc/systemd/sleep.conf.d
+  write_file_if_changed /etc/systemd/sleep.conf.d/10-shoppinher-no-sleep.conf 0644 "$(printf '[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n')" root:root || true
+
+  install -d -m 0755 /etc/systemd/logind.conf.d
+  write_file_if_changed /etc/systemd/logind.conf.d/10-shoppinher-server.conf 0644 "$(printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=ignore\nHandleHibernateKey=ignore\nHandlePowerKey=ignore\nIdleAction=ignore\n')" root:root || true
+
+  # GNOME Settings Daemon reads system dconf defaults; locks prevent a desktop
+  # session from re-enabling idle suspend/dim on this server.
+  if command -v dconf >/dev/null 2>&1; then
+    install -d -m 0755 /etc/dconf/db/local.d /etc/dconf/db/local.d/locks
+    write_file_if_changed /etc/dconf/db/local.d/00-shoppinher-no-suspend 0644 "$(printf "[org/gnome/settings-daemon/plugins/power]\nsleep-inactive-ac-timeout=0\nsleep-inactive-ac-type='nothing'\nsleep-inactive-battery-timeout=0\nsleep-inactive-battery-type='nothing'\nidle-dim=false\n")" root:root || true
+    write_file_if_changed /etc/dconf/db/local.d/locks/00-shoppinher-no-suspend 0644 "$(printf "/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-timeout\n/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type\n/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-timeout\n/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type\n/org/gnome/settings-daemon/plugins/power/idle-dim\n")" root:root || true
+    dconf update >/dev/null 2>&1 || warn "dconf update failed; GNOME idle suspend policy not refreshed"
+  fi
+
+  # Servers on Wi-Fi must not let NetworkManager power-save the radio.
+  if [ -d /etc/NetworkManager ]; then
+    install -d -m 0755 /etc/NetworkManager/conf.d
+    write_file_if_changed /etc/NetworkManager/conf.d/99-shoppinher-wifi-powersave.conf 0644 "$(printf '[connection]\nwifi.powersave = 2\n')" root:root || true
+    if command -v nmcli >/dev/null 2>&1 && systemctl is-active --quiet NetworkManager; then
+      nmcli general reload >/dev/null 2>&1 || warn "nmcli general reload failed; Wi-Fi power-save config applies at next NetworkManager restart"
+    fi
+  fi
+
+  if systemctl is-active --quiet systemd-logind; then
+    systemctl reload systemd-logind >/dev/null 2>&1 || warn "systemd-logind reload failed; lid/idle policy applies at next logind restart (sleep targets are already masked)"
+  fi
+  log "    sleep/suspend masked; logind, GNOME idle and Wi-Fi power-save hardened"
+}
+
 install_systemd_units() {
   log "==> Installing systemd units and ops CLI"
   local unit name changed=0
@@ -1860,9 +1921,11 @@ install_systemd_units() {
     if install_file_checked "$unit" "$SYSTEMD_DIR/$name" 0644 root:root; then changed=1; fi
   done
   install_ops_binary
-  # Slow VM/network links can need more than the package's 15s notify timeout for cloudflared.
+  # Slow VM/network links can need more than the package's 15s notify timeout
+  # for cloudflared. Keep the tunnel supervised even after clean exits/power or
+  # link flaps (Restart=always + no start-limit lockout) and boot after network.
   run install -d -m 0755 "$SYSTEMD_DIR/cloudflared.service.d"
-  write_file_if_changed "$SYSTEMD_DIR/cloudflared.service.d/10-shoppinher.conf" 0644 "$(printf '[Service]\nTimeoutStartSec=120\n')" root:root || true
+  write_file_if_changed "$SYSTEMD_DIR/cloudflared.service.d/10-shoppinher.conf" 0644 "$(printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nTimeoutStartSec=120\nRestart=always\nRestartSec=5s\n')" root:root || true
   # The old layout gave the runtime user passwordless restart; new deploy runs as root.
   if [ -f /etc/sudoers.d/shoppinher-deploy ]; then
     rm -f /etc/sudoers.d/shoppinher-deploy
@@ -2155,6 +2218,7 @@ cmd_bootstrap() {
   ensure_postgres || die "PostgreSQL setup failed"
   sync_nginx || die "Nginx setup failed"
   install_systemd_units || die "systemd setup failed"
+  configure_server_power_hardening || die "Server power/sleep hardening failed"
   configure_ssh_key_only || warn "SSH hardening failed"
   configure_unattended_upgrades
   configure_ufw || die "Firewall setup failed"

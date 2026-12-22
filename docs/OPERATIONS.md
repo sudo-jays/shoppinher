@@ -162,6 +162,9 @@ sudo shoppinher-ops doctor
 
 `restore` stops the app, verifies the dump, restores in a single transaction, restarts and health-checks. If restore fails, transaction rolls back and the app restarts; check disk/backup verification. If the whole VM is gone, follow [DEPLOYMENT.md §15](DEPLOYMENT.md#15-disaster-recovery-runbook-fresh-server).
 
+### Public site 530/1033 or SSH `websocket: bad handshake` (server asleep / tunnel down)
+Public Cloudflare `1033` / HTTP `530` means the tunnel connector is offline. On `appserver` (GNOME desktop on Wi-Fi), GNOME idle suspend previously slept the whole server for 20 minutes; bootstrap now masks sleep targets, disables logind/lid/IDLE sleep, locks GNOME idle-suspend off and disables NetworkManager Wi-Fi power save (`sudo shoppinher-ops doctor` checks these + cloudflared `Restart=always`). Diagnose: `sudo journalctl -b --no-pager | grep -iE "suspend|sleep|PM:"`, `systemctl status cloudflared`, `sudo systemctl is-enabled sleep.target suspend.target`. If the server is awake but cloudflared is down: `sudo systemctl restart cloudflared`; if hardening checks fail: `sudo shoppinher-ops bootstrap --no-deploy --no-backup` and re-check `doctor`.
+
 ### Backup timer or restore-test failing
 
 ```bash
