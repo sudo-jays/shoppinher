@@ -82,7 +82,7 @@ export default async function PrintDocPage({
   if (doc === "tags") return <TagsPrint staff={staff} branch={branch} searchParams={sp} />;
   if (doc === "receipt") return <ReceiptPrint staff={staff} searchParams={sp} />;
   if (doc === "order-form") {
-    return <OrderFormPrint staff={staff} searchParams={sp} />;
+    return <OrderFormPrint staff={staff} branch={branch} searchParams={sp} />;
   }
   if (doc === "transfer-slip") {
     return <TransferSlipPrint staff={staff} searchParams={sp} />;

@@ -383,6 +383,16 @@
   }
 }
 
+.order-form-sheet {
+  break-after: page;
+  page-break-after: always;
+}
+
+.order-form-sheet:last-child {
+  break-after: auto;
+  page-break-after: auto;
+}
+
 .doc-header {
   display: flex;
   align-items: flex-start;

@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ClipboardList,
   Package,
+  Printer,
   ScanLine,
   Tags,
 } from "lucide-react";
@@ -56,6 +57,16 @@ interface ProductionAction {
   icon: typeof ScanLine;
 }
 
+interface ProductionBatch {
+  fulfillment_date: string;
+  slot_letter: string | null;
+  slot_label: string | null;
+  slot_color: string | null;
+  active_orders: number;
+  tag_orders: number;
+  delivery_orders: number;
+}
+
 export default async function ProductionHubPage() {
   const { staff, branch } = await requireWorkingBranch();
   const todayResult = await query<{ today: string }>(
@@ -63,7 +74,7 @@ export default async function ProductionHubPage() {
   );
   const today = todayResult.rows[0]?.today ?? "";
 
-  const [inventory, ordersResult] = await Promise.all([
+  const [inventory, ordersResult, batchesResult] = await Promise.all([
     loadProductionInventory(branch.id),
     query<ProductionOrder>(
       `select o.id, o.order_no, o.shelf_no, o.status, o.source, o.fulfillment_type,
@@ -78,8 +89,33 @@ export default async function ProductionHubPage() {
        order by o.fulfillment_date, ts.sort_order, o.shelf_no nulls last, o.created_at`,
       [branch.id],
     ),
+    query<ProductionBatch>(
+      `select to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
+              ts.letter as slot_letter, ts.label as slot_label, ts.color_hex as slot_color,
+              count(*) filter (
+                where o.status in ('confirmed','in_production','ready','out_for_delivery')
+              )::int as active_orders,
+              count(*) filter (
+                where o.status not in ('cancelled','expired') and o.shelf_no is not null
+              )::int as tag_orders,
+              count(*) filter (
+                where o.fulfillment_type = 'delivery' and d.control_no is not null
+              )::int as delivery_orders
+       from orders o
+       left join deliveries d on d.order_id = o.id
+       left join time_slots ts on ts.id = o.slot_id
+       where o.branch_id = $1 and o.status not in ('cancelled','expired')
+       group by o.fulfillment_date, ts.letter, ts.label, ts.color_hex, ts.sort_order
+       having count(*) filter (
+         where o.status in ('confirmed','in_production','ready','out_for_delivery')
+       ) > 0
+       order by o.fulfillment_date desc, ts.sort_order nulls last
+       limit 12`,
+      [branch.id],
+    ),
   ]);
   const orders = ordersResult.rows;
+  const batches = batchesResult.rows;
 
   const itemsResult =
     orders.length === 0
@@ -222,6 +258,78 @@ export default async function ProductionHubPage() {
           })}
         </div>
       </section>
+
+      {batches.length > 0 ? (
+        <section className="min-w-0">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 font-heading text-lg font-semibold tracking-tight">
+                <Printer className="size-4 text-brand-plum" aria-hidden="true" />
+                Print by batch
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                One batch = fulfillment date + time slot. Print tags and production order forms
+                for {branch.code}; delivery forms are printed from Dispatch day schedule.
+              </p>
+            </div>
+          </div>
+          <div className="mt-2 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {batches.map((batch) => {
+              const key = `${batch.fulfillment_date}-${batch.slot_letter ?? "none"}`;
+              return (
+                <article
+                  key={key}
+                  className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm"
+                  style={{ borderTopWidth: 4, borderTopColor: batch.slot_color ?? "#D81B7F" }}
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className="inline-flex size-8 items-center justify-center rounded-lg font-heading text-base font-bold text-white"
+                      style={{ backgroundColor: batch.slot_color ?? "#6B5B63" }}
+                    >
+                      {batch.slot_letter ?? "—"}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-semibold">{formatManilaDate(batch.fulfillment_date)}</p>
+                      <p className="break-words text-xs text-muted-foreground">
+                        {batch.slot_label ?? "No time slot"}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="mt-2 break-words text-xs text-muted-foreground">
+                    {batch.active_orders} active order{batch.active_orders === 1 ? "" : "s"} ·{" "}
+                    {batch.tag_orders} tag{batch.tag_orders === 1 ? "" : "s"} ready ·{" "}
+                    {batch.delivery_orders} delivery form
+                    {batch.delivery_orders === 1 ? "" : "s"}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Link
+                      href={`/print/tags?date=${encodeURIComponent(batch.fulfillment_date)}${
+                        batch.slot_letter
+                          ? `&slot=${encodeURIComponent(batch.slot_letter)}`
+                          : ""
+                      }`}
+                      className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary sm:min-h-10"
+                    >
+                      Print tags ({batch.tag_orders})
+                    </Link>
+                    <Link
+                      href={`/print/order-form?date=${encodeURIComponent(batch.fulfillment_date)}${
+                        batch.slot_letter
+                          ? `&slot=${encodeURIComponent(batch.slot_letter)}`
+                          : ""
+                      }`}
+                      className="inline-flex min-h-11 items-center rounded-xl border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary sm:min-h-10"
+                    >
+                      Order forms ({batch.active_orders})
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <section className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
