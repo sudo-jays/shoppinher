@@ -256,6 +256,32 @@ Verify: `systemctl list-timers 'shoppinher-*'`, `journalctl -u shoppinher-email 
 - **Turnstile** (optional): set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` and rebuild to enable the widget/siteverify; DB rate limits are always active.
 - **Official Facebook URL** (I-15): set in `/admin/settings` Shop profile (or `shop_facebook_url` setting) when confirmed by the owner.
 
+### Valentine's rehearsal (step 18, D-72)
+
+`scripts/seed-valentine-rehearsal.mjs` seeds 200 orders across MAIN + POP1 and 4 batches (date + slots A–D) and exercises the real SQL workflow (online checkout + payment verification, staff payments, production consumption, dispatch, rider COD cash/transfer remittances, on-the-spot + end-of-day payouts, transfer to POP1, expenses, closing both cash sessions with 0.00 variance). **Never run it against the live database**; use a fresh scratch database restored from the latest backup:
+
+```bash
+# On the VM (as the shoppinher user; no secrets printed here)
+sudo -u postgres psql -c "drop database if exists shoppinher_rehearsal" -c "create database shoppinher_rehearsal owner shoppinher"
+SCRATCH_URL=$(node --input-type=module -e '
+import nextEnv from "@next/env";
+const silent = { error() {}, warn() {}, info() {} };
+nextEnv.loadEnvConfig(process.cwd(), true, silent);
+const url = new URL(process.env.DATABASE_URL);
+url.pathname = "/shoppinher_rehearsal";
+process.stdout.write(url.toString());
+')
+pg_restore --clean --if-exists --no-owner --no-privileges --dbname="$SCRATCH_URL" /var/backups/shoppinher/shoppinher-YYYYMMDD-HHMMSS.dump
+DATABASE_URL="$SCRATCH_URL" npm run db:migrate
+DATABASE_URL="$SCRATCH_URL" npm run rehearsal:valentine -- --confirm --rollback   # verification only
+DATABASE_URL="$SCRATCH_URL" npm run rehearsal:valentine -- --confirm             # leaves scratch data for page/print checks
+# optional: run a temporary Next server on another port against the scratch DB for authenticated page/print checks
+# cleanup
+sudo -u postgres psql -c "drop database if exists shoppinher_rehearsal"
+```
+
+After seeding, browse `/staff/production` → **Print by batch** (tags + production order forms by date/slot), `/staff/dispatch?view=day&date=YYYY-MM-DD&slot=A` (delivery forms), and `/staff/transfers` (transfer slip); all pages/print routes should return 200 and `print_log` should record the generated batches. The script refuses to run without `--confirm` and refuses a database that already contains the same rehearsal marker.
+
 ## 12. Troubleshooting
 
 | Symptom | Check |

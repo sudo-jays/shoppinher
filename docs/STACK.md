@@ -77,4 +77,4 @@
 3. If the choice changes the design (new framework/category), update [DESIGN.md](DESIGN.md) Decision Log + Change Log and this file in the same change.
 4. Update this table (installed vs planned) when a 🟡 dependency gets installed.
 
-Last updated: 2026-12-23 (D-69: nodemailer + leaflet/react-leaflet installed).
+Last updated: 2026-12-24 (D-72: no new libraries; Valentine's rehearsal script + batch order-form printing/print center).

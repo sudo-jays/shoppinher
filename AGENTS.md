@@ -79,6 +79,7 @@ This file is the **canonical instruction file** for every AI session (any agent/
 
 - `npm run dev` · `npm run lint` · `npm run typecheck` · `npm test` · `npm run build` · `npm run start`
 - `npm run db:migrate` (apply pending `db/migrations/` SQL files against `DATABASE_URL`)
+- `npm run rehearsal:valentine -- --confirm [--rollback]` (VALENTINE'S REHEARSAL: 200-order scratch-DB workflow check; **never against live data** — see DEPLOYMENT.md rehearsal section)
 - `bash scripts/deploy.sh` (VM: pull → `npm ci` → migrate → build → restart → health check; `--no-pull`, `--no-migrate`)
 - `sudo bash scripts/provision.sh` (fresh Debian VM: install/configure packages, Node, cloudflared, app user, PostgreSQL, Nginx, systemd, first deploy + backup test; `--no-deploy`, `--no-backup`, `--lan` for temporary local-network Nginx)
 - `sudo bash scripts/cloudflare-tunnel.sh` (VM: render `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml` using `CLOUDFLARE_TUNNEL_ID` in `.env.local`, install/enable cloudflared; idempotent)

@@ -78,6 +78,7 @@ Nightly backups run via `shoppinher-backup.timer` (`scripts/backup.sh`).
 | `npm run lint` / `npm run typecheck` / `npm test` | Quality checks (also run in GitHub Actions) |
 | `npm run db:migrate` | Apply pending SQL migrations in `db/migrations/` |
 | `npm run seed:demo [-- --publish]` | Guarded idempotent demo products/add-ons/images seed (never overwrites existing product slugs; `--publish` switches storefront mode to ordering) |
+| `npm run rehearsal:valentine -- --confirm [--rollback] [--date=2027-02-14]` | Guarded Valentine's rehearsal seed + SQL workflow checks (200 orders, MAIN/POP1, 4 batches, bulk print readiness, dispatch, rider payouts spot+EOD, transfer to POP1, both cash sessions closed 0 variance). **Run only against a fresh scratch database restored from backup** (`--rollback` wraps the run in a rolled-back transaction) |
 | `sudo bash scripts/provision.sh` | Fresh VM: install/configure everything (packages, Node, cloudflared, user, PostgreSQL, Nginx, systemd) and run the first deploy |
 | `sudo bash scripts/cloudflare-tunnel.sh` | Configure/refresh Cloudflare Tunnel from `CLOUDFLARE_TUNNEL_ID` in `.env.local` (idempotent) |
 | `bash scripts/deploy.sh` | VM deploy: pull, install, migrate, build, restart systemd, health check |
