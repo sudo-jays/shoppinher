@@ -109,6 +109,7 @@ export default async function PaymentsPage({
       `select ${PAYMENT_SELECT}
        from payments p
        join orders o on o.id = p.order_id
+       left join customers c on c.id = o.customer_id
        join payment_methods pm on pm.id = p.method_id
        left join staff_profiles sp on sp.user_id = p.verified_by
        where p.status = 'submitted'
@@ -120,6 +121,7 @@ export default async function PaymentsPage({
       `select ${PAYMENT_SELECT}
        from payments p
        join orders o on o.id = p.order_id
+       left join customers c on c.id = o.customer_id
        join payment_methods pm on pm.id = p.method_id
        left join staff_profiles sp on sp.user_id = p.verified_by
        where p.status <> 'submitted'
