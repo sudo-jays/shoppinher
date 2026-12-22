@@ -202,8 +202,8 @@ async function applyQuoteDraft(
     }
     await client.query(
       `update public.order_items
-          set unit_price = $2, qty = $3, customization_notes = $4,
-              line_total = round($3 * $2, 2)
+          set unit_price = $2::numeric, qty = $3::numeric, customization_notes = $4,
+              line_total = round($3::numeric * $2::numeric, 2)
         where id = $1 and order_id = $5`,
       [item.item_id, item.unit_price, item.qty, item.customization_notes, orderId],
     );
@@ -231,7 +231,7 @@ async function applyQuoteDraft(
         ? (variantCost.manualUnitCost ?? 0) + variantCost.miscCost
         : materialCost + (variantCost?.miscCost ?? 0);
       await client.query(
-        `update public.order_items set unit_cost_snap = $2 where id = $1`,
+        `update public.order_items set unit_cost_snap = $2::numeric where id = $1`,
         [item.item_id, roundMoney(computedCost)],
       );
     }
