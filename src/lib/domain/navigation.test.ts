@@ -18,6 +18,8 @@ describe("navigation helpers", () => {
     expect(backLabelForPath("/staff/payments?notice=x")).toBe("Payments");
     expect(backLabelForPath("/staff/orders/123")).toBe("Orders");
     expect(backLabelForPath("/admin/storefront/options")).toBe("Custom option groups");
+    expect(backLabelForPath("/q/SH-261222-001")).toBe("Order quick view");
+    expect(backLabelForPath("/print/order-form")).toBe("Order forms");
     expect(backLabelForPath("/admin")).toBe("Admin portal");
     expect(backLabelForPath("/unknown", "Orders")).toBe("Orders");
   });
