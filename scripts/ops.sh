@@ -1261,7 +1261,7 @@ cmd_doctor() {
     if [ -f /etc/systemd/sleep.conf.d/10-shoppinher-no-sleep.conf ] && grep -q '^AllowSuspend=no' /etc/systemd/sleep.conf.d/10-shoppinher-no-sleep.conf 2>/dev/null; then pass "systemd sleep disabled (AllowSuspend=no)"; else fail "systemd sleep config missing/not hardened"; fi
     if [ -f /etc/systemd/logind.conf.d/10-shoppinher-server.conf ] && grep -q '^HandleLidSwitch=ignore' /etc/systemd/logind.conf.d/10-shoppinher-server.conf 2>/dev/null && grep -q '^IdleAction=ignore' /etc/systemd/logind.conf.d/10-shoppinher-server.conf 2>/dev/null; then pass "logind lid/idle sleep disabled"; else fail "logind sleep/lid hardening missing"; fi
     if command -v dconf >/dev/null 2>&1; then
-      if [ -f /etc/dconf/db/local.d/00-shoppinher-no-suspend ] && [ -f /etc/dconf/db/local.d/locks/00-shoppinher-no-suspend ]; then pass "GNOME idle suspend policy installed + locked"; else fail "GNOME idle suspend policy missing"; fi
+      if [ -f /etc/dconf/profile/user ] && grep -q '^system-db:local' /etc/dconf/profile/user 2>/dev/null && [ -f /etc/dconf/db/local.d/00-shoppinher-no-suspend ] && [ -f /etc/dconf/db/local.d/locks/00-shoppinher-no-suspend ]; then pass "GNOME idle suspend policy installed + locked"; else fail "GNOME idle suspend policy/profile missing"; fi
     else
       pass "GNOME dconf not installed (skipped)"
     fi
@@ -1880,9 +1880,15 @@ configure_server_power_hardening() {
   install -d -m 0755 /etc/systemd/logind.conf.d
   write_file_if_changed /etc/systemd/logind.conf.d/10-shoppinher-server.conf 0644 "$(printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\nHandleSuspendKey=ignore\nHandleHibernateKey=ignore\nHandlePowerKey=ignore\nIdleAction=ignore\n')" root:root || true
 
-  # GNOME Settings Daemon reads system dconf defaults; locks prevent a desktop
-  # session from re-enabling idle suspend/dim on this server.
+  # GNOME Settings Daemon reads system dconf defaults; the dconf profile must
+  # include system-db:local (Debian omits /etc/dconf/profile/user unless set)
+  # and locks prevent a desktop session from re-enabling idle suspend/dim.
   if command -v dconf >/dev/null 2>&1; then
+    if [ ! -f /etc/dconf/profile/user ]; then
+      write_file_if_changed /etc/dconf/profile/user 0644 "$(printf 'user-db:user\nsystem-db:local\n')" root:root || true
+    elif ! grep -q '^system-db:local' /etc/dconf/profile/user 2>/dev/null; then
+      write_file_if_changed /etc/dconf/profile/user 0644 "$(printf '%s\nsystem-db:local\n' "$(cat /etc/dconf/profile/user)")" root:root || true
+    fi
     install -d -m 0755 /etc/dconf/db/local.d /etc/dconf/db/local.d/locks
     write_file_if_changed /etc/dconf/db/local.d/00-shoppinher-no-suspend 0644 "$(printf "[org/gnome/settings-daemon/plugins/power]\nsleep-inactive-ac-timeout=0\nsleep-inactive-ac-type='nothing'\nsleep-inactive-battery-timeout=0\nsleep-inactive-battery-type='nothing'\nidle-dim=false\n")" root:root || true
     write_file_if_changed /etc/dconf/db/local.d/locks/00-shoppinher-no-suspend 0644 "$(printf "/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-timeout\n/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type\n/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-timeout\n/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type\n/org/gnome/settings-daemon/plugins/power/idle-dim\n")" root:root || true
@@ -1895,6 +1901,18 @@ configure_server_power_hardening() {
     write_file_if_changed /etc/NetworkManager/conf.d/99-shoppinher-wifi-powersave.conf 0644 "$(printf '[connection]\nwifi.powersave = 2\n')" root:root || true
     if command -v nmcli >/dev/null 2>&1 && systemctl is-active --quiet NetworkManager; then
       nmcli general reload >/dev/null 2>&1 || warn "nmcli general reload failed; Wi-Fi power-save config applies at next NetworkManager restart"
+      while IFS=: read -r conn_name conn_type; do
+        [ "$conn_type" = "802-11-wireless" ] || continue
+        nmcli connection modify "$conn_name" 802-11-wireless.powersave 2 >/dev/null 2>&1 || true
+      done < <(nmcli -t -f NAME,TYPE connection show 2>/dev/null || true)
+      for dev_path in /sys/class/net/*; do
+        [ -d "$dev_path/wireless" ] || continue
+        dev_name="$(basename "$dev_path")"
+        nmcli device reapply "$dev_name" >/dev/null 2>&1 || true
+        if command -v iwconfig >/dev/null 2>&1; then
+          iwconfig "$dev_name" power off >/dev/null 2>&1 || true
+        fi
+      done
     fi
   fi
 
