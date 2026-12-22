@@ -99,6 +99,7 @@ Check whether the latest backup is actually restorable at least before go-live a
 - Firewall: UFW default-deny inbound; port 22 only on loopback (cloudflared) and from `SSH_ALLOWED_CIDRS`; no public 22/80/443/5432/3000. Review/change: edit `SSH_ALLOWED_CIDRS` in `/etc/shoppinher/ops.env` → `sudo shoppinher-ops bootstrap --no-deploy --no-backup` → `sudo ufw status numbered`.
 - SSH: key-only (`PasswordAuthentication no`) once an authorized key exists; Cloudflare Access SSH via `ssh.shoppinher.app` is the recommended remote path.
 - Secrets: `/etc/shoppinher/app.env` 600 root; `/etc/cloudflared/<id>.json` 600 root; never commit/print. `doctor` checks presence without printing values.
+- Temporary production accounts (pre-go-live only): production has one temporary owner/admin account and one combined `cashier+florist` staff account; their temporary credentials are stored only in `/root/shoppinher-temp-accounts.txt` (root:root 600) on `appserver`. Remove or rotate both accounts before go-live, and rotate the SMTP provider password (the old VM previously shared it). Never copy these credentials into docs, git, chat, or logs.
 - Security updates: `unattended-upgrades` (security origins only, no automatic reboot).
 - Weekly/manual full update: `sudo shoppinher-ops update [--dry-run] [--no-reboot]`. Default reboot policy `never` (reports `/var/run/reboot-required` + packages; run `sudo reboot` when convenient). To opt in to weekly timer: `ENABLE_UPDATE_TIMER=1` (+ `UPDATE_REBOOT_POLICY=never|auto`) in `ops.env`, then `bootstrap --no-deploy --no-backup`.
 - Audit: `sudo shoppinher-ops logs audit 50`, `sudo shoppinher-ops logs deploy 50`.
@@ -122,7 +123,7 @@ ssh shoppinher-access
 - After replacing the VM, clear the old host key (`ssh-keygen -R ssh.shoppinher.app`), verify the new fingerprint on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and accept it.
 - `websocket: bad handshake` → check sshd/tunnel ingress (or dashboard-token tunnel missing SSH public hostname), and clear stale local Access token files `~/.cloudflared/ssh.shoppinher.app-*`.
 - Passwordless sudo on the admin account is optional; see [DEPLOYMENT.md §2](DEPLOYMENT.md#passwordless-sudo-optional-admin-convenience). Validate sudoers with `visudo -c` before testing `sudo -n shoppinher-ops status`.
-- Old VM `shoppinher-vm` is **not** production after cutover; clean/repurpose it for local testing only after go-live (disable its Cloudflare tunnel/timers and rotate secrets).
+- Old VM `shoppinher-vm` is **not** production after cutover; it is cleaned/isolated for local testing only (cloudflared config/credentials/units removed, production timers disabled, SMTP/tunnel secrets removed, CRON/OTP rotated). Its local DB/files/backups remain only pending owner approval to archive or scrub.
 
 ## Emergency runbooks
 
