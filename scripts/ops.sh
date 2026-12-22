@@ -12,6 +12,7 @@
 #   restore-test [--file <file>] [--dry-run]
 #   status
 #   doctor
+#   glassbreak [email] [full name] [--branch CODE]
 #   update [--no-reboot] [--dry-run]
 #   logs [service] [lines]
 #
@@ -1352,6 +1353,54 @@ cmd_doctor() {
   [ "$fails" -eq 0 ] || return 1
 }
 
+cmd_glassbreak() {
+  local email="glassbreak@shoppinher.app"
+  local full_name="Glassbreak Owner"
+  local branch_code="MAIN"
+  local -a positional=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --branch)
+        [ $# -ge 2 ] || die "Missing value for --branch"
+        branch_code="$2"
+        shift 2
+        ;;
+      -h|--help)
+        printf '%s\n' "Usage: sudo shoppinher-ops glassbreak [email] [full name] [--branch <CODE>]"
+        return 0
+        ;;
+      -*) die "Unknown option for glassbreak: $1" ;;
+      *)
+        positional+=("$1")
+        shift
+        ;;
+    esac
+  done
+  if [ "${#positional[@]}" -ge 1 ]; then email="${positional[0]}"; fi
+  if [ "${#positional[@]}" -ge 2 ]; then full_name="${positional[1]}"; fi
+  if [ "${#positional[@]}" -gt 2 ]; then die "Too many arguments for glassbreak"; fi
+
+  require_root
+  load_config
+  if [ ! -f "$APP_ENV" ]; then
+    die "Missing app env file: $APP_ENV (run: sudo shoppinher-ops bootstrap)"
+  fi
+  if [ ! -d "$CURRENT_LINK" ] || [ ! -f "$CURRENT_LINK/scripts/create-owner.mjs" ]; then
+    die "No deployed release found at $CURRENT_LINK (deploy first)"
+  fi
+  if [ "${DRY_RUN:-0}" -eq 1 ]; then
+    log "[dry-run] would create/reset glassbreak owner account: $email ($full_name) on branch $branch_code (all active branches); password generated and printed once"
+    return 0
+  fi
+  command -v node >/dev/null 2>&1 || die "node not found in PATH"
+  log "Creating/resetting glassbreak owner account on branch $branch_code (all active branches)"
+  (
+    cd "$CURRENT_LINK" && \
+      SHOPPINHER_APP_ENV="$APP_ENV" node scripts/create-owner.mjs "$email" "$full_name" --branch "$branch_code" --all-branches
+  ) || die "Failed to create glassbreak owner account"
+  audit_event "glassbreak" "success" "owner account $email (branch $branch_code, all active branches)"
+}
+
 cmd_logs() {
   load_config
   local svc="${1:-shoppinher}" lines="${2:-100}"
@@ -2034,8 +2083,9 @@ Bootstrap complete. Remaining manual steps:
   3. Review SSH allowlist in /etc/shoppinher/ops.env (SSH_ALLOWED_CIDRS) and rerun
        sudo shoppinher-ops bootstrap --no-deploy --no-backup
      if your trusted LAN subnet differs.
-  4. Create the owner staff account (from /opt/shoppinher/current as root):
-       sudo bash -c 'cd /opt/shoppinher/current && node scripts/create-owner.mjs owner@example.com "Owner Name"'
+  4. Create or reset the glassbreak owner account (prints a generated password once):
+       sudo shoppinher-ops glassbreak
+     Optional custom identity: sudo shoppinher-ops glassbreak <email> "<Full Name>" [--branch MAIN]
   5. SMTP (I-02): set SMTP_USER/SMTP_PASS in /etc/shoppinher/app.env
        sudoedit /etc/shoppinher/app.env
        sudo systemctl restart shoppinher
@@ -2165,6 +2215,7 @@ ops_main() {
     restore-test) cmd_restore_test "$@" ;;
     status) cmd_status "$@" ;;
     doctor) cmd_doctor "$@" ;;
+    glassbreak) cmd_glassbreak "$@" ;;
     update) cmd_update "$@" ;;
     logs) cmd_logs "$@" ;;
     -h|--help|help) usage ;;

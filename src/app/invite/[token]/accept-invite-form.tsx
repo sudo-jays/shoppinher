@@ -12,15 +12,18 @@ export function AcceptInviteForm({
   token,
   email,
   fullName,
+  mode = "invite",
 }: {
   token: string;
   email: string;
   fullName: string;
+  mode?: "invite" | "reset";
 }) {
   const [state, formAction, isPending] = useActionState<ActionState | null, FormData>(
     acceptInviteAction,
     null,
   );
+  const isReset = mode === "reset";
 
   return (
     <form action={formAction} className="flex flex-col gap-4">
@@ -41,7 +44,7 @@ export function AcceptInviteForm({
       ) : null}
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="password">Create a password</Label>
+        <Label htmlFor="password">{isReset ? "New password" : "Create a password"}</Label>
         <Input
           id="password"
           name="password"
@@ -70,7 +73,13 @@ export function AcceptInviteForm({
       </div>
 
       <Button type="submit" size="lg" className="h-11 text-base" disabled={isPending}>
-        {isPending ? "Setting password…" : "Set password & continue"}
+        {isPending
+          ? isReset
+            ? "Resetting password…"
+            : "Setting password…"
+          : isReset
+            ? "Reset password & continue"
+            : "Set password & continue"}
       </Button>
     </form>
   );

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Create (or reset) an owner staff account. Usage:
-//   node scripts/create-owner.mjs <email> "<full name>" [password] [--branch CODE]
+//   node scripts/create-owner.mjs <email> "<full name>" [password] [--branch CODE] [--all-branches]
 // If password is omitted a temporary random password is generated and printed once.
 import { randomBytes, scrypt as scryptCallback } from "node:crypto";
 import { promisify } from "node:util";
@@ -39,17 +39,20 @@ async function hashPassword(password) {
 }
 
 function usage() {
-  console.error('Usage: node scripts/create-owner.mjs <email> "<full name>" [password] [--branch CODE]');
+  console.error('Usage: node scripts/create-owner.mjs <email> "<full name>" [password] [--branch CODE] [--all-branches]');
   process.exit(2);
 }
 
 const args = process.argv.slice(2);
 let branchCode = "MAIN";
+let allBranches = false;
 const positional = [];
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === "--branch") {
     branchCode = args[i + 1] ?? "MAIN";
     i += 1;
+  } else if (args[i] === "--all-branches") {
+    allBranches = true;
   } else {
     positional.push(args[i]);
   }
@@ -143,9 +146,17 @@ try {
      on conflict (user_id, branch_id) do nothing`,
     [userId, branch.id],
   );
+  if (allBranches) {
+    await client.query(
+      `insert into public.staff_branches (user_id, branch_id)
+       select $1, id from public.branches where is_active
+       on conflict (user_id, branch_id) do nothing`,
+      [userId],
+    );
+  }
 
   await client.query("commit");
-  console.log(`Owner ${action}: ${email} (${fullName}) · branch ${branchCode}`);
+  console.log(`Owner ${action}: ${email} (${fullName}) · branch ${branchCode}${allBranches ? " · all active branches" : ""}`);
   if (generatedPassword) {
     console.log(`Temporary password (shown once): ${generatedPassword}`);
   } else {

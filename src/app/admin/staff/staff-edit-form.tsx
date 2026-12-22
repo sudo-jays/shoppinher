@@ -161,7 +161,7 @@ export function StaffEditForm({
   );
 }
 
-export function ReissueInviteForm({ userId }: { userId: string }) {
+export function ReissueInviteForm({ userId, accepted }: { userId: string; accepted: boolean }) {
   const [state, formAction, isPending] = useActionState<InviteState | null, FormData>(
     createInviteForStaffAction,
     null,
@@ -171,8 +171,14 @@ export function ReissueInviteForm({ userId }: { userId: string }) {
     <div className="flex flex-col gap-3">
       <form action={formAction}>
         <input type="hidden" name="userId" value={userId} />
-        <Button type="submit" variant="outline" disabled={isPending}>
-          {isPending ? "Creating link…" : "Create new invite link"}
+        <Button type="submit" variant={accepted ? "default" : "outline"} disabled={isPending}>
+          {isPending
+            ? accepted
+              ? "Creating reset link…"
+              : "Creating link…"
+            : accepted
+              ? "Create password reset link"
+              : "Create new invite link"}
         </Button>
       </form>
       {state?.error ? (
@@ -182,11 +188,22 @@ export function ReissueInviteForm({ userId }: { userId: string }) {
       ) : null}
       {state?.inviteUrl ? (
         <div className="rounded-xl border border-success/30 bg-success/5 p-4">
-          <p className="text-sm font-medium text-success">New invite link ready</p>
+          <p className="text-sm font-medium text-success">
+            {accepted ? "Password reset link ready" : "New invite link ready"}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Single-use link. Share it manually; it expires{" "}
+            {state.expiresAt
+              ? new Date(state.expiresAt).toLocaleString("en-PH", {
+                  timeZone: "Asia/Manila",
+                })
+              : "soon"}
+            .
+          </p>
           <input
             readOnly
             value={state.inviteUrl}
-            aria-label="Invite link"
+            aria-label={accepted ? "Password reset link" : "Invite link"}
             onFocus={(event) => event.currentTarget.select()}
             className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs"
           />

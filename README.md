@@ -88,7 +88,7 @@ Backups run via `shoppinher-backup.timer` every 12 hours (00:00/12:00 Asia/Manil
 | `sudo shoppinher-ops deploy` | Manual SSH deploy (lock, pre-deploy DB backup, separate release build, migrate, atomic `current` switch, health incl. DB, auto-rollback on failure; `--no-pull`, `--no-migrate`, `--dry-run`) |
 | `sudo shoppinher-ops rollback` | Roll back to previous release (or `--to <release>`); `--restore-db --confirm` restores pre-deploy DB backup too |
 | `sudo shoppinher-ops backup` / `backups list` / `restore <file> --confirm` / `restore-test` | Atomic verified `pg_dump` + retention, list backups, restore live DB with confirmation, scratch-DB restore verification |
-| `sudo shoppinher-ops status` / `doctor` / `update` / `logs` | Runtime status, full diagnostics, OS package updates (reboot policy), and service/deploy logs |
+| `sudo shoppinher-ops status` / `doctor` / `glassbreak` / `update` / `logs` | Runtime status, full diagnostics, create/reset glassbreak owner superuser (generated password), OS package updates (reboot policy), and service/deploy logs |
 | `sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <UUID> --credentials <path>` | Thin wrapper: configure/refresh Cloudflare Tunnel ingress (incl. `ssh.shoppinher.app` → `ssh://127.0.0.1:22`) (idempotent) |
 | `sudo bash scripts/provision.sh` | Thin compatibility wrapper around `sudo shoppinher-ops bootstrap` |
 

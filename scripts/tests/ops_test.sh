@@ -401,6 +401,39 @@ test_deploy_migration_failure_restores_backup() {
   assert_contains "$(cat "$DEPLOY_STATE")" '"message": "migration failed; old release restarted"' "migration failure state recorded"
 }
 
+test_glassbreak_command() {
+  new_tmp
+  write_fake_config "$TEST_TMP"
+  mkdir -p "$TEST_TMP/opt/current/scripts"
+  printf '// stub\n' >"$TEST_TMP/opt/current/scripts/create-owner.mjs"
+  cat >"$TEST_TMP/bin/node" <<'EOF'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$PWD" "$*" >"$GLASSBREAK_LOG"
+echo "Owner created: stub"
+EOF
+  chmod +x "$TEST_TMP/bin/node"
+  export PATH="$TEST_TMP/bin:$PATH"
+  OPS_ENV="$TEST_TMP/etc/ops.env"
+  load_config
+  require_root() { return 0; }
+
+  # Dry-run must not invoke node or write audit events.
+  DRY_RUN=1
+  cmd_glassbreak >/dev/null
+  assert_file_missing "$TEST_TMP/glassbreak.log"
+
+  DRY_RUN=0
+  GLASSBREAK_LOG="$TEST_TMP/glassbreak.log" cmd_glassbreak >/dev/null
+  local captured
+  captured="$(cat "$TEST_TMP/glassbreak.log")"
+  assert_contains "$captured" "$TEST_TMP/opt/current|" "glassbreak runs from current release"
+  assert_contains "$captured" "scripts/create-owner.mjs glassbreak@shoppinher.app Glassbreak Owner --branch MAIN --all-branches" "default glassbreak account args"
+
+  GLASSBREAK_LOG="$TEST_TMP/glassbreak.log" cmd_glassbreak ops@example.com "Ops Owner" >/dev/null
+  captured="$(cat "$TEST_TMP/glassbreak.log")"
+  assert_contains "$captured" "scripts/create-owner.mjs ops@example.com Ops Owner --branch MAIN --all-branches" "custom glassbreak account args"
+}
+
 test_timer_calendars() {
   local timer value
   local timers_dir="$REPO_ROOT/deploy/systemd"
@@ -445,6 +478,7 @@ run_test "release switch/rollback + confirmation" test_release_symlink_switch_an
 run_test "deploy dry-run (no mutations)" test_deploy_dry_run
 run_test "failed deploy automatic rollback" test_failed_deploy_rolls_back
 run_test "deploy migration failure restores backup" test_deploy_migration_failure_restores_backup
+run_test "glassbreak owner command" test_glassbreak_command
 run_test "timer calendars + retention math" test_timer_calendars
 
 printf '\nops tests: %d passed, %d failed\n' "$PASSED" "$FAILED"

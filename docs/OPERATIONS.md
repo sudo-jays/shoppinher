@@ -10,6 +10,7 @@ Concise day-to-day and incident commands for the shop VM. Full rationale and set
 |---|---|
 | `sudo shoppinher-ops status` | Releases, services, health, latest backups, reboot flag, timers, last deploy state |
 | `sudo shoppinher-ops doctor` | Full health/security/backup/config diagnostic (exits non-zero on FAIL) |
+| `sudo shoppinher-ops glassbreak [email] [full name] [--branch CODE]` | Create/reset the glassbreak owner superuser account (owner role, all active branches); generates and prints a password once |
 | `sudo shoppinher-ops deploy [--no-pull] [--no-migrate] [--dry-run]` | Manual deploy: lock → pre-deploy DB backup (mandatory) → build separate release → brief stop → migrate → atomic `current` switch → start → health check (DB included) → auto-rollback on failure |
 | `sudo shoppinher-ops rollback [--to <release>] [--dry-run]` | Roll back code to previous (or named) release, health-check; DB untouched (migrations forward-only) |
 | `sudo shoppinher-ops rollback --restore-db --confirm [--backup <file>]` | Schema-incompatible rollback: restore pre-deploy DB backup too (**requires explicit `--confirm`**) |
@@ -98,7 +99,9 @@ Check whether the latest backup is actually restorable at least before go-live a
 
 - Firewall: UFW default-deny inbound; port 22 only on loopback (cloudflared) and from `SSH_ALLOWED_CIDRS`; no public 22/80/443/5432/3000. Review/change: edit `SSH_ALLOWED_CIDRS` in `/etc/shoppinher/ops.env` → `sudo shoppinher-ops bootstrap --no-deploy --no-backup` → `sudo ufw status numbered`.
 - SSH: key-only (`PasswordAuthentication no`) once an authorized key exists; Cloudflare Access SSH via `ssh.shoppinher.app` is the recommended remote path.
+- Temporarily no SMTP on production (owner decision): `SMTP_*` removed from `app.env`; customer emails/OTP stay disabled and `require_email_otp=false` for pre-SMTP testing. Re-add SMTP credentials and re-enable OTP before go-live.
 - Secrets: `/etc/shoppinher/app.env` 600 root; `/etc/cloudflared/<id>.json` 600 root; never commit/print. `doctor` checks presence without printing values.
+- Staff password resets: owner opens `/admin/staff/[userId]` → **Create password reset link**, then shares the single-use 48 h link manually (no SMTP needed); setting the new password signs out existing sessions. For owner lockout use `sudo shoppinher-ops glassbreak` on the server (prints a generated password once).
 - Temporary production accounts (pre-go-live only): production has one temporary owner/admin account and one combined `cashier+florist` staff account; their temporary credentials are stored only in `/root/shoppinher-temp-accounts.txt` (root:root 600) on `appserver`. Remove or rotate both accounts before go-live, and rotate the SMTP provider password (the old VM previously shared it). Never copy these credentials into docs, git, chat, or logs.
 - Security updates: `unattended-upgrades` (security origins only, no automatic reboot).
 - Weekly/manual full update: `sudo shoppinher-ops update [--dry-run] [--no-reboot]`. Default reboot policy `never` (reports `/var/run/reboot-required` + packages; run `sudo reboot` when convenient). To opt in to weekly timer: `ENABLE_UPDATE_TIMER=1` (+ `UPDATE_REBOOT_POLICY=never|auto`) in `ops.env`, then `bootstrap --no-deploy --no-backup`.
@@ -184,6 +187,12 @@ Prune is automatic (7d/14 backups, 3 releases); if uploads grew, check with owne
 ### SSH locked out
 
 Use the VM console or Cloudflare Access SSH. Check `sudo ufw status numbered`, `SSH_ALLOWED_CIDRS` in `/etc/shoppinher/ops.env`, `/etc/ssh/sshd_config.d/99-shoppinher.conf`, and that `/root/.ssh/authorized_keys` or the admin user's `authorized_keys` is non-empty. Re-run `sudo shoppinher-ops bootstrap --no-deploy --no-backup` after fixing. Keep at least one working access path at all times.
+
+### Owner locked out / staff forgot password
+
+- Staff: an owner creates a single-use password reset link from `/admin/staff/[userId]` and shares it manually; opening it sets a new password and signs out old sessions.
+- Owner lockout: over SSH as `jbunda` (passwordless sudo), run `sudo shoppinher-ops glassbreak` to create/reset the glassbreak owner account (owner role, all active branches) and capture the generated password printed once. Use `--dry-run` to preview; custom identity with `sudo shoppinher-ops glassbreak <email> "<Full Name>" --branch MAIN`.
+- Never paste generated passwords into docs, git, chat, or logs.
 
 ### Wrong host / fresh server
 

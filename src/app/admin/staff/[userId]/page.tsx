@@ -96,13 +96,18 @@ export default async function StaffDetailPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Invite status</CardTitle>
+          <CardTitle>{accepted ? "Password reset" : "Invite status"}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
           {accepted ? (
-            <p className="text-muted-foreground">
-              This staff member has accepted their invite and can sign in.
-            </p>
+            <>
+              <p className="text-muted-foreground">
+                This staff member can sign in. To reset their password, create a single-use reset
+                link and share it with them; opening the link lets them set a new password and
+                signs out all existing sessions.
+              </p>
+              <ReissueInviteForm userId={profile.user_id} accepted />
+            </>
           ) : (
             <>
               <div className="flex items-center gap-2">
@@ -122,7 +127,7 @@ export default async function StaffDetailPage({
                 The staff member must open an invite link and set a password before they can sign
                 in. If the link expired, create a new one below.
               </p>
-              <ReissueInviteForm userId={profile.user_id} />
+              <ReissueInviteForm userId={profile.user_id} accepted={false} />
             </>
           )}
         </CardContent>

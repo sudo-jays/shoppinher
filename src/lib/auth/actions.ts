@@ -232,15 +232,18 @@ export async function createInviteForStaffAction(
   const profile = rows[0];
   if (!profile) return { error: "Staff member not found." };
   if (!profile.is_active) return { error: "This account is inactive." };
-  if (profile.password_hash) {
-    return { error: "This staff member has already accepted their invite." };
-  }
 
   try {
     const token = generateInviteToken();
     const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
     await withTransaction(async (client) => {
       await setAuditContext(client, session.userId, session.defaultBranchId);
+      // Only the newest link should work; expire any earlier unused links.
+      await client.query(
+        `update staff_invites set expires_at = now()
+         where user_id = $1 and used_at is null and expires_at > now()`,
+        [userId],
+      );
       await client.query(
         `insert into staff_invites (user_id, token_hash, expires_at, created_by)
          values ($1, $2, $3, $4)`,
@@ -256,7 +259,7 @@ export async function createInviteForStaffAction(
       expiresAt: expiresAt.toISOString(),
     };
   } catch (error) {
-    return { error: errorMessage(error, "Could not create a new invite. Please try again.") };
+    return { error: errorMessage(error, "Could not create a new invite or reset link. Please try again.") };
   }
 }
 
@@ -267,7 +270,7 @@ export async function acceptInviteAction(
   const token = String(formData.get("token") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   const confirmPassword = String(formData.get("confirmPassword") ?? "");
-  if (!token) return { error: "This invite link is invalid." };
+  if (!token) return { error: "This link is invalid." };
 
   const passwordError = validatePassword(password);
   if (passwordError) return { error: passwordError };
@@ -288,7 +291,7 @@ export async function acceptInviteAction(
     [tokenHash],
   );
   const invite = rows[0];
-  if (!invite) return { error: "This invite link is invalid or has expired." };
+  if (!invite) return { error: "This link is invalid or has expired." };
   if (!invite.is_active) return { error: "This account is inactive. Contact the owner." };
 
   const passwordHash = await hashPassword(password);
@@ -313,7 +316,7 @@ export async function acceptInviteAction(
         current.used_at ||
         new Date(current.expires_at).getTime() <= Date.now()
       ) {
-        throw new Error("This invite link is invalid or has expired.");
+        throw new Error("This link is invalid or has expired.");
       }
 
       await setAuditContext(client, invite.user_id, null);
@@ -328,7 +331,7 @@ export async function acceptInviteAction(
       await client.query(`delete from staff_sessions where user_id = $1`, [invite.user_id]);
     });
   } catch (error) {
-    return { error: errorMessage(error, "Could not accept the invite. Please try again.") };
+    return { error: errorMessage(error, "Could not update your password. Please try again.") };
   }
 
   redirect("/login?notice=invite_accepted");

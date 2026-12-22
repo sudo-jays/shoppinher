@@ -62,6 +62,11 @@ export default async function LoginPage({
             <LoginForm />
           </div>
 
+          <p className="mt-4 text-center text-xs text-muted-foreground">
+            Forgot your password? Ask an owner to create a password reset link from Staff &amp;
+            access.
+          </p>
+
           <div className="mt-5 text-center text-sm">
             <BackButton href="/" label="Storefront" className="mt-2" />
           </div>

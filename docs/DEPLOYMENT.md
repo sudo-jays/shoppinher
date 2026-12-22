@@ -175,11 +175,15 @@ Keep PostgreSQL bound to `localhost`/loopback only (Debian default). **Do not** 
 
 Edit safely with `sudoedit /etc/shoppinher/app.env`, then `sudo systemctl restart shoppinher`. Never print the file or commit values. Never keep a `.env.local` in the release/repo on the VM.
 
-Operator helper scripts (`create-owner.mjs`, `db-migrate.mjs`, seeds) load `/etc/shoppinher/app.env` through `scripts/load-env.mjs` when present, or `.env.local` for local development. Example owner creation on the VM:
+Operator helper scripts (`create-owner.mjs`, `db-migrate.mjs`, seeds) load `/etc/shoppinher/app.env` through `scripts/load-env.mjs` when present, or `.env.local` for local development. Create or reset the glassbreak owner superuser on the VM (prints a generated password once; owner role, all active branches):
 
 ```bash
-sudo bash -c 'cd /opt/shoppinher/current && node scripts/create-owner.mjs owner@example.com "Owner Name"'
+sudo shoppinher-ops glassbreak
+# optional custom identity/branch:
+# sudo shoppinher-ops glassbreak owner@example.com "Owner Name" --branch MAIN
 ```
+
+The underlying `node scripts/create-owner.mjs <email> "<name>" [password] [--branch CODE] [--all-branches]` remains available from `/opt/shoppinher/current`.
 
 ## 5. Nginx reverse proxy
 
@@ -559,7 +563,7 @@ Use this when the VM disk/host is lost or corrupted. You need: a fresh Debian 13
    sudo shoppinher-ops bootstrap --cloudflare-only
    ```
    Recreate the Cloudflare Access application for `ssh.shoppinher.app` if needed. `www` remains 301 → apex in Nginx.
-7. **Accounts/SMTP.** If DB was restored, staff/riders/orders/settings come with it; confirm SMTP secrets in `app.env` and test `/api/cron/email`. If starting with a fresh DB, run `create-owner.mjs` (§4), seed/config as needed.
+7. **Accounts/SMTP.** If DB was restored, staff/riders/orders/settings come with it; confirm SMTP secrets in `app.env` and test `/api/cron/email`. If starting with a fresh DB, run `sudo shoppinher-ops glassbreak` (§4), then seed/configure as needed (staff password resets are available from `/admin/staff/[userId]`).
 8. **Smoke tests.**
    - `sudo shoppinher-ops status` and `sudo shoppinher-ops doctor` (no FAIL).
    - Local + public `/api/health` on apex, `rider.shoppinher.app`, `tracker.shoppinher.app` return 200 with `db: ok` and current commit.

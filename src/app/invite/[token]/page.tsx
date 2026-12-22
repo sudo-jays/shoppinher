@@ -18,8 +18,10 @@ export default async function InvitePage({
     full_name: string;
     is_active: boolean;
     used_at: Date | string | null;
+    has_password: boolean;
   }>(
-    `select sp.email, sp.full_name, sp.is_active, si.used_at
+    `select sp.email, sp.full_name, sp.is_active, si.used_at,
+            (sp.password_hash is not null) as has_password
      from staff_invites si
      join staff_profiles sp on sp.user_id = si.user_id
      where si.token_hash = $1 and si.expires_at > now()`,
@@ -27,6 +29,7 @@ export default async function InvitePage({
   );
   const invite = rows[0];
   const valid = Boolean(invite && !invite.used_at && invite.is_active);
+  const isReset = Boolean(invite?.has_password);
 
   return (
     <main className="flex flex-1 flex-col bg-background">
@@ -48,10 +51,12 @@ export default async function InvitePage({
               </div>
             </div>
             <h1 className="mt-4 font-heading text-2xl font-semibold tracking-tight">
-              Accept your invite
+              {isReset ? "Reset your password" : "Accept your invite"}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Set your password to activate your Shoppinher staff account.
+              {isReset
+                ? "Choose a new password for your Shoppinher staff account."
+                : "Set your password to activate your Shoppinher staff account."}
             </p>
           </div>
 
@@ -61,12 +66,13 @@ export default async function InvitePage({
                 token={token}
                 email={invite.email}
                 fullName={invite.full_name}
+                mode={isReset ? "reset" : "invite"}
               />
             ) : (
               <div className="flex flex-col gap-3 text-center">
                 <p className="font-medium">This invite link is invalid or has expired.</p>
                 <p className="text-sm text-muted-foreground">
-                  Ask an owner to send you a new invite link.
+                  Ask an owner to send you a new invite or password reset link.
                 </p>
                 <Link
                   href="/login"
