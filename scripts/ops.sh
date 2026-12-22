@@ -185,6 +185,7 @@ load_config() {
   : "${BACKUP_RCLONE_REMOTE:=}"
   : "${HEALTH_URL:=http://127.0.0.1:3000/api/health}"
   : "${NGINX_HEALTH_URL:=http://127.0.0.1:80/api/health}"
+  : "${HEALTH_HOST:=shoppinher.app}"
   : "${CHECK_NGINX_HEALTH:=1}"
   : "${HEALTH_RETRIES:=30}"
   : "${HEALTH_INTERVAL:=2}"
@@ -1792,6 +1793,9 @@ install_systemd_units() {
     if install_file_checked "$unit" "$SYSTEMD_DIR/$name" 0644 root:root; then changed=1; fi
   done
   install_ops_binary
+  # Slow VM/network links can need more than the package's 15s notify timeout for cloudflared.
+  run install -d -m 0755 "$SYSTEMD_DIR/cloudflared.service.d"
+  write_file_if_changed "$SYSTEMD_DIR/cloudflared.service.d/10-shoppinher.conf" 0644 "$(printf '[Service]\nTimeoutStartSec=120\n')" root:root || true
   # The old layout gave the runtime user passwordless restart; new deploy runs as root.
   if [ -f /etc/sudoers.d/shoppinher-deploy ]; then
     rm -f /etc/sudoers.d/shoppinher-deploy
@@ -1971,7 +1975,12 @@ configure_cloudflare_tunnel() {
   fi
   systemctl enable cloudflared || return 1
   if [ "$config_changed" -eq 1 ] || [ "$creds_changed" -eq 1 ] || ! systemctl is-active --quiet cloudflared; then
-    systemctl restart cloudflared || return 1
+    systemctl daemon-reload || true
+    # Do not let the 15s default notify timeout abort a slow-network tunnel start.
+    if ! systemctl restart cloudflared; then
+      err "cloudflared restart failed; inspect: journalctl -u cloudflared -n 100 --no-pager"
+      return 1
+    fi
   fi
   # Persist the tunnel id in non-secret ops.env for future runs.
   if [ -f "$OPS_ENV" ]; then
@@ -1981,7 +1990,6 @@ configure_cloudflare_tunnel() {
       env_file_set "$OPS_ENV" CLOUDFLARE_TUNNEL_ID "$tunnel_id"
     fi
   fi
-  sleep 2
   if ! systemctl is-active --quiet cloudflared; then
     err "cloudflared is not active; inspect: journalctl -u cloudflared -n 100 --no-pager"
     return 1

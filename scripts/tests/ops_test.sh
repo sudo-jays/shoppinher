@@ -145,6 +145,8 @@ A_BOOL=1"
   assert_eq "7" "$BACKUP_RETENTION_DAYS" "retention days"
   assert_eq "14" "$BACKUP_KEEP_COUNT" "retention keep count"
   assert_eq "192.168.50.0/24" "$SSH_ALLOWED_CIDRS" "SSH CIDR"
+  assert_eq "shoppinher.app" "$HEALTH_HOST" "default health host"
+  assert_eq "http://127.0.0.1:80/api/health" "$NGINX_HEALTH_URL" "default nginx health url"
   assert_eq "hello world" "$CUSTOM_VALUE" "quoted custom value"
   assert_eq "1" "$A_BOOL" "boolean value"
 
