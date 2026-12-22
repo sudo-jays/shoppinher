@@ -8,6 +8,7 @@ import { roundMoney } from "@/lib/domain/costing";
 import {
   cashIntentForFulfillment,
   paymentIntentLabel,
+  requiresMinimumDownpaymentBeforeCash,
 } from "@/lib/domain/paymentIntent";
 import { saveUploadedImage } from "@/lib/files";
 import { isTrackingToken, normalizeTrackingToken } from "@/lib/domain/tracking";
@@ -50,10 +51,13 @@ export async function submitCustomerPaymentAction(
       branch_id: string;
       status: string;
       balance: string;
+      amount_paid: string;
+      min_payment_required: string;
       fulfillment_type: "pickup" | "delivery";
       expires_at: Date | string | null;
     }>(
-      `select id, branch_id, status, balance, fulfillment_type, expires_at
+      `select id, branch_id, status, balance, amount_paid, min_payment_required,
+              fulfillment_type, expires_at
          from orders where tracking_token = $1`,
       [token],
     );
@@ -70,6 +74,18 @@ export async function submitCustomerPaymentAction(
     }
     const balance = Number(order.balance);
     if (balance <= 0) return { error: "There is no balance due on this order." };
+    const minRequired = Number(order.min_payment_required ?? 0);
+    if (
+      requiresMinimumDownpaymentBeforeCash({
+        status: order.status,
+        minPaymentRequired: minRequired,
+        verifiedPaid: Number(order.amount_paid ?? 0),
+      })
+    ) {
+      return {
+        error: `Pay at least ₱${minRequired.toFixed(2)} downpayment via QR first to confirm your order. If you paid directly at the store, our staff will record it and confirm your order shortly — you can then select cash for any remaining balance.`,
+      };
+    }
 
     const cashResult = await query<{ available: boolean }>(
       `select exists(select 1 from payment_methods where code = 'cash' and is_active) as available`,

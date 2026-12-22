@@ -6,6 +6,7 @@ import {
   isCashIntent,
   isPaymentIntent,
   paymentIntentLabel,
+  requiresMinimumDownpaymentBeforeCash,
 } from "./paymentIntent";
 
 describe("payment intent helpers", () => {
@@ -35,6 +36,44 @@ describe("payment intent helpers", () => {
       "unspecified",
     );
     expect(convertPaymentIntentForFulfillment("bogus", "delivery")).toBe("unspecified");
+  });
+
+  it("requires the minimum downpayment before a cash preference while awaiting", () => {
+    expect(
+      requiresMinimumDownpaymentBeforeCash({
+        status: "awaiting_payment",
+        minPaymentRequired: 500,
+        verifiedPaid: 0,
+      }),
+    ).toBe(true);
+    expect(
+      requiresMinimumDownpaymentBeforeCash({
+        status: "awaiting_payment",
+        minPaymentRequired: 500,
+        verifiedPaid: 200,
+      }),
+    ).toBe(true);
+    expect(
+      requiresMinimumDownpaymentBeforeCash({
+        status: "awaiting_payment",
+        minPaymentRequired: 500,
+        verifiedPaid: 500,
+      }),
+    ).toBe(false);
+    expect(
+      requiresMinimumDownpaymentBeforeCash({
+        status: "confirmed",
+        minPaymentRequired: 500,
+        verifiedPaid: 500,
+      }),
+    ).toBe(false);
+    expect(
+      requiresMinimumDownpaymentBeforeCash({
+        status: "awaiting_payment",
+        minPaymentRequired: 0,
+        verifiedPaid: 0,
+      }),
+    ).toBe(false);
   });
 
   it("formats labels and cash detection", () => {

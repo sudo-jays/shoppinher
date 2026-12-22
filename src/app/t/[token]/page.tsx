@@ -19,7 +19,11 @@ import {
   QUOTE_STATUS_LABELS,
   type QuoteStatus,
 } from "@/lib/domain/quotes";
-import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
+import {
+  paymentIntentLabel,
+  requiresMinimumDownpaymentBeforeCash,
+  type PaymentIntent,
+} from "@/lib/domain/paymentIntent";
 import { customerPaymentMethodLabel } from "@/lib/domain/payments";
 import type { OrderStatus } from "@/lib/domain/statusGates";
 import { normalizeTrackingToken } from "@/lib/domain/tracking";
@@ -200,6 +204,11 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
   const customerPaid = Number(order.amount_paid) + riderCollectDue;
   const minRequired = Number(order.min_payment_required ?? 0);
   const isAwaitingPayment = status === "awaiting_payment";
+  const requiresDownpaymentFirst = requiresMinimumDownpaymentBeforeCash({
+    status,
+    minPaymentRequired: minRequired,
+    verifiedPaid: Number(order.amount_paid ?? 0),
+  });
   const isQuotePending = status === "quote_pending";
   const isQuoted = status === "quoted";
   const amountDueNow = isAwaitingPayment ? Math.min(balance, Math.max(minRequired, 0)) : balance;
@@ -488,11 +497,28 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                     <strong>{formatPeso(balance)}</strong>.
                   </p>
                 ) : isAwaitingPayment && minRequired > 0 && minRequired < balance ? (
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Pay at least <strong>{formatPeso(minRequired)}</strong> now (minimum
-                    downpayment) to confirm your order (total{" "}
-                    {formatPeso(Number(order.total))}). You can pay the rest later.
-                  </p>
+                  <div className="mt-2 flex flex-col gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Pay at least <strong>{formatPeso(minRequired)}</strong> now via QR (minimum
+                      downpayment) to confirm your order (total{" "}
+                      {formatPeso(Number(order.total))}). You can pay the rest later.
+                    </p>
+                    <p className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+                      Paid directly at the store? Our staff will record your payment and confirm
+                      your order shortly — no online submission needed.
+                    </p>
+                  </div>
+                ) : isAwaitingPayment && minRequired > 0 ? (
+                  <div className="mt-2 flex flex-col gap-2">
+                    <p className="text-sm text-muted-foreground">
+                      Pay <strong>{formatPeso(minRequired)}</strong> via QR (minimum downpayment)
+                      to confirm your order.
+                    </p>
+                    <p className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+                      Paid directly at the store? Our staff will record your payment and confirm
+                      your order shortly — no online submission needed.
+                    </p>
+                  </div>
                 ) : (
                   <p className="mt-1 text-sm text-muted-foreground">
                     {isAwaitingPayment ? "Amount due now" : "Remaining balance"}:{" "}
@@ -509,6 +535,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                     fulfillmentType={order.fulfillment_type}
                     paymentIntent={order.payment_intent}
                     cashAvailable={cashAvailable}
+                    requiresDownpaymentFirst={requiresDownpaymentFirst}
                   />
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
@@ -590,12 +617,16 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                 <strong>{paymentIntentLabel(order.payment_intent)}</strong>
                 {balance > 0 && order.payment_intent === "cash_on_delivery" ? (
                   <span className="block text-muted-foreground">
-                    Pay {formatPeso(balance)} in cash to the rider when your order is delivered.
+                    {requiresDownpaymentFirst
+                      ? "Cash on Delivery applies to the remaining balance after the downpayment is verified."
+                      : `Pay ${formatPeso(balance)} in cash to the rider when your order is delivered.`}
                   </span>
                 ) : null}
                 {balance > 0 && order.payment_intent === "cash_on_pickup" ? (
                   <span className="block text-muted-foreground">
-                    Pay {formatPeso(balance)} in cash at the shop when you pick up your order.
+                    {requiresDownpaymentFirst
+                      ? "Cash on Pickup applies to the remaining balance after the downpayment is verified."
+                      : `Pay ${formatPeso(balance)} in cash at the shop when you pick up your order.`}
                   </span>
                 ) : null}
               </div>

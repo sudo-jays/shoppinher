@@ -136,10 +136,19 @@ begin
       v_website_order.status, v_website_order.min_payment_required;
   end if;
 
-  -- Customer chooses Cash on Pickup on tracker (no payment row; informational only).
-  update public.orders
-     set payment_intent = 'cash_on_pickup', payment_intent_at = now()
-   where id = v_website_order.id;
+  -- D-81 guard: Cash on Pickup cannot even be chosen while downpayment is outstanding.
+  v_err := null;
+  begin
+    update public.orders
+       set payment_intent = 'cash_on_pickup', payment_intent_at = now()
+     where id = v_website_order.id;
+  exception when others then
+    v_err := sqlerrm;
+  end;
+  if v_err is null or v_err not ilike '%downpayment%' then
+    raise exception 'D80 TEST: cash-on-pickup preference should be blocked before downpayment (got: %)',
+      coalesce(v_err, 'no error');
+  end if;
 
   -- Staff confirm (even with owner override reason) must fail.
   v_err := null;
@@ -193,6 +202,13 @@ begin
      or v_website_order.amount_paid <> 500 then
     raise exception 'D80 TEST: reaching 500 did not auto-confirm (% / % / %)',
       v_website_order.status, v_website_order.shelf_no, v_website_order.amount_paid;
+  end if;
+  update public.orders
+     set payment_intent = 'cash_on_pickup', payment_intent_at = now()
+   where id = v_website_order.id;
+  select * into v_website_order from public.orders where id = v_website_order.id;
+  if v_website_order.payment_intent <> 'cash_on_pickup' then
+    raise exception 'D80 TEST: cash preference should be allowed after downpayment confirmed';
   end if;
 
   -- Restore setting for other tests / rolled back anyway.

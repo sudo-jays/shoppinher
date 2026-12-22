@@ -33,6 +33,7 @@ export function TrackerPaymentForm({
   fulfillmentType,
   paymentIntent,
   cashAvailable,
+  requiresDownpaymentFirst,
 }: {
   token: string;
   balance: number;
@@ -42,17 +43,20 @@ export function TrackerPaymentForm({
   fulfillmentType: "pickup" | "delivery";
   paymentIntent: PaymentIntent;
   cashAvailable: boolean;
+  requiresDownpaymentFirst: boolean;
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [choice, setChoice] = useState<"online" | "cash">(
-    isCashIntent(paymentIntent) && cashAvailable
-      ? "cash"
-      : methods.length > 0
-        ? "online"
-        : cashAvailable
-          ? "cash"
-          : "online",
+    requiresDownpaymentFirst
+      ? "online"
+      : isCashIntent(paymentIntent) && cashAvailable
+        ? "cash"
+        : methods.length > 0
+          ? "online"
+          : cashAvailable
+            ? "cash"
+            : "online",
   );
   const [methodId, setMethodId] = useState(methods[0]?.id ?? "");
   const [state, formAction, isPending] = useActionState<CustomerPaymentState | null, FormData>(
@@ -60,6 +64,7 @@ export function TrackerPaymentForm({
     null,
   );
   const cashLabel = fulfillmentType === "delivery" ? "Cash on Delivery" : "Cash on Pickup";
+  const effectiveChoice: "online" | "cash" = requiresDownpaymentFirst ? "online" : choice;
 
   useEffect(() => {
     if (state?.ok) {
@@ -68,11 +73,21 @@ export function TrackerPaymentForm({
     }
   }, [state, router]);
 
-  if (methods.length === 0 && !cashAvailable) {
+  if (methods.length === 0 && (!cashAvailable || requiresDownpaymentFirst)) {
     return (
-      <p className="text-sm text-muted-foreground">
-        Payment methods are not configured yet. Please message us on Facebook to arrange payment.
-      </p>
+      <div className="flex flex-col gap-2">
+        {requiresDownpaymentFirst && minDue > 0 ? (
+          <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+            A minimum downpayment of <strong>{formatPeso(minDue)}</strong> is required to confirm
+            your order.
+          </p>
+        ) : null}
+        <p className="text-sm text-muted-foreground">
+          {requiresDownpaymentFirst
+            ? "Online QR payment methods are not configured yet. Pay at the store — our staff will record your downpayment and update your order shortly — or message us on Facebook."
+            : "Payment methods are not configured yet. Please message us on Facebook to arrange payment."}
+        </p>
+      </div>
     );
   }
 
@@ -101,7 +116,7 @@ export function TrackerPaymentForm({
     );
   }
 
-  const submitDisabled = isPending || (choice === "online" && methods.length === 0);
+  const submitDisabled = isPending || (effectiveChoice === "online" && methods.length === 0);
 
   return (
     <form
@@ -111,8 +126,10 @@ export function TrackerPaymentForm({
       className="flex flex-col gap-4"
     >
       <input type="hidden" name="token" value={token} />
-      <input type="hidden" name="payment_choice" value={choice} />
-      {choice === "online" ? <input type="hidden" name="method_id" value={methodId} /> : null}
+      <input type="hidden" name="payment_choice" value={effectiveChoice} />
+      {effectiveChoice === "online" ? (
+        <input type="hidden" name="method_id" value={methodId} />
+      ) : null}
 
       {state?.error ? (
         <p
@@ -123,7 +140,23 @@ export function TrackerPaymentForm({
         </p>
       ) : null}
 
-      {isCashIntent(paymentIntent) ? (
+      {requiresDownpaymentFirst ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning">
+          <p className="text-sm font-semibold">
+            Pay at least {formatPeso(minDue > 0 ? minDue : amountDueNow)} downpayment via QR to
+            confirm your order
+          </p>
+          <p>
+            Cash on {fulfillmentType === "delivery" ? "Delivery" : "Pickup"} is only for the
+            remaining balance after this downpayment is verified. Upload your payment reference and
+            screenshot below.
+          </p>
+          <p className="rounded-lg border border-info/30 bg-info/10 px-2.5 py-2 text-info">
+            If you paid directly at the store, our staff will record it and update this page
+            shortly — you do not need to select cash or upload anything here.
+          </p>
+        </div>
+      ) : isCashIntent(paymentIntent) ? (
         <p className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
           Current preference: <strong>{paymentIntentLabel(paymentIntent)}</strong>. You can change
           it below before paying.
@@ -133,10 +166,10 @@ export function TrackerPaymentForm({
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-semibold">Choose payment method</legend>
         <div className="grid gap-3 sm:grid-cols-2">
-          {cashAvailable ? (
+          {cashAvailable && !requiresDownpaymentFirst ? (
             <label
               className={`flex cursor-pointer flex-col items-center rounded-xl border p-3 text-center transition-colors ${
-                choice === "cash"
+                effectiveChoice === "cash"
                   ? "border-primary bg-primary/5"
                   : "border-border hover:bg-secondary/50"
               }`}
@@ -144,7 +177,7 @@ export function TrackerPaymentForm({
               <input
                 type="radio"
                 name="ui_choice"
-                checked={choice === "cash"}
+                checked={effectiveChoice === "cash"}
                 onChange={() => setChoice("cash")}
                 className="sr-only"
               />
@@ -165,7 +198,7 @@ export function TrackerPaymentForm({
             <label
               key={method.id}
               className={`flex cursor-pointer flex-col items-center rounded-xl border p-3 text-center transition-colors ${
-                choice === "online" && methodId === method.id
+                effectiveChoice === "online" && methodId === method.id
                   ? "border-primary bg-primary/5"
                   : "border-border hover:bg-secondary/50"
               }`}
@@ -173,7 +206,7 @@ export function TrackerPaymentForm({
               <input
                 type="radio"
                 name="ui_choice"
-                checked={choice === "online" && methodId === method.id}
+                checked={effectiveChoice === "online" && methodId === method.id}
                 onChange={() => {
                   setChoice("online");
                   setMethodId(method.id);
@@ -205,7 +238,7 @@ export function TrackerPaymentForm({
         </div>
       </fieldset>
 
-      {choice === "cash" ? (
+      {effectiveChoice === "cash" && !requiresDownpaymentFirst ? (
         <div className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
           <p className="font-medium">No payment proof needed today</p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -216,7 +249,7 @@ export function TrackerPaymentForm({
               : "Show your order QR at the shop when you pay; staff will confirm the cash payment."}
           </p>
         </div>
-      ) : methods.length > 0 ? (
+      ) : effectiveChoice === "online" && methods.length > 0 ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
@@ -259,7 +292,8 @@ export function TrackerPaymentForm({
         </>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Online payment methods are not configured yet. Please choose cash or message us.
+          Online payment methods are not configured yet. Please pay at the store — staff will
+          record your payment and update your order — or message us.
         </p>
       )}
 
@@ -276,7 +310,7 @@ export function TrackerPaymentForm({
         >
           {isPending
             ? "Submitting…"
-            : choice === "cash"
+            : effectiveChoice === "cash"
               ? `Select ${cashLabel}`
               : "Submit payment for verification"}
         </button>
