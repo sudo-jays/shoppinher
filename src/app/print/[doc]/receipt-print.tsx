@@ -105,10 +105,12 @@ export async function ReceiptPrint({
     branchId: order.branch_id,
   });
 
-  const qrSvg = await QRCode.toString(
-    serverEnv.trackerUrlForToken(order.tracking_token),
-    { type: "svg", margin: 0, errorCorrectionLevel: "M" },
-  );
+  const trackerUrl = serverEnv.trackerUrlForToken(order.tracking_token);
+  const qrSvg = await QRCode.toString(trackerUrl, {
+    type: "svg",
+    margin: 0,
+    errorCorrectionLevel: "M",
+  });
 
   return (
     <div className="min-h-screen bg-neutral-200 py-6 print:bg-white print:py-0">
@@ -155,6 +157,13 @@ export async function ReceiptPrint({
         <div className="doc-meta">
           <p>
             <strong>Order No.:</strong> {order.order_no}
+          </p>
+          <p>
+            <strong>Tracking code:</strong>{" "}
+            <span className="font-mono font-bold">{order.tracking_token}</span>
+          </p>
+          <p>
+            <strong>Track online:</strong> <span className="break-all">{trackerUrl}</span>
           </p>
           <p>
             <strong>Date:</strong> {formatManilaDateTime(order.created_at)}

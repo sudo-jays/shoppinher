@@ -12,6 +12,7 @@ import { clientIp, rateLimit, userAgent, verifyTurnstile } from "@/lib/security/
 
 export interface LookupOrderLink {
   orderNo: string;
+  trackingCode: string;
   createdAt: string;
   statusLabel: string;
   url: string;
@@ -31,6 +32,7 @@ async function toLinks(
 ): Promise<LookupOrderLink[]> {
   return rows.map((row) => ({
     orderNo: row.order_no,
+    trackingCode: row.tracking_token.toUpperCase(),
     createdAt: formatManilaDate(new Date(row.created_at)),
     statusLabel: ORDER_STATUS_LABELS[row.status as OrderStatus] ?? row.status.replaceAll("_", " "),
     url: serverEnv.trackerUrlForToken(row.tracking_token),

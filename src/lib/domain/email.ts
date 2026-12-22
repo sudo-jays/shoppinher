@@ -2,6 +2,35 @@
 
 export type TemplatePayload = Record<string, string | number | boolean | null | undefined>;
 
+export interface EmailContextOptions {
+  trackerUrlForToken?: (token: string) => string;
+  siteUrl?: string;
+}
+
+/**
+ * Build the template context from an outbox payload. Always exposes the
+ * customer tracking code (normalized uppercase) when a tracking token exists,
+ * and derives the canonical tracking URL if a caller did not pass one.
+ */
+export function buildEmailContext(
+  payload: TemplatePayload,
+  options: EmailContextOptions = {},
+): TemplatePayload {
+  const context: TemplatePayload = { ...payload };
+  const rawToken = typeof payload.tracking_token === "string" ? payload.tracking_token.trim() : "";
+  const token = rawToken.toUpperCase();
+  if (token) {
+    if (!context.tracking_code) context.tracking_code = token;
+    if (!context.tracking_url && options.trackerUrlForToken) {
+      context.tracking_url = options.trackerUrlForToken(token);
+    }
+  }
+  if (!context.site_url && options.siteUrl) {
+    context.site_url = options.siteUrl.replace(/\/$/, "");
+  }
+  return context;
+}
+
 const PLACEHOLDER_RE = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
 /** Replace `{{key}}` placeholders; unknown placeholders become empty strings. */

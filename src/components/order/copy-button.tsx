@@ -10,7 +10,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     <Button
       type="button"
       variant="outline"
-      className="h-10 px-3"
+      className="h-10 min-h-12 px-3 sm:min-h-10"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);

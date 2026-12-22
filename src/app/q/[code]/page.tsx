@@ -415,6 +415,7 @@ export default async function QrResolverPage({
       shelf_no: string | null;
       source: string;
       payment_intent: PaymentIntent;
+      tracking_token: string;
       collected_amount: string | null;
       cod_remitted: boolean;
       buyer_name: string | null;
@@ -428,7 +429,7 @@ export default async function QrResolverPage({
               o.amount_paid, o.subtotal, o.discount_total, o.delivery_fee,
               o.delivery_fee_status, o.rider_collect_due, o.fulfillment_type,
               to_char(o.fulfillment_date, 'YYYY-MM-DD') as fulfillment_date,
-              o.shelf_no, o.source, o.payment_intent, d.collected_amount,
+              o.shelf_no, o.source, o.payment_intent, o.tracking_token, d.collected_amount,
               exists(
                 select 1 from rider_remittance_items ri
                 join rider_remittances r on r.id = ri.remittance_id
@@ -561,6 +562,10 @@ export default async function QrResolverPage({
                   {order.slot_letter
                     ? ` · ${order.slot_letter} ${order.slot_label ?? ""}`
                     : ""}
+                </dd>
+                <dt className="text-muted-foreground">Tracking code</dt>
+                <dd className="text-right font-mono font-semibold tracking-wide">
+                  {order.tracking_token}
                 </dd>
                 {order.payment_intent !== "unspecified" ? (
                   <>

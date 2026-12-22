@@ -18,6 +18,7 @@ import {
 } from "@/components/order/order-status-badge";
 import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusForms } from "@/components/order/order-status-forms";
+import { TrackingCodePanel } from "@/components/tracking/tracking-code";
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { loadCapacityMap } from "@/lib/capacity/data";
@@ -432,6 +433,7 @@ export default async function StaffOrderViewPage({
     `Total: ${formatPeso(Number(order.total))} · Paid: ${formatPeso(
       Number(order.amount_paid),
     )} · Balance: ${formatPeso(balance)}`,
+    `Tracking code: ${order.tracking_token}`,
     fulfillmentType === "delivery"
       ? `Delivery fee: ${
           order.delivery_fee_status === "set"
@@ -603,6 +605,15 @@ export default async function StaffOrderViewPage({
                   </>
                 ) : null}
               </div>
+            </div>
+            <div className="mt-3">
+              <TrackingCodePanel
+                compact
+                code={order.tracking_token}
+                url={trackingUrl}
+                title="Customer tracking code"
+                description="Share this code or link with the customer for tracking and balance payment."
+              />
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
               Source: <span className="capitalize">{order.source}</span> · Ordered{" "}
@@ -1014,7 +1025,6 @@ export default async function StaffOrderViewPage({
                     </button>
                   </form>
                   <CopyButton text={messengerMessage} label="Copy Messenger message" />
-                  <CopyButton text={trackingUrl} label="Copy tracking link" />
                 </div>
 
                 <div className="mt-4 border-t border-border pt-4">

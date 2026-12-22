@@ -6,6 +6,7 @@ import { connection } from "next/server";
 
 import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/order/order-status-badge";
+import { TrackingCodePanel } from "@/components/tracking/tracking-code";
 import { TrackerPaymentForm } from "./tracker-payment-form";
 import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
@@ -245,6 +246,8 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
           </div>
 
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border pt-3 text-sm">
+            <dt className="text-muted-foreground">Tracking code</dt>
+            <dd className="text-right font-mono font-semibold tracking-wide">{token}</dd>
             <dt className="text-muted-foreground">Fulfillment</dt>
             <dd className="text-right capitalize">
               {order.fulfillment_type} · {formatManilaDate(order.fulfillment_date)}
@@ -479,19 +482,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
               ) : null}
             </section>
 
-            <section className="rounded-2xl border border-border bg-card p-4 text-center shadow-sm sm:p-5">
-              <h2 className="text-base font-semibold">Show this at pickup</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Scan or show this QR so staff can find your order quickly.
-              </p>
-              <div
-                className="mx-auto mt-3 w-40 rounded-xl border border-border bg-white p-2 [&_svg]:size-full"
-                dangerouslySetInnerHTML={{ __html: qrSvg }}
-              />
-              <p className="mt-2 break-all font-mono text-[11px] text-muted-foreground">
-                {trackerUrl}
-              </p>
-            </section>
+            <TrackingCodePanel code={token} url={trackerUrl} qrSvg={qrSvg} />
           </div>
         </div>
 

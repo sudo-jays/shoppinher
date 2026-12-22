@@ -8,6 +8,7 @@ import {
   PaymentStatusBadge,
   TagOutdatedBadge,
 } from "@/components/order/order-status-badge";
+import { TrackingCodeInline } from "@/components/tracking/tracking-code";
 import { requireWorkingBranch } from "@/lib/auth/session";
 import { query } from "@/lib/db/server";
 import { hasAdminAccess } from "@/lib/domain/access";
@@ -50,6 +51,7 @@ interface OrderCard {
   slot_letter: string | null;
   slot_color: string | null;
   slot_label: string | null;
+  tracking_token: string;
   item_count: string;
   submitted_payments: string;
   control_no: string | null;
@@ -164,6 +166,7 @@ export default async function StaffOrdersPage({
         const n = values.length;
         conditions.push(`(
           o.order_no ilike $${n} or coalesce(o.shelf_no, '') ilike $${n}
+          or o.tracking_token ilike $${n}
           or coalesce(c.full_name, '') ilike $${n} or coalesce(c.mobile, '') ilike $${n}
           or coalesce(o.recipient_name, '') ilike $${n}
           or coalesce(o.recipient_mobile, '') ilike $${n}
@@ -185,7 +188,7 @@ export default async function StaffOrdersPage({
                 o.min_payment_required, o.balance, o.rider_collect_due,
                 o.delivery_fee, o.delivery_fee_status, o.tag_outdated,
                 o.balance_requested_at, o.expires_at, o.created_at,
-                o.completed_at, o.cancelled_at,
+                o.completed_at, o.cancelled_at, o.tracking_token,
                 c.full_name as buyer_name, c.mobile as buyer_mobile,
                 o.recipient_name,
                 ts.letter as slot_letter, ts.color_hex as slot_color,
@@ -295,7 +298,7 @@ export default async function StaffOrdersPage({
             <input
               name="q"
               defaultValue={q}
-              placeholder="Order no., shelf, buyer, recipient, mobile, DL no.…"
+              placeholder="Order no., tracking code, shelf, buyer, recipient, mobile, DL no.…"
               className="h-11 w-full rounded-xl border border-input bg-background pl-9 pr-3 text-base outline-none focus:ring-2 focus:ring-ring sm:text-sm"
             />
           </label>
@@ -460,6 +463,8 @@ export default async function StaffOrdersPage({
                         : ""}
                     </p>
                   ) : null}
+
+                  <TrackingCodeInline code={order.tracking_token} className="mt-1" />
 
                   {carrier || order.control_no ? (
                     <p className="mt-1 truncate text-xs text-muted-foreground">

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Hash, Mail, Phone, Search, ShoppingBag } from "lucide-react";
 
 import { TurnstileWidget } from "@/components/security/turnstile-widget";
+import { TrackingCodeInline } from "@/components/tracking/tracking-code";
 import {
   lookupByNameMobileAction,
   lookupByOrderNumberAction,
@@ -34,6 +35,7 @@ function OrderLinkList({ orders }: { orders: LookupOrderLink[] }) {
         >
           <div className="min-w-0">
             <p className="font-mono text-sm font-semibold text-brand-plum-strong">{order.orderNo}</p>
+            <TrackingCodeInline code={order.trackingCode} className="mt-0.5" />
             <p className="text-xs text-muted-foreground">
               {order.createdAt} · {order.statusLabel}
             </p>
@@ -170,8 +172,7 @@ export function FindOrdersClient({ turnstileSiteKey }: { turnstileSiteKey: strin
               />
             </label>
             <p className="text-xs text-muted-foreground">
-              The short code is printed on your receipt and included in your order confirmation
-              message.
+              The short code is shown on your tracker, receipt, and order confirmation email.
             </p>
             <button
               type="submit"

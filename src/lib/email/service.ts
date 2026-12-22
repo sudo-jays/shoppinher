@@ -3,7 +3,12 @@ import "server-only";
 import nodemailer from "nodemailer";
 
 import { query, withTransaction } from "@/lib/db/server";
-import { renderSubject, renderTemplate, type TemplatePayload } from "@/lib/domain/email";
+import {
+  buildEmailContext,
+  renderSubject,
+  renderTemplate,
+  type TemplatePayload,
+} from "@/lib/domain/email";
 import { serverEnv } from "@/lib/env";
 
 export interface OutboxRow {
@@ -33,13 +38,10 @@ async function pendingCount(): Promise<number> {
 }
 
 function buildContext(payload: TemplatePayload): TemplatePayload {
-  const context: TemplatePayload = { ...payload };
-  const token = typeof payload.tracking_token === "string" ? payload.tracking_token : "";
-  if (token && !context.tracking_url) {
-    context.tracking_url = serverEnv.trackerUrlForToken(token);
-  }
-  if (!context.site_url) context.site_url = serverEnv.siteUrl.replace(/\/$/, "");
-  return context;
+  return buildEmailContext(payload, {
+    trackerUrlForToken: (token) => serverEnv.trackerUrlForToken(token),
+    siteUrl: serverEnv.siteUrl,
+  });
 }
 
 /**
