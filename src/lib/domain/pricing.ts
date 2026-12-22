@@ -105,21 +105,26 @@ export function validatePriceOverride(
   return null;
 }
 
-/** FR-PAY-03: minimum payment required for an order. */
+/**
+ * FR-PAY-03 / D-71: minimum downpayment required before an order is confirmed.
+ * One configurable peso amount (default 500) applies to online orders and staff
+ * New Order alike; amounts never exceed the order total.
+ */
 export function computeMinPaymentRequired(input: {
-  source: "website" | "facebook" | "walk_in" | "phone" | "other";
-  fulfillmentType: "pickup" | "delivery";
   total: number;
-  pickupMinDownpaymentPct: number;
+  minimumDownpaymentAmount: number;
   staffOverrideAmount?: number | null;
 }): number {
-  if (input.source !== "website") return 0;
-  if (input.fulfillmentType === "delivery") return roundMoney(input.total);
+  const total = roundMoney(Math.max(0, Number.isFinite(input.total) ? input.total : 0));
+  if (total <= 0) return 0;
   if (input.staffOverrideAmount !== null && input.staffOverrideAmount !== undefined) {
-    const override = Math.max(0, Math.min(input.total, input.staffOverrideAmount));
-    return roundMoney(override);
+    if (!Number.isFinite(input.staffOverrideAmount)) return 0;
+    return roundMoney(Math.max(0, Math.min(total, input.staffOverrideAmount)));
   }
-  return roundMoney(Math.ceil((input.total * input.pickupMinDownpaymentPct) / 100));
+  const configured = Number.isFinite(input.minimumDownpaymentAmount)
+    ? Math.max(0, input.minimumDownpaymentAmount)
+    : 0;
+  return roundMoney(Math.min(total, roundMoney(configured)));
 }
 
 /**

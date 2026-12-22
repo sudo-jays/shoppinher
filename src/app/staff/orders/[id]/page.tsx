@@ -106,6 +106,7 @@ export default async function StaffOrderViewPage({
     rider_collect_due: string;
     min_payment_required: string;
     balance_requested_at: Date | string | null;
+    expires_at: Date | string | null;
     payment_intent: PaymentIntent;
     payment_intent_at: Date | string | null;
     created_at: Date | string;
@@ -155,7 +156,8 @@ export default async function StaffOrderViewPage({
             o.subtotal, o.discount_total, o.delivery_fee, o.delivery_fee_status,
             o.other_charges, o.total, o.amount_paid, o.balance, o.rider_collect_due,
             o.min_payment_required,
-            o.balance_requested_at, o.payment_intent, o.payment_intent_at, o.created_at,
+            o.balance_requested_at, o.expires_at, o.payment_intent, o.payment_intent_at,
+            o.created_at,
             b.code as branch_code, b.name as branch_name,
             ts.letter as slot_letter, ts.label as slot_label, ts.color_hex as slot_color,
             c.full_name as buyer_name, c.mobile as buyer_mobile, c.email as buyer_email,
@@ -349,6 +351,7 @@ export default async function StaffOrderViewPage({
     unitsByVariant.set(unit.variant_id, list);
   }
   const payments = paymentsResult.rows;
+  const submittedPaymentCount = payments.filter((payment) => payment.status === "submitted").length;
   const paymentHistory: PaymentHistoryItem[] = payments.map((payment) => ({
     id: payment.id,
     payment_no: payment.payment_no,
@@ -521,6 +524,21 @@ export default async function StaffOrderViewPage({
           </div>
         </div>
 
+        {status === "awaiting_payment" ? (
+          <div className="mt-4 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p className="font-semibold">Awaiting payment confirmation</p>
+            <p className="mt-0.5 text-xs">
+              Minimum downpayment {formatPeso(Number(order.min_payment_required))} · verified paid{" "}
+              {formatPeso(Number(order.amount_paid))} · balance {formatPeso(balance)}
+              {order.expires_at
+                ? ` · expires ${formatManilaDateTime(order.expires_at)}`
+                : ""}
+              {submittedPaymentCount > 0
+                ? ` · ${submittedPaymentCount} submitted payment${submittedPaymentCount === 1 ? "" : "s"} waiting in Payments.`
+                : ""}
+            </p>
+          </div>
+        ) : null}
       </section>
 
       <div
@@ -882,6 +900,14 @@ export default async function StaffOrderViewPage({
                   </dd>
                   <dt className="text-muted-foreground">Paid (verified)</dt>
                   <dd className="text-right">{formatPeso(Number(order.amount_paid))}</dd>
+                  {Number(order.min_payment_required) > 0 ? (
+                    <>
+                      <dt className="text-muted-foreground">Minimum downpayment</dt>
+                      <dd className="text-right">
+                        {formatPeso(Number(order.min_payment_required))}
+                      </dd>
+                    </>
+                  ) : null}
                   {riderCollectDue > 0 ? (
                     <>
                       <dt className="font-medium text-warning">To collect from rider</dt>

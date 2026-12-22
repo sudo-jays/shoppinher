@@ -317,45 +317,24 @@ export async function riderScanAction(
     };
   }
 
-  // Delivery is already assigned to this rider.
+  // Delivery is already assigned to this rider. Ready orders are opened for
+  // review — pickup is an explicit confirmation on the delivery page (never
+  // auto-started by a scan).
   if (order.order_status === "ready") {
-    try {
-      await withTransaction(async (client) => {
-        await setAuditContext(client, {
-          actorKind: "rider",
-          actorRiderId: rider.riderId,
-          branchId: order.branch_id,
-        });
-        await client.query(`select 1 from public.rider_start_delivery($1, $2)`, [
-          order.order_id,
-          rider.riderId,
-        ]);
-      });
-      await logRiderScan({
-        code,
-        context: "rider_scan",
-        result: `started:${order.order_no}`,
-        riderId: rider.riderId,
-        branchId: order.branch_id,
-      });
-      redirect(
-        withParam(
-          `/rider/deliveries/${order.order_id}`,
-          "notice",
-          "Picked up — order is out for delivery.",
-        ),
-      );
-    } catch (error) {
-      if (error && typeof error === "object" && "digest" in error) throw error;
-      await logRiderScan({
-        code,
-        context: "rider_scan",
-        result: `start_blocked:${order.order_no}`,
-        riderId: rider.riderId,
-        branchId: order.branch_id,
-      });
-      return { error: dbErrorMessage(error, "Could not start the delivery.") };
-    }
+    await logRiderScan({
+      code,
+      context: "rider_scan",
+      result: `ready_review:${order.order_no}`,
+      riderId: rider.riderId,
+      branchId: order.branch_id,
+    });
+    redirect(
+      withParam(
+        `/rider/deliveries/${order.order_id}`,
+        "notice",
+        "Order is ready — review the details and confirm pickup on this page.",
+      ),
+    );
   }
 
   await logRiderScan({
@@ -426,35 +405,11 @@ export async function riderConfirmClaimAction(
   if (status === "out_for_delivery") {
     notice = "Assigned to you. Delivery is already out for delivery.";
   } else if (status === "ready" && feeStatus === "set") {
-    try {
-      await withTransaction(async (client) => {
-        await setAuditContext(client, {
-          actorKind: "rider",
-          actorRiderId: rider.riderId,
-          branchId: order.branch_id,
-        });
-        await client.query(`select 1 from public.rider_start_delivery($1, $2)`, [
-          orderId,
-          rider.riderId,
-        ]);
-      });
-      notice = "Assigned and picked up — order is out for delivery.";
-      await logRiderScan({
-        code: order.order_no,
-        context: "rider_claim",
-        result: `started:${order.order_no}`,
-        riderId: rider.riderId,
-        branchId: order.branch_id,
-      });
-    } catch (error) {
-      if (error && typeof error === "object" && "digest" in error) throw error;
-      notice = `Assigned to you, but could not start delivery: ${dbErrorMessage(
-        error,
-        "ask staff for help.",
-      )}`;
-    }
+    notice = "Assigned to you — review the details and confirm pickup on this page.";
   } else if (status === "ready") {
     notice = "Assigned to you. Delivery fee is not set yet — ask staff before picking up.";
+  } else if (["awaiting_payment", "quote_pending", "quoted"].includes(status)) {
+    notice = "Assigned to you. Order is not confirmed yet — staff must confirm payment first.";
   }
 
   redirect(withParam(`/rider/deliveries/${orderId}`, "notice", notice));
@@ -464,6 +419,15 @@ export async function riderStartDeliveryAction(formData: FormData): Promise<void
   const rider = await requireRider();
   const orderId = str(formData, "order_id");
   if (!UUID_RE.test(orderId)) redirect("/rider/deliveries?error=Missing+order.");
+  if (str(formData, "confirm_pickup") !== "yes") {
+    redirect(
+      withParam(
+        `/rider/deliveries/${orderId}`,
+        "error",
+        "Confirm pickup before starting the delivery.",
+      ),
+    );
+  }
 
   const info = await query<{ order_no: string; branch_id: string }>(
     `select order_no, branch_id from orders where id = $1`,
@@ -508,6 +472,60 @@ export async function riderStartDeliveryAction(formData: FormData): Promise<void
       "notice",
       "Picked up — order is out for delivery.",
     ),
+  );
+}
+
+export async function riderUndoPickupAction(formData: FormData): Promise<void> {
+  const rider = await requireRider();
+  const orderId = str(formData, "order_id");
+  const back = UUID_RE.test(orderId) ? `/rider/deliveries/${orderId}` : "/rider/deliveries";
+  if (!UUID_RE.test(orderId)) redirect("/rider/deliveries?error=Missing+order.");
+  if (str(formData, "confirm_undo") !== "yes") {
+    redirect(withParam(back, "error", "Confirm undo pickup first."));
+  }
+
+  const info = await query<{ order_no: string; branch_id: string }>(
+    `select order_no, branch_id from orders where id = $1`,
+    [orderId],
+  );
+  const order = info.rows[0];
+  if (!order) redirect("/rider/deliveries?error=Order+not+found.");
+
+  try {
+    await withTransaction(async (client) => {
+      await setAuditContext(client, {
+        actorKind: "rider",
+        actorRiderId: rider.riderId,
+        branchId: order.branch_id,
+      });
+      await client.query(`select 1 from public.rider_undo_pickup($1, $2)`, [
+        orderId,
+        rider.riderId,
+      ]);
+    });
+  } catch (error) {
+    redirect(
+      withParam(
+        back,
+        "error",
+        dbErrorMessage(error, "Could not undo pickup."),
+      ),
+    );
+  }
+  await logRiderScan({
+    code: order.order_no,
+    context: "rider_undo_pickup",
+    result: `pickup_undone:${order.order_no}`,
+    riderId: rider.riderId,
+    branchId: order.branch_id,
+  });
+  revalidatePath(back);
+  revalidatePath("/rider/home");
+  revalidatePath("/rider/deliveries");
+  revalidatePath("/staff/orders");
+  revalidatePath("/staff/dispatch");
+  redirect(
+    withParam(back, "notice", "Pickup undone — order is back to Ready."),
   );
 }
 

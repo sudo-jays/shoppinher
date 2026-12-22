@@ -1,22 +1,26 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Banknote, CheckCircle2, MapPin, ScanLine } from "lucide-react";
+import { Banknote, CheckCircle2, MapPin } from "lucide-react";
 
 import { BackButton } from "@/components/back-button";
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
-import { deliveryAddressText, googleMapsUrl } from "@/lib/domain/delivery";
+import {
+  deliveryAddressComplete,
+  deliveryAddressText,
+  googleMapsUrl,
+} from "@/lib/domain/delivery";
 import { formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
-import { remittanceStatusLabel } from "@/lib/domain/rider";
+import { remittanceStatusLabel, riderPickupBlockReason } from "@/lib/domain/rider";
 import {
   riderAcceptFeeAction,
   riderRequestFeeChangeAction,
-  riderStartDeliveryAction,
 } from "@/lib/rider/actions";
 import { requireRider } from "@/lib/rider/session";
 import { MarkDeliveredForm } from "./delivery-actions";
+import { RiderPickupConfirmForm, RiderUndoPickupForm } from "./rider-pickup-actions";
 
 export const instant = false;
 
@@ -153,6 +157,16 @@ export default async function RiderDeliveryDetailPage({
     addressLine: detail.address_line,
     barangay: detail.barangay,
     municipality: detail.municipality,
+  });
+  const addressComplete = deliveryAddressComplete({
+    addressLine: detail.address_line,
+    barangay: detail.barangay,
+    municipality: detail.municipality,
+  });
+  const pickupBlockReason = riderPickupBlockReason({
+    addressComplete,
+    deliveryFeeStatus: detail.delivery_fee_status,
+    riderFeeStatus: detail.rider_fee_status,
   });
   const mapUrl = googleMapsUrl(detail.lat, detail.lng);
   const balance = Number(detail.balance);
@@ -385,38 +399,30 @@ export default async function RiderDeliveryDetailPage({
         <section className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
           <h2 className="text-base font-semibold">Pick up this order</h2>
           <p className="text-xs text-muted-foreground">
-            Scan the order tag or DL stub in Scan, or tap below. This marks the order out for
-            delivery.
+            Pickup is never automatic. Review the ready order and confirm pickup when you have it
+            in hand. You can undo an accidental pickup before delivery proof or remittance.
           </p>
-          {detail.delivery_fee_status !== "set" ? (
+          {pickupBlockReason ? (
             <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-              Delivery fee is not set yet — ask staff before picking up.
-            </p>
-          ) : !feeAccepted ? (
-            <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm font-medium text-warning">
-              Accept your rider fee above before picking up this delivery.
+              {pickupBlockReason}
             </p>
           ) : (
-            <form action={riderStartDeliveryAction}>
-              <input type="hidden" name="order_id" value={detail.order_id} />
-              <button
-                type="submit"
-                className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground hover:bg-primary-hover"
-              >
-                <ScanLine className="size-5" aria-hidden="true" />
-                Picked up — start delivery
-              </button>
-            </form>
+            <RiderPickupConfirmForm orderId={detail.order_id} />
           )}
         </section>
       ) : null}
 
       {detail.order_status === "out_for_delivery" ? (
-        <MarkDeliveredForm
-          orderId={detail.order_id}
-          balance={balance}
-          defaultReceivedBy={detail.recipient_name}
-        />
+        <>
+          <MarkDeliveredForm
+            orderId={detail.order_id}
+            balance={balance}
+            defaultReceivedBy={detail.recipient_name}
+          />
+          {proofsResult.rows.length === 0 ? (
+            <RiderUndoPickupForm orderId={detail.order_id} />
+          ) : null}
+        </>
       ) : null}
 
       {detail.order_status === "completed" ? (

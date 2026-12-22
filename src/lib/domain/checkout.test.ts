@@ -19,26 +19,32 @@ describe("checkout pricing & availability (D-69)", () => {
     expect(checkoutLineTotal(500, 1, [])).toBe(500);
   });
 
-  it("computes subtotal and minimum payments (pickup 50%, delivery 100%)", () => {
+  it("computes subtotal and one downpayment minimum for pickup & delivery", () => {
     const totals = computeCheckoutTotals({
       lines: [
         { unitPrice: 550, qty: 1, addons: [] },
         { unitPrice: 500, qty: 1, addons: [{ qty: 1, unitPrice: 350 }] },
       ],
-      pickupMinDownpaymentPct: 50,
+      minDownpaymentAmount: 500,
     });
     expect(totals.subtotal).toBe(1400);
-    expect(totals.pickupMinPayment).toBe(700);
-    expect(totals.deliveryMinPayment).toBe(1400);
+    expect(totals.minDownpayment).toBe(500);
+    expect(totals.amountDueNowPickup).toBe(500);
+    expect(totals.amountDueNowDelivery).toBe(500);
     expect(totals.deliveryFeeNote).toBe("To be confirmed by staff");
   });
 
-  it("rounds pickup minimum up to the next peso", () => {
-    const totals = computeCheckoutTotals({
-      lines: [{ unitPrice: 551, qty: 1, addons: [] }],
-      pickupMinDownpaymentPct: 50,
+  it("caps downpayment at the order total and respects config", () => {
+    const small = computeCheckoutTotals({
+      lines: [{ unitPrice: 350, qty: 1, addons: [] }],
+      minDownpaymentAmount: 500,
     });
-    expect(totals.pickupMinPayment).toBe(276);
+    expect(small.minDownpayment).toBe(350);
+    const configured = computeCheckoutTotals({
+      lines: [{ unitPrice: 1400, qty: 1, addons: [] }],
+      minDownpaymentAmount: 750,
+    });
+    expect(configured.minDownpayment).toBe(750);
   });
 
   it("validates quantities", () => {

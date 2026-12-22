@@ -260,7 +260,7 @@ async function buildCartQuote(items: CheckoutItemInput[]): Promise<CartQuote> {
       qty: line.qty,
       addons: line.addons.map((addon) => ({ qty: addon.qty, unitPrice: addon.unitPrice })),
     })),
-    pickupMinDownpaymentPct: settings.pickupMinDownpaymentPct,
+    minDownpaymentAmount: settings.minDownpaymentAmount,
   });
   const maxLead = maxLeadTimeHours(lines);
   const earliestDate = earliestFulfillmentDate(new Date(), maxLead);

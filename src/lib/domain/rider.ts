@@ -110,6 +110,12 @@ export function classifyRiderScan(context: RiderScanContext): RiderScanDecision 
   if (["cancelled", "expired"].includes(context.orderStatus)) {
     return { kind: "blocked", message: "This order is closed." };
   }
+  if (["quote_pending", "quoted", "awaiting_payment"].includes(context.orderStatus)) {
+    return {
+      kind: "blocked",
+      message: "This order is not confirmed yet — staff must confirm the payment first.",
+    };
+  }
   if (context.orderStatus === "completed") {
     return { kind: "blocked", message: "This order has already been delivered." };
   }
@@ -140,4 +146,24 @@ export function classifyRiderScan(context: RiderScanContext): RiderScanDecision 
     message: "No rider is assigned yet. Confirm with staff before taking this delivery.",
     existingRiderName: null,
   };
+}
+
+export interface RiderPickupContext {
+  addressComplete: boolean;
+  deliveryFeeStatus: string;
+  riderFeeStatus: string;
+}
+
+/** Mirrors SQL rider_start_delivery guards for rider pickup UI. */
+export function riderPickupBlockReason(context: RiderPickupContext): string | null {
+  if (!context.addressComplete) {
+    return "Delivery address is incomplete — ask staff to complete the address before pickup.";
+  }
+  if (context.deliveryFeeStatus !== "set") {
+    return "Delivery fee is not set yet — ask staff before picking up.";
+  }
+  if (context.riderFeeStatus !== "accepted") {
+    return "Accept your rider fee above before picking up this delivery.";
+  }
+  return null;
 }

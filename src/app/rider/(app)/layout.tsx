@@ -38,7 +38,7 @@ export default async function RiderAppLayout({ children }: { children: React.Rea
           </form>
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 px-4 py-4 pb-28">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom,0px))]">
         {children}
       </main>
       <RiderBottomNav />

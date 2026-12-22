@@ -89,7 +89,7 @@ export async function updatePaymentMethodAction(formData: FormData): Promise<voi
 
 // Storefront mode, online-ordering toggles and email OTP live on /admin/storefront.
 const SETTING_TYPES: Record<string, "number" | "boolean" | "string"> = {
-  pickup_min_downpayment_pct: "number",
+  min_downpayment_amount: "number",
   unpaid_expiry_hours: "number",
   unpaid_expiry_hours_peak: "number",
   quote_expiry_hours: "number",

@@ -34,7 +34,7 @@ export function StaffDesktopNav({
   });
 
   return (
-    <div className="hidden border-b border-border bg-background lg:block">
+    <div className="sticky top-[53px] z-30 hidden border-b border-border bg-background/95 backdrop-blur lg:block">
       <nav
         aria-label="Staff portal sections"
         className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-6 py-2"

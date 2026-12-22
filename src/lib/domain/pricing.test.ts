@@ -65,40 +65,17 @@ describe("pricing", () => {
     expect(validatePriceOverride(500, 5000, "negotiated", null)).toBeNull();
   });
 
-  it("computes minimum payment rules", () => {
+  it("computes minimum downpayment rules (configurable amount, capped at total)", () => {
+    expect(computeMinPaymentRequired({ total: 1300, minimumDownpaymentAmount: 500 })).toBe(500);
+    expect(computeMinPaymentRequired({ total: 400, minimumDownpaymentAmount: 500 })).toBe(400);
+    expect(computeMinPaymentRequired({ total: 1300, minimumDownpaymentAmount: 800 })).toBe(800);
+    expect(computeMinPaymentRequired({ total: 1300, minimumDownpaymentAmount: 0 })).toBe(0);
     expect(
-      computeMinPaymentRequired({
-        source: "facebook",
-        fulfillmentType: "delivery",
-        total: 1000,
-        pickupMinDownpaymentPct: 50,
-      }),
-    ).toBe(0);
-    expect(
-      computeMinPaymentRequired({
-        source: "website",
-        fulfillmentType: "delivery",
-        total: 1000,
-        pickupMinDownpaymentPct: 50,
-      }),
-    ).toBe(1000);
-    expect(
-      computeMinPaymentRequired({
-        source: "website",
-        fulfillmentType: "pickup",
-        total: 1001,
-        pickupMinDownpaymentPct: 50,
-      }),
-    ).toBe(501);
-    expect(
-      computeMinPaymentRequired({
-        source: "website",
-        fulfillmentType: "pickup",
-        total: 1000,
-        pickupMinDownpaymentPct: 50,
-        staffOverrideAmount: 200,
-      }),
+      computeMinPaymentRequired({ total: 1300, minimumDownpaymentAmount: 500, staffOverrideAmount: 200 }),
     ).toBe(200);
+    expect(
+      computeMinPaymentRequired({ total: 0, minimumDownpaymentAmount: 500 }),
+    ).toBe(0);
   });
 
   it("normalizes PH mobile numbers", () => {

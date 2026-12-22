@@ -91,6 +91,10 @@ export async function createOrderAction(
   const specialInstructions = str(formData, "special_instructions") || null;
   const internalNotes = str(formData, "internal_notes") || null;
   const discountTotal = Number(str(formData, "discount_total") || "0");
+  const amountReceivedRaw = str(formData, "amount_received");
+  const amountReceived = amountReceivedRaw === "" ? 0 : Number(amountReceivedRaw);
+  const paymentMethodId = str(formData, "payment_method_id");
+  const paymentReference = str(formData, "payment_reference") || null;
   let deliveryFee = 0;
 
   if (!["facebook", "phone", "walk_in", "other"].includes(source)) {
@@ -157,6 +161,12 @@ export async function createOrderAction(
   if (!Number.isFinite(discountTotal) || discountTotal < 0) {
     return err("Discount must be 0 or more.");
   }
+  if (!Number.isFinite(amountReceived) || amountReceived < 0) {
+    return err("Enter a valid downpayment amount (0 or more).");
+  }
+  if (roundMoney(amountReceived) > 0 && !UUID_RE.test(paymentMethodId)) {
+    return err("Choose the payment method for the downpayment.");
+  }
 
   const variantIds = formData.getAll("variant_id").map(String);
   const qtys = formData.getAll("qty").map(String);
@@ -192,9 +202,9 @@ export async function createOrderAction(
     return err("Fulfillment date cannot be in the past.");
   }
 
-  let orderId = "";
+  let createdOrderId = "";
   try {
-    orderId = await withTransaction(async (client) => {
+    createdOrderId = await withTransaction(async (client) => {
       await setAuditContext(client, { actorUserId: session.userId, branchId });
 
       const slotResult = await client.query<{ id: string }>(
@@ -269,8 +279,8 @@ export async function createOrderAction(
            delivery_fee_status, other_charges, min_payment_required, tracking_token,
            confirmed_at, internal_notes, fb_conversation_url, created_by
          ) values (
-           $1,$2,$3,$4,'confirmed','unpaid',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,0,$15,
-           now(),$16,$17,$18
+           $1,$2,$3,$4,'awaiting_payment','unpaid',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,0,$15,
+           null,$16,$17,$18
          ) returning id`,
         [
           orderNo,
@@ -373,12 +383,57 @@ export async function createOrderAction(
         );
       }
 
-      await client.query(`select assign_shelf_code($1)`, [newOrderId]);
-      await client.query(`select recalc_order_totals($1)`, [newOrderId]);
+      const recalculated = await client.query<{
+        total: string;
+        min_payment_required: string;
+        balance: string;
+        status: string;
+      }>(
+        `select total, min_payment_required, balance, status
+           from public.recalc_order_totals($1)`,
+        [newOrderId],
+      );
+      const total = roundMoney(Number(recalculated.rows[0]?.total ?? 0));
+      const minRequired = roundMoney(Number(recalculated.rows[0]?.min_payment_required ?? 0));
+      const received = roundMoney(amountReceived);
+      if (received > total) {
+        throw new Error("Downpayment cannot be more than the order total.");
+      }
+      let paymentNote = "";
+      if (received > 0) {
+        const methodResult = await client.query<{ id: string; name: string }>(
+          `select id, name from payment_methods
+            where id = $1 and is_active and available_in_store`,
+          [paymentMethodId],
+        );
+        const method = methodResult.rows[0];
+        if (!method) throw new Error("That payment method is not available in store.");
+        await client.query(
+          `select 1 from public.record_staff_payment($1, $2, 'payment', $3, $4, $5)`,
+          [newOrderId, paymentMethodId, received, paymentReference, session.userId],
+        );
+        paymentNote = ` · downpayment ₱${received.toFixed(2)} via ${method.name}`;
+      } else {
+        paymentNote = " · awaiting downpayment";
+      }
+      const finalOrder = await client.query<{ status: string }>(
+        `select status from orders where id = $1`,
+        [newOrderId],
+      );
+      const finalStatus = finalOrder.rows[0]?.status ?? "awaiting_payment";
       await client.query(
         `insert into order_events (order_id, type, to_value, note, actor_kind, actor_user_id)
-         values ($1, 'created', 'confirmed', $2, 'staff', $3)`,
-        [newOrderId, `Encoded via ${source} · ${fulfillmentType}`, session.userId],
+         values ($1, 'created', $2, $3, 'staff', $4)`,
+        [
+          newOrderId,
+          finalStatus,
+          `Encoded via ${source} · ${fulfillmentType}${paymentNote}${
+            finalStatus === "awaiting_payment"
+              ? ` · minimum downpayment ₱${minRequired.toFixed(2)}`
+              : ""
+          }`,
+          session.userId,
+        ],
       );
       return newOrderId;
     });
@@ -387,7 +442,20 @@ export async function createOrderAction(
   }
 
   revalidatePath("/staff/orders");
-  redirect(`/staff/orders/${orderId}?notice=${encodeURIComponent("Order created and confirmed.")}`);
+  revalidatePath("/staff/payments");
+  const noticeResult = await query<{ status: string; min_payment_required: string }>(
+    `select status, min_payment_required from orders where id = $1`,
+    [createdOrderId],
+  );
+  const createdStatus = noticeResult.rows[0]?.status ?? "awaiting_payment";
+  const minNotice = Number(noticeResult.rows[0]?.min_payment_required ?? 0);
+  redirect(
+    `/staff/orders/${createdOrderId}?notice=${encodeURIComponent(
+      createdStatus === "confirmed"
+        ? "Order created and confirmed."
+        : `Order created — awaiting payment confirmation (minimum downpayment ₱${minNotice.toFixed(2)}).`,
+    )}`,
+  );
 }
 
 export async function recordPaymentAction(formData: FormData): Promise<void> {
@@ -483,7 +551,17 @@ export async function verifyPaymentAction(formData: FormData): Promise<void> {
   if (!UUID_RE.test(paymentId)) fail("/staff/payments", "Missing payment.");
   try {
     await withTransaction(async (client) => {
-      await setAuditContext(client, { actorUserId: session.userId });
+      const paymentInfo = await client.query<{ branch_id: string }>(
+        `select o.branch_id from payments p join orders o on o.id = p.order_id
+          where p.id = $1`,
+        [paymentId],
+      );
+      const branchId = paymentInfo.rows[0]?.branch_id;
+      if (!branchId) throw new Error("Payment not found.");
+      if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
+        throw new Error("You do not have access to this payment's branch.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId });
       const result = await client.query<{ order_id: string }>(
         `select (public.verify_payment($1, $2)).order_id`,
         [paymentId, session.userId],
@@ -511,7 +589,17 @@ export async function rejectPaymentAction(formData: FormData): Promise<void> {
   if (!reason) fail("/staff/payments", "Enter a rejection reason.");
   try {
     await withTransaction(async (client) => {
-      await setAuditContext(client, { actorUserId: session.userId });
+      const paymentInfo = await client.query<{ branch_id: string }>(
+        `select o.branch_id from payments p join orders o on o.id = p.order_id
+          where p.id = $1`,
+        [paymentId],
+      );
+      const branchId = paymentInfo.rows[0]?.branch_id;
+      if (!branchId) throw new Error("Payment not found.");
+      if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
+        throw new Error("You do not have access to this payment's branch.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId, reason });
       const result = await client.query<{ order_id: string }>(
         `select (public.reject_payment($1, $2, $3)).order_id`,
         [paymentId, session.userId, reason],
@@ -877,7 +965,16 @@ export async function requestBalanceAction(formData: FormData): Promise<void> {
   if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   try {
     await withTransaction(async (client) => {
-      await setAuditContext(client, { actorUserId: session.userId });
+      const orderInfo = await client.query<{ branch_id: string }>(
+        `select branch_id from orders where id = $1`,
+        [orderId],
+      );
+      const branchId = orderInfo.rows[0]?.branch_id;
+      if (!branchId) throw new Error("Order not found.");
+      if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
+        throw new Error("You do not have access to this order's branch.");
+      }
+      await setAuditContext(client, { actorUserId: session.userId, branchId });
       const result = await client.query<{ balance: string }>(
         `update orders set balance_requested_at = now() where id = $1 returning balance`,
         [orderId],
@@ -1159,28 +1256,11 @@ export async function changeOrderFulfillmentAction(
       const total = Number(recalc.rows[0]?.total ?? 0);
       const amountPaid = Number(recalc.rows[0]?.amount_paid ?? 0);
 
-      if (order.source === "website") {
-        let minRequired = 0;
-        if (nextType === "delivery") {
-          minRequired = total;
-        } else {
-          const pctResult = await client.query<{ pct: string }>(
-            `select coalesce((value #>> '{}')::numeric, 50)::text as pct
-             from settings where key = 'pickup_min_downpayment_pct'`,
-          );
-          const pct = Number(pctResult.rows[0]?.pct ?? 50);
-          minRequired = Math.ceil((total * pct) / 100);
-        }
-        await client.query(
-          `update orders set min_payment_required = $2, refund_due = $3 > $4 where id = $1`,
-          [orderId, roundMoney(minRequired), amountPaid, total],
-        );
-      } else {
-        await client.query(
-          `update orders set refund_due = $2 > $3 where id = $1`,
-          [orderId, amountPaid, total],
-        );
-      }
+      // min_payment_required is maintained centrally by recalc_order_totals().
+      await client.query(
+        `update orders set refund_due = $2 > $3 where id = $1`,
+        [orderId, amountPaid, total],
+      );
 
       await client.query(
         `insert into order_events (order_id, type, from_value, to_value, note, actor_kind, actor_user_id)
@@ -1448,28 +1528,10 @@ export async function addOrderItemAction(formData: FormData): Promise<void> {
       );
       const total = Number(recalc.rows[0]?.total ?? 0);
       const amountPaid = Number(recalc.rows[0]?.amount_paid ?? 0);
-      if (order.source === "website") {
-        let minRequired = 0;
-        if (order.fulfillment_type === "delivery") {
-          minRequired = total;
-        } else {
-          const pctResult = await client.query<{ pct: string }>(
-            `select coalesce((value #>> '{}')::numeric, 50)::text as pct
-               from settings where key = 'pickup_min_downpayment_pct'`,
-          );
-          const pct = Number(pctResult.rows[0]?.pct ?? 50);
-          minRequired = Math.ceil((total * pct) / 100);
-        }
-        await client.query(
-          `update orders set min_payment_required = $2, refund_due = $3 > $4 where id = $1`,
-          [orderId, roundMoney(minRequired), amountPaid, total],
-        );
-      } else {
-        await client.query(
-          `update orders set refund_due = $2 > $3 where id = $1`,
-          [orderId, amountPaid, total],
-        );
-      }
+      await client.query(
+        `update orders set refund_due = $2 > $3 where id = $1`,
+        [orderId, amountPaid, total],
+      );
 
       await client.query(
         `insert into order_events (order_id, type, note, actor_kind, actor_user_id)

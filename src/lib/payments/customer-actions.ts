@@ -152,7 +152,7 @@ export async function submitCustomerPaymentAction(
   const minRequired = Number(order.min_payment_required ?? 0);
   if (order.status === "awaiting_payment" && minRequired > 0 && roundedAmount < roundMoney(minRequired)) {
     return {
-      error: `Enter at least ₱${minRequired.toFixed(2)} — the minimum payment required to confirm your order.`,
+      error: `Enter at least ₱${minRequired.toFixed(2)} — the minimum downpayment required to confirm your order.`,
     };
   }
 

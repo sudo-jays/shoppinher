@@ -284,7 +284,7 @@ export default async function AdminHomePage() {
             tone={verificationTotal > 0 ? "warning" : "default"}
           />
           <StatCard
-            href="/staff/orders?view=deliveries"
+            href="/staff/orders?status=open&fulfillment=delivery"
             label="Delivery fees pending"
             value={String(dashboard.deliveryFeesPending)}
             detail="Delivery orders waiting for the customer fee"
@@ -292,7 +292,7 @@ export default async function AdminHomePage() {
             tone={dashboard.deliveryFeesPending > 0 ? "warning" : "default"}
           />
           <StatCard
-            href="/staff/orders"
+            href="/staff/orders?status=open"
             label="Balance due"
             value={formatPeso(dashboard.balanceDue.amount)}
             detail={`${dashboard.balanceDue.count} order${
@@ -397,16 +397,18 @@ export default async function AdminHomePage() {
             <CardContent>
               <ul className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3">
                 {dashboard.orderStatusCounts.map((row) => (
-                  <li
-                    key={row.status}
-                    className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm"
-                  >
-                    <span className="min-w-0 break-words text-xs font-medium text-muted-foreground">
-                      {ORDER_STATUS_LABELS[row.status as OrderStatus] ?? row.status}
-                    </span>
-                    <span className="shrink-0 font-heading text-base font-semibold">
-                      {row.count}
-                    </span>
+                  <li key={row.status} className="min-w-0">
+                    <Link
+                      href={`/staff/orders?status=${encodeURIComponent(row.status)}`}
+                      className="flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm hover:bg-secondary"
+                    >
+                      <span className="min-w-0 break-words text-xs font-medium text-muted-foreground">
+                        {ORDER_STATUS_LABELS[row.status as OrderStatus] ?? row.status}
+                      </span>
+                      <span className="shrink-0 font-heading text-base font-semibold">
+                        {row.count}
+                      </span>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -456,7 +458,7 @@ export default async function AdminHomePage() {
                 </ul>
               )}
               <Link
-                href={`/staff/dispatch?date=${today}`}
+                href={`/staff/dispatch?view=day&date=${today}`}
                 className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-sm font-semibold text-brand-plum hover:bg-secondary"
               >
                 Open dispatch board

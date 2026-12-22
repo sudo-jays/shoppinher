@@ -34,7 +34,7 @@ export interface StorefrontSettings {
   requireEmailOtp: boolean;
   peakMode: boolean;
   peakMinimalEmails: boolean;
-  pickupMinDownpaymentPct: number;
+  minDownpaymentAmount: number;
   mapTileUrl: string;
 }
 
@@ -143,7 +143,7 @@ export function storefrontSettingsFromMap(settings: Map<string, unknown>): Store
     requireEmailOtp: settingBool(settings, "require_email_otp", true),
     peakMode: settingBool(settings, "peak_mode", false),
     peakMinimalEmails: settingBool(settings, "peak_minimal_emails", true),
-    pickupMinDownpaymentPct: settingNumber(settings, "pickup_min_downpayment_pct", 50),
+    minDownpaymentAmount: settingNumber(settings, "min_downpayment_amount", 500),
     mapTileUrl: settingString(
       settings,
       "map_tile_url",

@@ -12,7 +12,11 @@ import {
   type CapacityRuleMap,
 } from "@/lib/domain/capacity";
 import { formatPeso, roundMoney } from "@/lib/domain/costing";
-import { lineTotal, OVERRIDE_REASONS } from "@/lib/domain/pricing";
+import {
+  computeMinPaymentRequired,
+  lineTotal,
+  OVERRIDE_REASONS,
+} from "@/lib/domain/pricing";
 import { createOrderAction, type CreateOrderState } from "@/lib/orders/actions";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +65,9 @@ interface OrderDraft {
   specialInstructions: string;
   internalNotes: string;
   discountTotal: string;
+  amountReceived: string;
+  paymentMethodId: string;
+  paymentReference: string;
 }
 
 const FIELD =
@@ -75,6 +82,8 @@ export function NewOrderForm({
   today,
   initialVariantId,
   capacity,
+  paymentMethods,
+  minDownpaymentAmount,
 }: {
   branchId: string;
   branchLabel: string;
@@ -83,6 +92,8 @@ export function NewOrderForm({
   today: string;
   initialVariantId?: string | null;
   capacity: CapacityRuleMap;
+  paymentMethods: { id: string; code: string; name: string }[];
+  minDownpaymentAmount: number;
 }) {
   const initialVariant =
     variants.find((variant) => variant.id === initialVariantId) ?? variants[0];
@@ -120,6 +131,9 @@ export function NewOrderForm({
     specialInstructions: "",
     internalNotes: "",
     discountTotal: "0",
+    amountReceived: "",
+    paymentMethodId: paymentMethods[0]?.id ?? "",
+    paymentReference: "",
   });
   const [state, formAction, isPending] = useActionState<CreateOrderState | null, FormData>(
     createOrderAction,
@@ -166,6 +180,17 @@ export function NewOrderForm({
       ? roundMoney(Math.max(0, parsedDeliveryFee))
       : 0;
   const total = roundMoney(Math.max(0, subtotal - discount) + deliveryFee);
+  const minDownpayment = computeMinPaymentRequired({
+    total,
+    minimumDownpaymentAmount: minDownpaymentAmount,
+  });
+  const receivedNumber = Number(draft.amountReceived);
+  const received =
+    draft.amountReceived.trim() !== "" && Number.isFinite(receivedNumber) && receivedNumber > 0
+      ? roundMoney(receivedNumber)
+      : 0;
+  const balanceAfter = roundMoney(Math.max(0, total - received));
+  const willConfirm = received >= minDownpayment;
   const capacitySnapshot = draft.slotId
     ? capacity[slotCapacityKey(draft.fulfillmentDate, draft.slotId)]
     : undefined;
@@ -791,13 +816,78 @@ export function NewOrderForm({
                 <dt>Total</dt>
                 <dd>{formatPeso(total)}</dd>
               </div>
+              <div className="flex justify-between gap-3 text-xs text-muted-foreground">
+                <dt>Minimum downpayment</dt>
+                <dd className="font-semibold text-foreground">{formatPeso(minDownpayment)}</dd>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/40 p-3">
+                <p className="text-xs font-semibold text-foreground">Downpayment received now</p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Same rule as online ordering: pay at least {formatPeso(minDownpayment)} to confirm
+                  immediately; leave blank/0 to keep the order awaiting payment confirmation.
+                </p>
+                <label className="mt-2 flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                  Amount received ₱ (optional)
+                  <input
+                    name="amount_received"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    max={total > 0 ? total : undefined}
+                    value={draft.amountReceived}
+                    onChange={(event) => setField("amountReceived", event.target.value)}
+                    placeholder="0"
+                    className="h-10 w-full rounded-lg border border-input bg-background px-2 text-right text-base text-foreground sm:text-sm"
+                  />
+                </label>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Payment method
+                    <select
+                      name="payment_method_id"
+                      value={draft.paymentMethodId}
+                      onChange={(event) => setField("paymentMethodId", event.target.value)}
+                      className="h-10 w-full rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                    >
+                      {paymentMethods.length === 0 ? (
+                        <option value="">No methods configured</option>
+                      ) : null}
+                      {paymentMethods.map((method) => (
+                        <option key={method.id} value={method.id}>
+                          {method.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                    Reference no. (optional)
+                    <input
+                      name="payment_reference"
+                      value={draft.paymentReference}
+                      onChange={(event) => setField("paymentReference", event.target.value)}
+                      className="h-10 w-full rounded-lg border border-input bg-background px-2 text-sm text-foreground"
+                    />
+                  </label>
+                </div>
+                {received > 0 ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Balance after downpayment:{" "}
+                    <strong className="text-foreground">{formatPeso(balanceAfter)}</strong>
+                    {received > total ? " · amount exceeds total" : ""}
+                  </p>
+                ) : null}
+              </div>
             </dl>
 
             <Button type="submit" className="mt-4 min-h-12 w-full text-base" disabled={isPending}>
-              {isPending ? "Creating order…" : "Create confirmed order"}
+              {isPending ? "Creating order…" : "Create order"}
             </Button>
             <p className="mt-2 text-center text-xs text-muted-foreground">
-              No payment minimum. Record payments on the order page.
+              {willConfirm
+                ? received > 0
+                  ? "Downpayment meets the minimum — order will be confirmed immediately."
+                  : "No downpayment required — order will be confirmed."
+                : `Waiting for payment confirmation — minimum downpayment ${formatPeso(minDownpayment)}.`}
             </p>
             <Link
               href="/staff/orders"

@@ -24,7 +24,7 @@ export default async function NewOrderPage({
       ? params.variant
       : null;
 
-  const [variantsResult, slotsResult, todayResult, capacity] = await Promise.all([
+  const [variantsResult, slotsResult, todayResult, capacity, methodsResult, minDownpaymentResult] = await Promise.all([
     query<{
       id: string;
       price: string;
@@ -50,6 +50,13 @@ export default async function NewOrderPage({
       `select to_char(now() at time zone 'Asia/Manila', 'YYYY-MM-DD') as today`,
     ),
     loadCapacityMap(branch.id),
+    query<{ id: string; code: string; name: string }>(
+      `select id, code, name from payment_methods
+        where is_active and available_in_store order by sort_order, code`,
+    ),
+    query<{ value: unknown }>(
+      `select value from settings where key = 'min_downpayment_amount'`,
+    ),
   ]);
 
   const variants = variantsResult.rows.map((row) => ({
@@ -60,13 +67,18 @@ export default async function NewOrderPage({
   }));
   const slots = slotsResult.rows;
   const today = todayResult.rows[0]?.today ?? "";
+  const paymentMethods = methodsResult.rows;
+  const rawMin = minDownpaymentResult.rows[0]?.value;
+  const parsedMin = typeof rawMin === "number" ? rawMin : Number(rawMin ?? 500);
+  const minDownpaymentAmount = Number.isFinite(parsedMin) && parsedMin >= 0 ? parsedMin : 500;
 
   return (
     <div className="mx-auto max-w-4xl">
       <BackButton href="/staff/orders" label="Orders" />
       <h1 className="mt-2 font-heading text-2xl font-semibold tracking-tight">New order</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Staff-encoded order — confirmed immediately with no payment minimum.
+        Staff-encoded order — the configured minimum downpayment applies. Record the downpayment
+        now to confirm the order, or leave it at ₱0 to keep it awaiting payment confirmation.
       </p>
 
       <Card className="mt-4">
@@ -94,6 +106,8 @@ export default async function NewOrderPage({
               today={today}
               initialVariantId={prefillVariant}
               capacity={capacity}
+              paymentMethods={paymentMethods}
+              minDownpaymentAmount={minDownpaymentAmount}
             />
           )}
         </CardContent>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { deliveryAddressComplete } from "./delivery";
 import {
   classifyRiderScan,
   isCashPaymentMethodCode,
@@ -7,6 +8,7 @@ import {
   pinLockRemainingMinutes,
   remittanceKindForMethodCode,
   remittanceStatusLabel,
+  riderPickupBlockReason,
   validateRiderPin,
   type RiderScanContext,
 } from "./rider";
@@ -103,5 +105,48 @@ describe("rider scan classification", () => {
     expect(classifyRiderScan({ ...baseScan, orderStatus: "completed" })).toMatchObject({
       kind: "blocked",
     });
+    expect(classifyRiderScan({ ...baseScan, orderStatus: "awaiting_payment" })).toMatchObject({
+      kind: "blocked",
+      message: expect.stringMatching(/not confirmed/),
+    });
+  });
+
+  it("guards rider pickup by address, fee and fee acceptance", () => {
+    expect(
+      riderPickupBlockReason({
+        addressComplete: true,
+        deliveryFeeStatus: "set",
+        riderFeeStatus: "accepted",
+      }),
+    ).toBeNull();
+    expect(
+      riderPickupBlockReason({
+        addressComplete: false,
+        deliveryFeeStatus: "set",
+        riderFeeStatus: "accepted",
+      }),
+    ).toMatch(/address is incomplete/);
+    expect(
+      riderPickupBlockReason({
+        addressComplete: true,
+        deliveryFeeStatus: "pending",
+        riderFeeStatus: "accepted",
+      }),
+    ).toMatch(/Delivery fee is not set/);
+    expect(
+      riderPickupBlockReason({
+        addressComplete: true,
+        deliveryFeeStatus: "set",
+        riderFeeStatus: "pending",
+      }),
+    ).toMatch(/Accept your rider fee/);
+    expect(
+      deliveryAddressComplete({
+        addressLine: "123 St",
+        barangay: "Pueblo",
+        municipality: "Roxas City",
+      }),
+    ).toBe(true);
+    expect(deliveryAddressComplete({ addressLine: "123 St", barangay: "", municipality: "Roxas" })).toBe(false);
   });
 });

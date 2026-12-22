@@ -149,8 +149,8 @@ begin
     raise exception 'D69 TEST: server pricing wrong (subtotal %, total %) — client price must be ignored',
       v_order.subtotal, v_order.total;
   end if;
-  if v_order.min_payment_required <> 650 then
-    raise exception 'D69 TEST: pickup min payment expected 650, got %', v_order.min_payment_required;
+  if v_order.min_payment_required <> 500 then
+    raise exception 'D69 TEST: pickup min downpayment expected 500, got %', v_order.min_payment_required;
   end if;
   if v_order.delivery_fee_status <> 'not_applicable' or v_order.shelf_no is not null then
     raise exception 'D69 TEST: pickup fee/shelf wrong';

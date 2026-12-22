@@ -236,7 +236,7 @@ export default async function ProductionHubPage() {
             </p>
           </div>
           <Link
-            href="/staff/orders?view=production"
+            href="/staff/orders?status=in_progress"
             className="inline-flex min-h-10 items-center rounded-xl border border-border bg-background px-3.5 text-xs font-semibold hover:bg-secondary"
           >
             Open orders view

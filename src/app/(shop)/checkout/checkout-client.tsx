@@ -57,7 +57,7 @@ export interface CheckoutClientProps {
     pickupEnabled: boolean;
     deliveryEnabled: boolean;
     requireEmailOtp: boolean;
-    pickupMinDownpaymentPct: number;
+    minDownpaymentAmount: number;
     mapTileUrl: string;
     facebookUrl: string;
   };
@@ -1045,18 +1045,15 @@ export function CheckoutClient({
                   <div className="mt-2 flex justify-between text-brand-plum-strong">
                     <dt className="font-semibold">Amount due now</dt>
                     <dd className="font-semibold">
-                      {formatPeso(
-                        fulfillmentType === "pickup"
-                          ? totals?.pickupMinPayment ?? 0
-                          : totals?.deliveryMinPayment ?? 0,
-                      )}
+                      {formatPeso(totals?.minDownpayment ?? 0)}
                     </dd>
                   </div>
                 </dl>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {fulfillmentType === "pickup"
-                    ? `Pickup orders need at least ${settings.pickupMinDownpaymentPct}% now to confirm; you may pay the rest before pickup.`
-                    : "Delivery orders are confirmed after the items total is paid. The delivery fee is added by staff after review and shown on your tracking page."}
+                  Minimum downpayment to confirm:{" "}
+                  <strong>{formatPeso(totals?.minDownpayment ?? 0)}</strong> (configurable by the
+                  shop, capped at the order total). You can pay the rest later from your tracking
+                  page. Delivery fee is added by staff after review and shown on your tracking page.
                 </p>
               </div>
 
@@ -1189,9 +1186,7 @@ export function CheckoutClient({
               <div className="flex justify-between border-t border-border pt-2">
                 <dt className="font-semibold">Amount due now</dt>
                 <dd className="font-semibold text-brand-plum-strong">
-                  {formatPeso(
-                    fulfillmentType === "pickup" ? totals.pickupMinPayment : totals.deliveryMinPayment,
-                  )}
+                  {formatPeso(totals.minDownpayment)}
                 </dd>
               </div>
             ) : null}

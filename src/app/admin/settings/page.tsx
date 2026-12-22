@@ -95,18 +95,21 @@ export default async function SettingsPage({
         <CardContent>
           <form action={updateSettingsAction} className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1">
-              <label htmlFor="pickup_min" className="text-xs font-medium text-muted-foreground">
-                Pickup min downpayment %
+              <label htmlFor="min_downpayment" className="text-xs font-medium text-muted-foreground">
+                Minimum downpayment ₱
               </label>
               <input
-                id="pickup_min"
-                name="pickup_min_downpayment_pct"
+                id="min_downpayment"
+                name="min_downpayment_amount"
                 type="number"
                 min={0}
-                max={100}
-                defaultValue={valueOf(settings, "pickup_min_downpayment_pct") || "50"}
+                step="0.01"
+                defaultValue={valueOf(settings, "min_downpayment_amount") || "500"}
                 className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
               />
+              <span className="text-[11px] text-muted-foreground">
+                Applies to online orders and New Order; capped at the order total.
+              </span>
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="low_margin" className="text-xs font-medium text-muted-foreground">

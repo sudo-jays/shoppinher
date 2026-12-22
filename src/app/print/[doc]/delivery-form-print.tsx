@@ -165,7 +165,7 @@ export async function DeliveryFormPrint({
 
   const backHref = orderId
     ? `/staff/orders/${orderId}`
-    : `/staff/dispatch?date=${encodeURIComponent(date ?? "")}${
+    : `/staff/dispatch?view=day&date=${encodeURIComponent(date ?? "")}${
         slotLetter ? `&slot=${encodeURIComponent(slotLetter)}` : ""
       }`;
 

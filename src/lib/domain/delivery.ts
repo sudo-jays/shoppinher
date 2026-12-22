@@ -110,6 +110,13 @@ export interface DeliveryAddressParts {
   landmark?: string | null;
 }
 
+/** Whether the delivery address is complete enough for a rider pickup. */
+export function deliveryAddressComplete(parts: DeliveryAddressParts): boolean {
+  return Boolean(
+    parts.addressLine?.trim() && parts.barangay?.trim() && parts.municipality?.trim(),
+  );
+}
+
 /** Single-line address for cards and delivery forms. */
 export function deliveryAddressText(parts: DeliveryAddressParts): string {
   const segments: string[] = [];

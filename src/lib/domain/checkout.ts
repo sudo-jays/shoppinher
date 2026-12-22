@@ -54,8 +54,7 @@ export interface PricedCheckoutItem {
 
 export interface CheckoutTotals {
   subtotal: number;
-  pickupMinPayment: number;
-  deliveryMinPayment: number;
+  minDownpayment: number;
   deliveryFeeNote: "To be confirmed by staff";
   amountDueNowPickup: number;
   amountDueNowDelivery: number;
@@ -95,7 +94,7 @@ export function checkoutLineTotal(
  */
 export function computeCheckoutTotals(input: {
   lines: readonly { unitPrice: number; qty: number; addons: readonly { qty: number; unitPrice: number }[] }[];
-  pickupMinDownpaymentPct: number;
+  minDownpaymentAmount: number;
 }): CheckoutTotals {
   const subtotal = roundMoney(
     input.lines.reduce(
@@ -103,28 +102,16 @@ export function computeCheckoutTotals(input: {
       0,
     ),
   );
-  const pct = Number.isFinite(input.pickupMinDownpaymentPct)
-    ? Math.max(0, Math.min(100, input.pickupMinDownpaymentPct))
-    : 50;
-  const pickupMinPayment = computeMinPaymentRequired({
-    source: "website",
-    fulfillmentType: "pickup",
+  const minDownpayment = computeMinPaymentRequired({
     total: subtotal,
-    pickupMinDownpaymentPct: pct,
-  });
-  const deliveryMinPayment = computeMinPaymentRequired({
-    source: "website",
-    fulfillmentType: "delivery",
-    total: subtotal,
-    pickupMinDownpaymentPct: pct,
+    minimumDownpaymentAmount: input.minDownpaymentAmount,
   });
   return {
     subtotal,
-    pickupMinPayment,
-    deliveryMinPayment,
+    minDownpayment,
     deliveryFeeNote: "To be confirmed by staff",
-    amountDueNowPickup: pickupMinPayment,
-    amountDueNowDelivery: deliveryMinPayment,
+    amountDueNowPickup: minDownpayment,
+    amountDueNowDelivery: minDownpayment,
   };
 }
 

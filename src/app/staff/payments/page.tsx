@@ -101,7 +101,9 @@ export default async function PaymentsPage({
        join payment_methods pm on pm.id = p.method_id
        left join staff_profiles sp on sp.user_id = p.verified_by
        where p.status = 'submitted'
+        and o.branch_id = any($1::uuid[])
        order by p.created_at`,
+      [branchIds],
     ),
     query<PaymentRow>(
       `select ${PAYMENT_SELECT}
@@ -110,8 +112,10 @@ export default async function PaymentsPage({
        join payment_methods pm on pm.id = p.method_id
        left join staff_profiles sp on sp.user_id = p.verified_by
        where p.status <> 'submitted'
+         and o.branch_id = any($1::uuid[])
        order by p.created_at desc
        limit 50`,
+      [branchIds],
     ),
     query<RiderRemittanceRow>(
       `select r.id, r.remittance_no, rd.full_name as rider_name,

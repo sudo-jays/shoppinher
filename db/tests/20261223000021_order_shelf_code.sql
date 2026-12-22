@@ -36,7 +36,9 @@ begin
     public.next_code('SH', null, 'SH', 3), v_branch, 'walk_in', 'confirmed', 'unpaid',
     'pickup', (now() at time zone 'Asia/Manila')::date, v_slot,
     public.generate_tracking_token(), now(), v_owner
-  ) returning * into v_order_row;
+  ) returning id into v_order;
+  -- AFTER triggers run after INSERT RETURNING, so re-read the row.
+  select * into v_order_row from public.orders where id = v_order;
   if v_order_row.shelf_no is null then
     raise exception 'D70 TEST: trigger did not assign shelf code on confirmed insert';
   end if;

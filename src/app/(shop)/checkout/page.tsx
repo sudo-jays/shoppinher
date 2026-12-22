@@ -73,7 +73,7 @@ export default async function CheckoutPage() {
         pickupEnabled: settings.pickupEnabled,
         deliveryEnabled: settings.deliveryEnabled,
         requireEmailOtp: settings.requireEmailOtp,
-        pickupMinDownpaymentPct: settings.pickupMinDownpaymentPct,
+        minDownpaymentAmount: settings.minDownpaymentAmount,
         mapTileUrl: settings.mapTileUrl,
         facebookUrl: profile.facebookUrl,
       }}

@@ -11,6 +11,7 @@ import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { displayName, formatManilaDate, formatManilaDateTime, maskMobile } from "@/lib/domain/format";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
+import { customerPaymentMethodLabel } from "@/lib/domain/payments";
 import type { OrderStatus } from "@/lib/domain/statusGates";
 import { normalizeTrackingToken } from "@/lib/domain/tracking";
 import { serverEnv } from "@/lib/env";
@@ -125,8 +126,17 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
           order by oio.created_at, oio.id`,
         [order.id],
       ),
-      query<{ payment_no: string; method_name: string; amount: string; status: string; kind: string }>(
-        `select p.payment_no, pm.name as method_name, p.amount, p.status, p.kind
+      query<{
+        payment_no: string;
+        method_name: string;
+        customer_method_label: string | null;
+        submitted_by_kind: string;
+        amount: string;
+        status: string;
+        kind: string;
+      }>(
+        `select p.payment_no, pm.name as method_name, p.customer_method_label,
+                p.submitted_by_kind, p.amount, p.status, p.kind
            from payments p join payment_methods pm on pm.id = p.method_id
           where p.order_id = $1 order by p.created_at`,
         [order.id],
@@ -334,8 +344,9 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                   </p>
                 ) : isAwaitingPayment && minRequired > 0 && minRequired < balance ? (
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Pay at least <strong>{formatPeso(minRequired)}</strong> now to confirm your
-                    order (total {formatPeso(Number(order.total))}). You can pay the rest later.
+                    Pay at least <strong>{formatPeso(minRequired)}</strong> now (minimum
+                    downpayment) to confirm your order (total{" "}
+                    {formatPeso(Number(order.total))}). You can pay the rest later.
                   </p>
                 ) : (
                   <p className="mt-1 text-sm text-muted-foreground">
@@ -443,7 +454,13 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                       <span>
                         {payment.kind === "refund" ? "−" : ""}
                         {formatPeso(Number(payment.amount))}{" "}
-                        <span className="text-xs text-muted-foreground">{payment.method_name}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {customerPaymentMethodLabel({
+                            submittedByKind: payment.submitted_by_kind,
+                            methodName: payment.method_name,
+                            customerMethodLabel: payment.customer_method_label,
+                          })}
+                        </span>
                       </span>
                       <span
                         className={

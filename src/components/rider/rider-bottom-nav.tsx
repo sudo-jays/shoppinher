@@ -24,7 +24,7 @@ export function RiderBottomNav() {
   return (
     <nav
       aria-label="Rider portal"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(26,20,24,0.08)] backdrop-blur"
+      className="fixed inset-x-0 bottom-0 z-40 w-full border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_16px_rgba(26,20,24,0.08)] backdrop-blur print:hidden"
     >
       <div className="mx-auto flex max-w-lg items-stretch justify-around gap-1 px-2 py-1.5">
         {ITEMS.map((item) => {
