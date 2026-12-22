@@ -103,6 +103,27 @@ Check whether the latest backup is actually restorable at least before go-live a
 - Weekly/manual full update: `sudo shoppinher-ops update [--dry-run] [--no-reboot]`. Default reboot policy `never` (reports `/var/run/reboot-required` + packages; run `sudo reboot` when convenient). To opt in to weekly timer: `ENABLE_UPDATE_TIMER=1` (+ `UPDATE_REBOOT_POLICY=never|auto`) in `ops.env`, then `bootstrap --no-deploy --no-backup`.
 - Audit: `sudo shoppinher-ops logs audit 50`, `sudo shoppinher-ops logs deploy 50`.
 
+## SSH via Cloudflare Access
+
+Admin SSH to production goes through `ssh.shoppinher.app` (key-only + Cloudflare Access), not public port 22:
+
+```bash
+# on admin PC ~/.ssh/config
+# Host shoppinher-access
+#   HostName ssh.shoppinher.app
+#   User jbunda
+#   IdentityFile ~/.ssh/id_ed25519_shoppinher
+#   IdentitiesOnly yes
+#   ProxyCommand cloudflared access ssh --hostname %h
+ssh shoppinher-access
+```
+
+- Server must have `openssh-server` active (`sudo systemctl is-active ssh`) and tunnel ingress `ssh.shoppinher.app` → `ssh://127.0.0.1:22`.
+- After replacing the VM, clear the old host key (`ssh-keygen -R ssh.shoppinher.app`), verify the new fingerprint on the server (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`), and accept it.
+- `websocket: bad handshake` → check sshd/tunnel ingress (or dashboard-token tunnel missing SSH public hostname), and clear stale local Access token files `~/.cloudflared/ssh.shoppinher.app-*`.
+- Passwordless sudo on the admin account is optional; see [DEPLOYMENT.md §2](DEPLOYMENT.md#passwordless-sudo-optional-admin-convenience). Validate sudoers with `visudo -c` before testing `sudo -n shoppinher-ops status`.
+- Old VM `shoppinher-vm` is **not** production after cutover; clean/repurpose it for local testing only after go-live (disable its Cloudflare tunnel/timers and rotate secrets).
+
 ## Emergency runbooks
 
 ### Site down / 502 / health FAIL

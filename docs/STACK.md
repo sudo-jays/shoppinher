@@ -48,7 +48,7 @@
 | Scheduled jobs | systemd timers in `deploy/systemd/` calling `shoppinher-ops` (12-hour backup, daily restore-test, optional weekly OS update) or secured `/api/cron/*` endpoints / `psql` | ✅ 🔒 | No `pg_cron`/`pg_net`, no auto-deploy timer. |
 | Testing | Vitest (domain logic, unit) + Playwright (critical flows) | Vitest ✅, Playwright 🟡 | Domain functions in `src/lib/domain/*` must have Vitest tests. |
 | CI | GitHub Actions (`.github/workflows/ci.yml`) | ✅ | lint → typecheck → test → build. |
-| Hosting/deploy | Linux VM, systemd, Nginx, Cloudflare Tunnel, `scripts/ops.sh` → `/usr/local/bin/shoppinher-ops` (manual deploy/rollback/backup/bootstrap) + thin wrappers | ✅ tooling 🔒 | See [DEPLOYMENT.md](DEPLOYMENT.md) and [OPERATIONS.md](OPERATIONS.md). |
+| Hosting/deploy | Linux VM, systemd, Nginx, Cloudflare Tunnel, `scripts/ops.sh` → `/usr/local/bin/shoppinher-ops` (manual deploy/rollback/backup/bootstrap) + thin wrappers; `openssh-server` + key-only SSH + Cloudflare Access `ssh.shoppinher.app`; two-VM transition (new production `appserver`, old VM cleanup/local testing pending) | ✅ tooling 🔒 | See [DEPLOYMENT.md](DEPLOYMENT.md) and [OPERATIONS.md](OPERATIONS.md). |
 
 ## Auth decision (explicit)
 
@@ -77,4 +77,4 @@
 3. If the choice changes the design (new framework/category), update [DESIGN.md](DESIGN.md) Decision Log + Change Log and this file in the same change.
 4. Update this table (installed vs planned) when a 🟡 dependency gets installed.
 
-Last updated: 2026-12-24 (D-74: no new libraries; deployment/operations overhaul — single `shoppinher-ops` CLI, release layout/rollback, 12-hour verified backups, UFW/SSH/Access hardening, operator manuals; health endpoint DB check).
+Last updated: 2026-12-24 (D-75: no new libraries; production VM replaced with `appserver` + new tunnel, `openssh-server` bootstrap fix, Cloudflare Access SSH verified, passwordless sudo, old VM cleanup/local-test handoff).

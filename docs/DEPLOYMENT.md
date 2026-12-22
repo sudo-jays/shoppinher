@@ -128,6 +128,31 @@ sudo install -d -o root -g root -m 0750 /etc/shoppinher
 
 The repository is cloned/updated by `scripts/bootstrap.sh` (or `ops bootstrap`) into `/opt/shoppinher/repo`; builds export committed files into `/opt/shoppinher/releases/<id>` with `git archive`.
 
+
+### Passwordless sudo (optional, admin convenience)
+
+The bootstrap CLI and `shoppinher-ops` run as root via `sudo`. For manual SSH administration, either enter your sudo password interactively or grant passwordless sudo on the single-admin VM:
+
+Least privilege (only the ops CLI, recommended):
+
+```bash
+echo 'jbunda ALL=(root) NOPASSWD: /usr/local/bin/shoppinher-ops' | sudo tee /etc/sudoers.d/99-jbunda-ops >/dev/null
+sudo chmod 0440 /etc/sudoers.d/99-jbunda-ops
+sudo visudo -cf /etc/sudoers.d/99-jbunda-ops
+sudo -n shoppinher-ops status
+```
+
+Full passwordless sudo (same as the old VM, only if explicitly desired):
+
+```bash
+printf 'jbunda ALL=(ALL:ALL) NOPASSWD: ALL\n' | sudo tee /etc/sudoers.d/jbunda >/dev/null
+sudo chmod 0440 /etc/sudoers.d/jbunda
+sudo visudo -cf /etc/sudoers.d/jbunda
+sudo visudo -c
+```
+
+Always validate with `visudo -c`; an invalid line such as `ALL NOPASSWD:` disables the rule. Replace `jbunda` if the admin username differs. Never grant passwordless sudo to the `shoppinher` runtime user.
+
 ## 3. PostgreSQL
 
 Bootstrap starts PostgreSQL, creates/updates the `shoppinher` role password from `DATABASE_URL` in `app.env`, creates the `shoppinher` database if missing and ensures the role owns it.
@@ -217,6 +242,29 @@ Health returns JSON with `status`, `db`, `version`, `commit`, `release`, `node` 
    #     ProxyCommand cloudflared access ssh --hostname %h
    ```
 4. SSH server authentication is key-only (`PubkeyAuthentication yes`, `PasswordAuthentication no`); the admin account still needs an SSH public key. Cloudflare Access is the recommended remote path; the LAN allowlist is the fallback.
+
+
+### Testing Cloudflare Access SSH from an admin PC
+
+`openssh-server` must be installed and active on the server (`bootstrap` installs it; verify `sudo systemctl is-active ssh` and that `/etc/cloudflared/config.yml` maps `ssh.shoppinher.app` → `ssh://127.0.0.1:22`). On the admin PC:
+
+```sshconfig
+Host shoppinher-access
+  HostName ssh.shoppinher.app
+  User jbunda
+  IdentityFile ~/.ssh/id_ed25519_shoppinher
+  IdentitiesOnly yes
+  ProxyCommand cloudflared access ssh --hostname %h
+  ServerAliveInterval 30
+```
+
+```bash
+ssh shoppinher-access
+# verify the server host key fingerprint if prompted:
+#   server: ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Do **not** run `ssh ssh.shoppinher.app` directly — Cloudflare does not expose public TCP port 22; the `cloudflared` ProxyCommand is required. If the server was replaced, remove the old pinned key (`ssh-keygen -R ssh.shoppinher.app`), verify and accept the new fingerprint. If a stale Access token causes `websocket: bad handshake`, delete the cached token files (`~/.cloudflared/ssh.shoppinher.app-*`) and retry the browser Access login. `sudo -n shoppinher-ops status` should work once passwordless sudo is configured.
 
 If `tracker.shoppinher.app` DNS is missing, create the proxied CNAME with `cloudflared tunnel route dns shoppinher tracker.shoppinher.app` or in the dashboard.
 
@@ -458,6 +506,10 @@ Run `sudo shoppinher-ops doctor` first; it checks config permissions, env keys (
 | Disk > 80% | Check old releases/backups (`ops doctor` warns), logs (`journalctl --disk-usage`), uploads; backups prune automatically to 7 days/14 files |
 | Nginx/systemd template drift | Run `sudo shoppinher-ops bootstrap --no-deploy --no-backup` |
 | Host changed / lost | Follow the disaster recovery runbook (§15) |
+| `cloudflared tunnel route dns` fails `1003 record with that host already exists` | Old DNS records still exist after recreating a tunnel; rerun with `--overwrite-dns` (`cloudflared tunnel route dns --overwrite-dns <tunnel> <host>`) or edit DNS → Records in Cloudflare dashboard |
+| `ssh shoppinher-access` → `websocket: bad handshake` | Check `ssh`/`sshd` is active on server (`openssh-server` installed) and `/etc/cloudflared/config.yml` has `ssh.shoppinher.app` → `ssh://127.0.0.1:22`; if the tunnel uses a dashboard `--token` service, add SSH public hostname in Zero Trust dashboard or switch to the file config wrapper; clear cached local token `~/.cloudflared/ssh.shoppinher.app-*` and retry |
+| `ssh shoppinher-access` → host key changed / `Could not resolve hostname` | `shoppinher-access` is a local SSH config alias, not DNS; ensure the `Host shoppinher-access` block exists. After replacing a server run `ssh-keygen -R ssh.shoppinher.app`, verify the new fingerprint and accept it |
+| `ssh`/`sshd` service not found after fresh bootstrap | `openssh-server` was missing (fixed in bootstrap `ea6ee5c`); `sudo apt-get install -y openssh-server && sudo systemctl enable --now ssh`, add the admin public key to `~/.ssh/authorized_keys`, then `sudo shoppinher-ops bootstrap --no-deploy --no-backup` |
 
 ## 14. Docker evaluation (2026-12-20)
 
@@ -529,3 +581,21 @@ Nginx is intentionally kept exclusively for the shop app/rider/tracker. The foll
 - Any write action (deploy/rollback) must still map to the audited root-owned `shoppinher-ops` CLI with explicit confirmation; the web UI must never bypass the manual-deploy/confirmation rules.
 
 Until approved, use SSH + `shoppinher-ops` and [OPERATIONS.md](OPERATIONS.md).
+
+
+## 17. Replacing the production VM (parallel cutover and old-VM cleanup)
+
+Use this when moving production to a new VM while keeping the old one as rollback/local-test hardware:
+
+1. **Prepare the new VM with a separate tunnel.** Fresh bootstrap, then `cloudflared tunnel login` + `cloudflared tunnel create shoppinher-new` as the admin user. Install credentials/config with `sudo bash /opt/shoppinher/repo/scripts/cloudflare-tunnel.sh --tunnel-id <NEW-ID> --credentials /home/<admin>/.cloudflared/<NEW-ID>.json` (do not copy the old VM's credential JSON to run both at once; two connectors on one tunnel split traffic). Keep DNS on the old tunnel while testing locally (`curl -H 'Host: shoppinher.app' http://127.0.0.1:80/api/health`).
+2. **Choose data state.** Either restore the final old backup + `/var/lib/shoppinher/files` + `app.env` onto the new VM (§2 step and `restore --confirm`), or start with a fresh empty database and create the owner/accounts. Do not run both VMs as live writers for the same shop.
+3. **Cut over DNS.** Stop writes on the old VM (stop `shoppinher`, pause cron timers, take final `sudo shoppinher-ops backup`), restore final dump/files on the new VM, verify local health, then overwrite DNS records to the new tunnel:
+   ```bash
+   cloudflared tunnel route dns --overwrite-dns shoppinher-new shoppinher.app
+   cloudflared tunnel route dns --overwrite-dns shoppinher-new www.shoppinher.app
+   cloudflared tunnel route dns --overwrite-dns shoppinher-new rider.shoppinher.app
+   cloudflared tunnel route dns --overwrite-dns shoppinher-new tracker.shoppinher.app
+   cloudflared tunnel route dns --overwrite-dns shoppinher-new ssh.shoppinher.app
+   ```
+   Existing records cause Cloudflare `1003` without `--overwrite-dns`. Cloudflare Access policies are hostname-based and carry over.
+4. **Verify and retire old VM.** Verify public health on all three hosts, tracker/rider smoke tests, `shoppinher-ops status && doctor`, and Cloudflare Access SSH. Stop old `cloudflared` immediately; keep the old VM untouched as rollback for a few days. For its later cleanup/repurposing as a local-testing VM: disable/remove its production Cloudflare tunnel config, stop/disable production timers and `cloudflared`, rotate/remove old secrets and decide (with owner approval) whether to archive or scrub its local DB/files; it must not serve the production hostnames again.
