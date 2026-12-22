@@ -188,13 +188,14 @@ try {
     );
     const productNo = Number(nextNoResult.rows[0].next_no);
     const isAddon = Boolean(demo.isAddon);
+    const isCustomizable = !isAddon;
 
     const productResult = await client.query(
       `insert into products (
          category_id, product_no, name, slug, short_desc, description, is_visible_online,
          is_available_in_pos, is_customizable, is_addon, is_featured_online, lead_time_hours,
          status, tags
-       ) values ($1,$2,$3,$4,$5,$6,true,true,false,$7,$8,$9,'active',$10)
+       ) values ($1,$2,$3,$4,$5,$6,true,true,$7,$8,$9,$10,'active',$11)
        returning id`,
       [
         category.id,
@@ -203,6 +204,7 @@ try {
         demo.slug,
         demo.shortDesc,
         demo.description,
+        isCustomizable,
         isAddon,
         Boolean(demo.featured),
         demo.leadTimeHours,

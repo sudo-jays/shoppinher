@@ -19,12 +19,12 @@ Concise day-to-day and incident commands for the shop VM. Full rationale and set
 | `sudo shoppinher-ops restore <file> --confirm` | Restore a DB dump into the live database (stops/starts app, health-checks) |
 | `sudo shoppinher-ops restore-test [--file <file>]` | Verify latest backup by restoring into scratch DB `shoppinher_restore_test` and dropping it (never live) |
 | `sudo shoppinher-ops update [--no-reboot] [--dry-run]` | Full OS package update; reports reboot-required/packages; respects `UPDATE_REBOOT_POLICY` (`never`/`auto`) |
-| `sudo shoppinher-ops logs [target] [lines]` | `app`/`shoppinher` (default 100), `nginx`, `cloudflared`, `postgresql`, `backup`, `backup-verify`, `email`, `expire-unpaid`, `cleanup-otps`, `update`, `deploy`, `audit`, `restore-test` |
+| `sudo shoppinher-ops logs [target] [lines]` | `app`/`shoppinher` (default 100), `nginx`, `cloudflared`, `postgresql`, `backup`, `backup-verify`, `email`, `expire-unpaid`, `expire-quotes`, `cleanup-otps`, `update`, `deploy`, `audit`, `restore-test` |
 | `sudo shoppinher-ops bootstrap [--no-deploy] [--no-backup] [--lan] [--cloudflare-only] [--dry-run]` | Idempotent provisioning/host-config refresh; preserves DB/files/secrets. Use `--no-deploy --no-backup` after editing `ops.env` (Nginx/systemd/firewall/SSH/timers/tunnel template) |
 | `sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <UUID> --credentials <path>` | Thin wrapper to refresh Cloudflare Tunnel config (same as `bootstrap --cloudflare-only`) |
 | `sudo bash scripts/bootstrap.sh` | Fresh Debian 13 entrypoint: installs git/curl/ca-certificates, clones/updates `/opt/shoppinher/repo`, runs `ops.sh bootstrap` |
 
-Deploy is **manual only** — there is no auto-deploy timer and no failed-SHA retry service. Periodic timers are only: backups (00:00 & 12:00 Asia/Manila), backup restore-test (daily 04:00), app cron jobs (email/expire-unpaid/cleanup-otps), and the optional weekly OS update timer (disabled by default).
+Deploy is **manual only** — there is no auto-deploy timer and no failed-SHA retry service. Periodic timers are only: backups (00:00 & 12:00 Asia/Manila), backup restore-test (daily 04:00), app cron jobs (email/expire-unpaid/expire-quotes/cleanup-otps), and the optional weekly OS update timer (disabled by default).
 
 ## Daily checks (2 minutes)
 

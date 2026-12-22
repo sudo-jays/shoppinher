@@ -18,6 +18,7 @@ import {
 } from "@/components/order/order-status-badge";
 import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusForms } from "@/components/order/order-status-forms";
+import { QuoteEditor, type QuoteEditorItem } from "@/components/order/quote-editor";
 import { TrackingCodePanel } from "@/components/tracking/tracking-code";
 import { PageNotice, firstParam } from "@/components/page-notice";
 import { requireWorkingBranch } from "@/lib/auth/session";
@@ -28,6 +29,12 @@ import { formatPeso } from "@/lib/domain/costing";
 import { paidStubMessage, riderPayoutBlockReason } from "@/lib/domain/delivery";
 import { displayName, formatManilaDate, formatManilaDateTime } from "@/lib/domain/format";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
+import {
+  formatQuoteVersion,
+  isQuoteStage,
+  QUOTE_STATUS_LABELS,
+  type QuoteStatus,
+} from "@/lib/domain/quotes";
 import { remittanceStatusLabel } from "@/lib/domain/rider";
 import { payRiderAction } from "@/lib/delivery/actions";
 import {
@@ -45,6 +52,7 @@ import {
   setDeliveryCarrierAction,
   setDeliveryFeeAction,
 } from "@/lib/orders/actions";
+import { resendQuoteEmailAction } from "@/lib/quotes/actions";
 import { cn } from "@/lib/utils";
 import { loadSaleData } from "@/lib/pos/data";
 import { ScheduleForm } from "./schedule-form";
@@ -207,6 +215,10 @@ export default async function StaffOrderViewPage({
     deliveryProofsResult,
     deliveryRemittancesResult,
     capacity,
+    itemMaterialsResult,
+    quotesResult,
+    referencesResult,
+    quoteMaterialsResult,
   ] = await Promise.all([
       query<{
         id: string;
@@ -305,6 +317,48 @@ export default async function StaffOrderViewPage({
         [order.delivery_id],
       ),
       loadCapacityMap(order.branch_id),
+      query<{
+        order_item_id: string;
+        material_id: string;
+        name: string;
+        stock_unit: string;
+        qty: string;
+      }>(
+        `select oim.order_item_id, oim.material_id, m.name, m.stock_unit, oim.qty
+           from order_item_materials oim
+           join order_items oi on oi.id = oim.order_item_id
+           join materials m on m.id = oim.material_id
+          where oi.order_id = $1 and oi.voided_at is null
+          order by oim.order_item_id, lower(m.name)`,
+        [id],
+      ),
+      query<{
+        id: string;
+        version: number;
+        items_total: string;
+        delivery_fee: string;
+        total: string;
+        message: string | null;
+        status: QuoteStatus;
+        sent_at: Date | string | null;
+        expires_at: Date | string | null;
+        responded_at: Date | string | null;
+        response_note: string | null;
+      }>(
+        `select id, version, items_total, delivery_fee, total, message, status,
+                sent_at, expires_at, responded_at, response_note
+           from quotes where order_id = $1 order by version desc limit 10`,
+        [id],
+      ),
+      query<{ id: string; path: string }>(
+        `select id, path from attachments
+          where owner_type = 'order' and owner_id = $1 and kind = 'reference'
+          order by created_at`,
+        [id],
+      ),
+      query<{ id: string; name: string; stock_unit: string }>(
+        `select id, name, stock_unit from materials where is_active order by lower(name)`,
+      ),
     ]);
   const deliveryProofs = deliveryProofsResult.rows;
   const deliveryRemittances = deliveryRemittancesResult.rows;
@@ -313,6 +367,24 @@ export default async function StaffOrderViewPage({
   );
 
   const items = itemsResult.rows;
+  const itemMaterialsByItem = new Map<
+    string,
+    { materialId: string; name: string; unit: string; qty: number }[]
+  >();
+  for (const row of itemMaterialsResult.rows) {
+    const list = itemMaterialsByItem.get(row.order_item_id) ?? [];
+    list.push({
+      materialId: row.material_id,
+      name: row.name,
+      unit: row.stock_unit,
+      qty: Number(row.qty),
+    });
+    itemMaterialsByItem.set(row.order_item_id, list);
+  }
+  const quotes = quotesResult.rows;
+  const latestQuote = quotes[0] ?? null;
+  const references = referencesResult.rows;
+  const quoteMaterials = quoteMaterialsResult.rows;
   const variantIds = [
     ...new Set(items.map((item) => item.variant_id).filter((value): value is string => Boolean(value))),
   ];
@@ -412,11 +484,27 @@ export default async function StaffOrderViewPage({
     status === "confirmed" || status === "in_production" || status === "ready"
       ? actions.filter((a) => a.to === "in_production" || a.to === "ready")
       : [];
-  const canEditItems = canManage && ["confirmed", "in_production"].includes(status);
+  const canEditItems = canManage && ["confirmed", "in_production", "quote_pending"].includes(status);
   const addItemsData =
-    canManage && ["confirmed", "in_production", "ready"].includes(status)
+    canManage && ["confirmed", "in_production", "ready", "quote_pending"].includes(status)
       ? await loadSaleData(order.branch_id)
       : null;
+  const quoteEditorItems: QuoteEditorItem[] = items.map((item) => ({
+    id: item.id,
+    productName: item.product_name_snap,
+    variantName: item.variant_name_snap,
+    sku: item.sku_snap,
+    qty: Number(item.qty),
+    unitPrice: Number(item.unit_price),
+    customizationNotes: item.customization_notes,
+    materials: itemMaterialsByItem.get(item.id) ?? [],
+  }));
+  const quoteExpirySettingResult = await query<{ value: unknown }>(
+    `select value from settings where key = 'quote_expiry_hours'`,
+  );
+  const parsedQuoteExpiry = Number(quoteExpirySettingResult.rows[0]?.value ?? 24);
+  const quoteExpiryHoursDefault =
+    Number.isFinite(parsedQuoteExpiry) && parsedQuoteExpiry > 0 ? parsedQuoteExpiry : 24;
   const otherActions = actions.filter((a) => !productionActions.includes(a));
   const fulfillmentActions = otherActions.filter((a) => a.to !== "cancelled");
   const cancelActions = otherActions.filter((a) => a.to === "cancelled");
@@ -424,6 +512,15 @@ export default async function StaffOrderViewPage({
   const cancelled = status === "cancelled" || status === "expired";
   const backHref = canManage ? "/staff/orders" : "/staff/production";
   const trackingUrl = serverEnv.trackerUrlForToken(order.tracking_token);
+  const isQuoteStatus = isQuoteStage(status);
+  const quoteLinkMessage = [
+    `Hi ${displayName(order.buyer_name)}! About your Shoppinher custom request ${order.order_no}:`,
+    status === "quote_pending"
+      ? "We received your custom design request and our team is preparing your quote. No payment is needed yet."
+      : "Your custom quote is ready. Open your tracking page to accept it, request changes, or decline.",
+    `Tracking code: ${order.tracking_token}`,
+    `View your request: ${trackingUrl}`,
+  ].join("\n");
   const messengerMessage = [
     `Hi ${displayName(order.buyer_name)}! Update on your Shoppinher order ${order.order_no}:`,
     `Status: ${ORDER_STATUS_LABELS[status] ?? status}`,
@@ -543,6 +640,119 @@ export default async function StaffOrderViewPage({
         ) : null}
       </section>
 
+      {canManage && (isQuoteStatus || latestQuote?.status === "accepted") ? (
+        <section className="rounded-2xl border border-primary/30 bg-card p-4 shadow-sm lg:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Custom quote</h2>
+            {latestQuote ? (
+              <span className="rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-semibold">
+                {formatQuoteVersion(latestQuote.version)} · {QUOTE_STATUS_LABELS[latestQuote.status]}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">New request</span>
+            )}
+          </div>
+          {status === "quote_pending" ? (
+            <div className="mt-3 flex flex-col gap-4">
+              {latestQuote?.status === "changes_requested" && latestQuote.response_note ? (
+                <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+                  <strong>Customer requested changes:</strong> {latestQuote.response_note}
+                </p>
+              ) : null}
+              <QuoteEditor
+                orderId={order.id}
+                fulfillmentType={fulfillmentType}
+                initialDeliveryFee={Number(order.delivery_fee)}
+                initialExpiryHours={quoteExpiryHoursDefault}
+                defaultExpiryHours={quoteExpiryHoursDefault}
+                initialMessage={latestQuote?.message ?? ""}
+                items={quoteEditorItems}
+                materialOptions={quoteMaterials}
+              />
+            </div>
+          ) : latestQuote ? (
+            <div className="mt-3 flex flex-col gap-3">
+              {latestQuote.message ? (
+                <p className="whitespace-pre-wrap rounded-xl bg-muted/60 px-3 py-2 text-sm">
+                  {latestQuote.message}
+                </p>
+              ) : null}
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                <dt className="text-muted-foreground">Items total</dt>
+                <dd className="text-right">{formatPeso(Number(latestQuote.items_total))}</dd>
+                <dt className="text-muted-foreground">Delivery fee</dt>
+                <dd className="text-right">
+                  {fulfillmentType === "delivery"
+                    ? formatPeso(Number(latestQuote.delivery_fee))
+                    : "—"}
+                </dd>
+                <dt className="border-t border-border pt-1 font-semibold">Quote total</dt>
+                <dd className="border-t border-border pt-1 text-right font-semibold">
+                  {formatPeso(Number(latestQuote.total))}
+                </dd>
+              </dl>
+              {latestQuote.sent_at ? (
+                <p className="text-xs text-muted-foreground">
+                  Sent {formatManilaDateTime(latestQuote.sent_at)}
+                  {latestQuote.expires_at
+                    ? ` · expires ${formatManilaDateTime(latestQuote.expires_at)}`
+                    : ""}
+                  {latestQuote.responded_at
+                    ? ` · responded ${formatManilaDateTime(latestQuote.responded_at)}`
+                    : ""}
+                </p>
+              ) : null}
+              {latestQuote.status === "accepted" ? (
+                <p className="rounded-xl border border-success/40 bg-success/10 px-3 py-2 text-xs text-success">
+                  Accepted by the customer — these lines are locked and payments are now open.
+                </p>
+              ) : latestQuote.status === "changes_requested" ? (
+                <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                  Customer requested changes: {latestQuote.response_note}
+                </p>
+              ) : status === "quoted" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    Waiting for the customer to Accept, Request changes, or Decline on their
+                    tracking page.
+                  </p>
+                  <form action={resendQuoteEmailAction}>
+                    <input type="hidden" name="order_id" value={order.id} />
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-10 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary"
+                    >
+                      Resend quote email
+                    </button>
+                  </form>
+                </div>
+              ) : null}
+              {quotes.length > 1 ? (
+                <ul className="border-t border-border pt-2 text-xs text-muted-foreground">
+                  {quotes.map((quote) => (
+                    <li key={quote.id} className="flex items-center justify-between gap-2 py-0.5">
+                      <span>
+                        {formatQuoteVersion(quote.version)} · {QUOTE_STATUS_LABELS[quote.status]}
+                        {quote.sent_at ? ` · ${formatManilaDateTime(quote.sent_at)}` : ""}
+                      </span>
+                      <span>{formatPeso(Number(quote.total))}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {isQuoteStage(status) ? (
+        <div className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+          {status === "quote_pending"
+            ? "Custom request — set the quote lines, recipe, delivery fee and message above, then send the quote. Payments stay disabled until the customer accepts."
+            : "Quote sent — the customer must accept it on their tracking page before payments open."}
+        </div>
+      ) : null}
+
       <div
         className={cn(
           "grid gap-5 lg:items-start",
@@ -606,6 +816,21 @@ export default async function StaffOrderViewPage({
                 ) : null}
               </div>
             </div>
+            {isQuoteStatus ? (
+              <div className="mt-3 rounded-xl border border-border bg-muted/40 p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Customer quote link
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <CopyButton text={quoteLinkMessage} label="Copy quote message" />
+                  <CopyButton text={trackingUrl} label="Copy tracking link" />
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Share this with Facebook/phone customers so they can view and respond to their
+                  quote. The customer also receives a quote email when an email address is on file.
+                </p>
+              </div>
+            ) : null}
             <div className="mt-3">
               <TrackingCodePanel
                 compact
@@ -615,6 +840,31 @@ export default async function StaffOrderViewPage({
                 description="Share this code or link with the customer for tracking and balance payment."
               />
             </div>
+            {references.length > 0 ? (
+              <div className="mt-3 rounded-xl border border-border bg-background p-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Reference photos ({references.length})
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {references.map((reference) => (
+                    <a
+                      key={reference.id}
+                      href={`/api/files/${reference.path}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="size-20 overflow-hidden rounded-lg border border-border bg-secondary"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`/api/files/${reference.path}`}
+                        alt="Customer reference photo"
+                        className="size-full object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <p className="mt-3 text-xs text-muted-foreground">
               Source: <span className="capitalize">{order.source}</span> · Ordered{" "}
               {formatManilaDateTime(order.created_at)}
@@ -869,6 +1119,12 @@ export default async function StaffOrderViewPage({
                   <h2 className="text-base font-semibold">Payments</h2>
                   <PaymentStatusBadge status={order.payment_status} />
                 </div>
+                {isQuoteStatus ? (
+                  <p className="mt-3 rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+                    Payments are disabled until the customer accepts the quote. Quote status:{" "}
+                    {latestQuote ? `${formatQuoteVersion(latestQuote.version)} · ${QUOTE_STATUS_LABELS[latestQuote.status]}` : "pending"}.
+                  </p>
+                ) : null}
                 <div className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
                   Customer payment preference:{" "}
                   <strong>{paymentIntentLabel(order.payment_intent)}</strong>
@@ -948,6 +1204,7 @@ export default async function StaffOrderViewPage({
                   </form>
                 ) : null}
 
+                {!isQuoteStatus ? (
                 <div className="mt-4 border-t border-border pt-4">
                   <h3 className="text-sm font-semibold">Record payment</h3>
                   {methods.length === 0 ? (
@@ -1012,13 +1269,14 @@ export default async function StaffOrderViewPage({
                     </form>
                   )}
                 </div>
+                ) : null}
 
                 <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
                   <form action={requestBalanceAction}>
                     <input type="hidden" name="order_id" value={order.id} />
                     <button
                       type="submit"
-                      disabled={balance <= 0}
+                      disabled={balance <= 0 || isQuoteStatus}
                       className="min-h-10 rounded-lg border border-border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
                     >
                       Request balance payment
@@ -1065,13 +1323,19 @@ export default async function StaffOrderViewPage({
                   <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
                     <div>
                       <h3 className="text-sm font-semibold">Delivery fee</h3>
-                      {order.delivery_fee_status === "pending" ? (
+                      {isQuoteStatus ? (
+                        <p className="mt-2 rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+                          The customer delivery fee is set in the custom quote editor above and
+                          locked once the customer accepts the quote.
+                        </p>
+                      ) : null}
+                      {!isQuoteStatus && order.delivery_fee_status === "pending" ? (
                         <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-xs font-medium text-warning">
                           Customer delivery fee is still pending. Set it below, or approve a
                           rider-requested fee to use that amount as the customer fee.
                         </p>
                       ) : null}
-                      {presetsResult.rows.length > 0 ? (
+                      {!isQuoteStatus && presetsResult.rows.length > 0 ? (
                         <div className="mt-2 flex flex-wrap gap-2">
                           {presetsResult.rows.map((preset) => (
                             <form key={preset.id} action={setDeliveryFeeAction}>
@@ -1092,6 +1356,7 @@ export default async function StaffOrderViewPage({
                           ))}
                         </div>
                       ) : null}
+                      {!isQuoteStatus ? (
                       <form action={setDeliveryFeeAction} className="mt-2 grid gap-2 sm:grid-cols-3">
                         <input type="hidden" name="order_id" value={order.id} />
                         <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -1134,10 +1399,13 @@ export default async function StaffOrderViewPage({
                           </button>
                         </div>
                       </form>
+                      ) : null}
+                      {!isQuoteStatus ? (
                       <p className="mt-2 text-xs text-muted-foreground">
                         Rider fee is a shop cost and never changes the customer total once the
                         customer fee is set. Changing it resets it for the rider to accept.
                       </p>
+                      ) : null}
                       {order.delivery_rider_fee_status === "change_requested" ? (
                         <div className="mt-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs">
                           <p className="font-semibold text-warning">

@@ -52,7 +52,7 @@ export interface DashboardData {
 
 const DELIVERY_FEE_PENDING_SCOPE = `branch_id = $1
   and delivery_fee_status = 'pending'
-  and status not in ('cancelled', 'expired')`;
+  and status not in ('cancelled', 'expired', 'quote_pending', 'quoted')`;
 
 /** FR-RPT-01: operational dashboard data for one working branch and today. */
 export async function loadDashboardData(input: {
@@ -124,7 +124,7 @@ export async function loadDashboardData(input: {
       `select count(*)::int as count, coalesce(sum(balance), 0)::text as amount
        from orders
        where branch_id = $1
-         and status not in ('cancelled', 'expired')
+         and status not in ('cancelled', 'expired', 'quote_pending', 'quoted')
          and balance > 0`,
       [branchId],
     ),

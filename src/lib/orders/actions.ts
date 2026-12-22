@@ -95,6 +95,7 @@ export async function createOrderAction(
   const amountReceived = amountReceivedRaw === "" ? 0 : Number(amountReceivedRaw);
   const paymentMethodId = str(formData, "payment_method_id");
   const paymentReference = str(formData, "payment_reference") || null;
+  const saveAsQuote = formData.get("save_as_quote") === "on";
   let deliveryFee = 0;
 
   if (!["facebook", "phone", "walk_in", "other"].includes(source)) {
@@ -154,15 +155,25 @@ export async function createOrderAction(
     deliveryBarangay = barangay;
     deliveryMunicipality = municipality;
     deliveryLandmark = landmark;
-    const customerFee = parseCustomerDeliveryFee(str(formData, "delivery_fee"));
-    if (!customerFee.ok) return err(customerFee.error);
-    deliveryFee = customerFee.value;
+    const rawFee = str(formData, "delivery_fee");
+    if (!saveAsQuote) {
+      const customerFee = parseCustomerDeliveryFee(rawFee);
+      if (!customerFee.ok) return err(customerFee.error);
+      deliveryFee = customerFee.value;
+    } else if (rawFee !== "") {
+      const customerFee = parseCustomerDeliveryFee(rawFee);
+      if (!customerFee.ok) return err(customerFee.error);
+      deliveryFee = customerFee.value;
+    }
   }
   if (!Number.isFinite(discountTotal) || discountTotal < 0) {
     return err("Discount must be 0 or more.");
   }
   if (!Number.isFinite(amountReceived) || amountReceived < 0) {
     return err("Enter a valid downpayment amount (0 or more).");
+  }
+  if (saveAsQuote && roundMoney(amountReceived) > 0) {
+    return err("Quotes are created without payments. Clear the downpayment amount to create a quote.");
   }
   if (roundMoney(amountReceived) > 0 && !UUID_RE.test(paymentMethodId)) {
     return err("Choose the payment method for the downpayment.");
@@ -277,16 +288,17 @@ export async function createOrderAction(
            fulfillment_type, fulfillment_date, slot_id, recipient_name, recipient_mobile,
            card_message, special_instructions, discount_total, delivery_fee,
            delivery_fee_status, other_charges, min_payment_required, tracking_token,
-           confirmed_at, internal_notes, fb_conversation_url, created_by
+           expires_at, confirmed_at, internal_notes, fb_conversation_url, created_by
          ) values (
-           $1,$2,$3,$4,'awaiting_payment','unpaid',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,0,0,$15,
-           null,$16,$17,$18
+           $1,$2,$3,$4,$5,'unpaid',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,0,0,$16,
+           null,null,$17,$18,$19
          ) returning id`,
         [
           orderNo,
           branchId,
           source,
           customerId,
+          saveAsQuote ? "quote_pending" : "awaiting_payment",
           fulfillmentType,
           fulfillmentDate,
           slotId,
@@ -296,7 +308,13 @@ export async function createOrderAction(
           specialInstructions,
           roundMoney(discountTotal),
           fulfillmentType === "delivery" ? deliveryFee : 0,
-          fulfillmentType === "delivery" ? "set" : "not_applicable",
+          saveAsQuote
+            ? fulfillmentType === "delivery"
+              ? "pending"
+              : "not_applicable"
+            : fulfillmentType === "delivery"
+              ? "set"
+              : "not_applicable",
           trackingToken,
           internalNotes,
           fbUrl,
@@ -400,7 +418,9 @@ export async function createOrderAction(
         throw new Error("Downpayment cannot be more than the order total.");
       }
       let paymentNote = "";
-      if (received > 0) {
+      if (saveAsQuote) {
+        paymentNote = " · quote requested (price to follow)";
+      } else if (received > 0) {
         const methodResult = await client.query<{ id: string; name: string }>(
           `select id, name from payment_methods
             where id = $1 and is_active and available_in_store`,
@@ -451,9 +471,11 @@ export async function createOrderAction(
   const minNotice = Number(noticeResult.rows[0]?.min_payment_required ?? 0);
   redirect(
     `/staff/orders/${createdOrderId}?notice=${encodeURIComponent(
-      createdStatus === "confirmed"
-        ? "Order created and confirmed."
-        : `Order created — awaiting payment confirmation (minimum downpayment ₱${minNotice.toFixed(2)}).`,
+      createdStatus === "quote_pending"
+        ? "Quote created — add items, set prices and delivery fee, then send the quote to the customer."
+        : createdStatus === "confirmed"
+          ? "Order created and confirmed."
+          : `Order created — awaiting payment confirmation (minimum downpayment ₱${minNotice.toFixed(2)}).`,
     )}`,
   );
 }
@@ -722,17 +744,20 @@ export async function reassignOrderScheduleAction(formData: FormData): Promise<v
         `update orders set fulfillment_date = $2, slot_id = $3 where id = $1`,
         [orderId, date, slotId],
       );
-      const newShelf = await client.query<{ shelf: string }>(
-        `select public.assign_shelf_code($1) as shelf`,
-        [orderId],
-      );
+      const needsShelf = !["quote_pending", "quoted"].includes(order.status);
+      const newShelf = needsShelf
+        ? await client.query<{ shelf: string }>(
+            `select public.assign_shelf_code($1) as shelf`,
+            [orderId],
+          )
+        : { rows: [{ shelf: "—" }] };
       await client.query(
         `insert into order_events (order_id, type, from_value, to_value, note, actor_kind, actor_user_id)
          values ($1, 'rescheduled', $2, $3, $4, 'staff', $5)`,
         [
           orderId,
           `${order.fulfillment_date}`,
-          `${date} · shelf ${newShelf.rows[0]?.shelf ?? "—"}`,
+          `${date}${needsShelf ? ` · shelf ${newShelf.rows[0]?.shelf ?? "—"}` : ""}`,
           order.shelf_no ? "Shelf code reassigned; tag outdated" : null,
           session.userId,
         ],
@@ -767,11 +792,22 @@ export async function setDeliveryFeeAction(formData: FormData): Promise<void> {
       const orderResult = await client.query<{
         fulfillment_type: string;
         status: string;
-      }>(`select fulfillment_type, status from orders where id = $1 for update`, [orderId]);
+        accepted_quote_id: string | null;
+      }>(
+        `select fulfillment_type, status, accepted_quote_id
+           from orders where id = $1 for update`,
+        [orderId],
+      );
       const order = orderResult.rows[0];
       if (!order) throw new Error("Order not found.");
       if (order.fulfillment_type !== "delivery") {
         throw new Error("Only delivery orders have a delivery fee.");
+      }
+      if (["quote_pending", "quoted"].includes(order.status)) {
+        throw new Error("Set the delivery fee in the quote editor and send the quote.");
+      }
+      if (order.accepted_quote_id) {
+        throw new Error("Delivery fee is locked by the customer's accepted quote.");
       }
       if (["completed", "cancelled", "expired"].includes(order.status)) {
         throw new Error("Delivery fee cannot be changed on a completed or cancelled order.");
@@ -965,14 +1001,20 @@ export async function requestBalanceAction(formData: FormData): Promise<void> {
   if (!UUID_RE.test(orderId)) fail("/staff/orders", "Missing order.");
   try {
     await withTransaction(async (client) => {
-      const orderInfo = await client.query<{ branch_id: string }>(
-        `select branch_id from orders where id = $1`,
+      const orderInfo = await client.query<{ branch_id: string; status: string; balance: string }>(
+        `select branch_id, status, balance from orders where id = $1`,
         [orderId],
       );
       const branchId = orderInfo.rows[0]?.branch_id;
       if (!branchId) throw new Error("Order not found.");
       if (!session.branches.some((b) => b.id === branchId && b.isActive)) {
         throw new Error("You do not have access to this order's branch.");
+      }
+      if (["quote_pending", "quoted"].includes(orderInfo.rows[0].status)) {
+        throw new Error("Accept the quote first before requesting a balance payment.");
+      }
+      if (Number(orderInfo.rows[0].balance) <= 0) {
+        throw new Error("This order has no balance due.");
       }
       await setAuditContext(client, { actorUserId: session.userId, branchId });
       const result = await client.query<{ balance: string }>(
@@ -1322,10 +1364,13 @@ export async function addOrderItemAction(formData: FormData): Promise<void> {
       if (!session.branches.some((b) => b.id === order.branch_id && b.isActive)) {
         throw new Error("You do not have access to this order's branch.");
       }
-      if (!["confirmed", "in_production", "ready"].includes(order.status)) {
+      if (!["confirmed", "in_production", "ready", "quote_pending"].includes(order.status)) {
         throw new Error(
-          "Items can only be added while the order is confirmed, in production or ready.",
+          "Items can only be added while the order is quote pending, confirmed, in production or ready.",
         );
+      }
+      if (order.status === "quote_pending" && itemKind === "unit") {
+        throw new Error("Stock units can only be added after the customer accepts the quote.");
       }
       await setAuditContext(client, { actorUserId: session.userId, branchId: order.branch_id });
 

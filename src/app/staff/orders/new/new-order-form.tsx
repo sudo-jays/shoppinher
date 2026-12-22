@@ -139,6 +139,7 @@ export function NewOrderForm({
     createOrderAction,
     null,
   );
+  const [saveAsQuote, setSaveAsQuote] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
@@ -468,7 +469,9 @@ export function NewOrderForm({
                     />
                   </label>
                   <label className="flex min-w-0 flex-col gap-1 sm:col-span-2">
-                    <span className={LABEL}>Customer delivery fee ₱ *</span>
+                    <span className={LABEL}>
+                      Customer delivery fee ₱ {saveAsQuote ? "(optional now — set in quote)" : "*"}
+                    </span>
                     <input
                       name="delivery_fee"
                       type="number"
@@ -477,12 +480,13 @@ export function NewOrderForm({
                       value={draft.deliveryFee}
                       onChange={(event) => setField("deliveryFee", event.target.value)}
                       placeholder="e.g. 150 (enter 0 for free delivery)"
-                      required
+                      required={!saveAsQuote}
                       className={FIELD}
                     />
                     <span className="text-[11px] text-muted-foreground">
-                      Required for delivery. Enter 0 only for free delivery. The rider fee is a shop
-                      cost and is set separately on the order.
+                      {saveAsQuote
+                        ? "You can leave this blank and set the final customer delivery fee when sending the quote."
+                        : "Required for delivery. Enter 0 only for free delivery. The rider fee is a shop cost and is set separately on the order."}
                     </span>
                   </label>
                   <div className="min-w-0 rounded-xl border border-border/70 bg-background p-3 sm:col-span-2">
@@ -820,6 +824,12 @@ export function NewOrderForm({
                 <dt>Minimum downpayment</dt>
                 <dd className="font-semibold text-foreground">{formatPeso(minDownpayment)}</dd>
               </div>
+              {saveAsQuote ? (
+                <div className="rounded-xl border border-info/40 bg-info/10 p-3 text-xs text-info">
+                  Custom quote: no payment will be recorded now. After creating, adjust items,
+                  recipe, prices and delivery fee, then send the quote for customer approval.
+                </div>
+              ) : (
               <div className="rounded-xl border border-border bg-muted/40 p-3">
                 <p className="text-xs font-semibold text-foreground">Downpayment received now</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
@@ -877,17 +887,41 @@ export function NewOrderForm({
                   </p>
                 ) : null}
               </div>
+              )}
             </dl>
 
+            <label className="mt-3 flex min-h-11 items-start gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm">
+              <input
+                type="checkbox"
+                name="save_as_quote"
+                checked={saveAsQuote}
+                onChange={(event) => {
+                  setSaveAsQuote(event.target.checked);
+                  if (event.target.checked) setField("amountReceived", "");
+                }}
+                className="mt-0.5 size-5 accent-primary"
+              />
+              <span>
+                <span className="font-semibold">Save as custom quote</span>
+                <span className="block text-xs text-muted-foreground">
+                  For custom / Facebook orders: creates a quote_pending order instead of an awaiting
+                  payment order. Set prices, recipe and delivery fee, then send the quote and copy
+                  the tracking link to Messenger.
+                </span>
+              </span>
+            </label>
+
             <Button type="submit" className="mt-4 min-h-12 w-full text-base" disabled={isPending}>
-              {isPending ? "Creating order…" : "Create order"}
+              {isPending ? (saveAsQuote ? "Creating quote…" : "Creating order…") : saveAsQuote ? "Create quote" : "Create order"}
             </Button>
             <p className="mt-2 text-center text-xs text-muted-foreground">
-              {willConfirm
-                ? received > 0
-                  ? "Downpayment meets the minimum — order will be confirmed immediately."
-                  : "No downpayment required — order will be confirmed."
-                : `Waiting for payment confirmation — minimum downpayment ${formatPeso(minDownpayment)}.`}
+              {saveAsQuote
+                ? "Quote will be saved as Quote pending — no payment required until the customer accepts."
+                : willConfirm
+                  ? received > 0
+                    ? "Downpayment meets the minimum — order will be confirmed immediately."
+                    : "No downpayment required — order will be confirmed."
+                  : `Waiting for payment confirmation — minimum downpayment ${formatPeso(minDownpayment)}.`}
             </p>
             <Link
               href="/staff/orders"

@@ -50,11 +50,15 @@ function OrderFormSheet({
   order,
   items,
   materialsByItem,
+  optionsByItem,
+  references,
   qrSvg,
 }: {
   order: OrderFormOrder;
   items: OrderFormItem[];
   materialsByItem: Map<string, OrderFormMaterial[]>;
+  optionsByItem: Map<string, string[]>;
+  references: { id: string; path: string }[];
   qrSvg: string;
 }) {
   return (
@@ -90,6 +94,11 @@ function OrderFormSheet({
             {Number(item.qty)}{" "}
             <span className="doc-note">({item.fulfillment_mode})</span>
           </p>
+          {(optionsByItem.get(item.id) ?? []).length > 0 ? (
+            <p className="doc-note">
+              Options: {(optionsByItem.get(item.id) ?? []).join(", ")}
+            </p>
+          ) : null}
           {item.customization_notes ? (
             <p className="doc-note">Customization: {item.customization_notes}</p>
           ) : null}
@@ -108,6 +117,22 @@ function OrderFormSheet({
         </div>
       ))}
 
+      {references.length > 0 ? (
+        <div className="doc-message">
+          <p className="doc-section-title">Reference photos</p>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
+            {references.map((reference) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={reference.id}
+                src={`/api/files/${reference.path}`}
+                alt="Reference"
+                style={{ width: "88px", height: "88px", objectFit: "cover", borderRadius: "4px" }}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
       {order.card_message ? (
         <div className="doc-message">
           <p className="doc-section-title">Card message</p>
@@ -258,6 +283,34 @@ export async function OrderFormPrint({
     materialsByItem.set(row.order_item_id, list);
   }
 
+  const optionsResult = await query<{ order_item_id: string; option_name_snap: string }>(
+    `select oio.order_item_id, oio.option_name_snap
+       from order_item_options oio
+       join order_items oi on oi.id = oio.order_item_id
+      where oi.order_id = any($1::uuid[]) and oi.voided_at is null
+      order by oio.created_at, oio.id`,
+    [orders.map((order) => order.id)],
+  );
+  const optionsByItem = new Map<string, string[]>();
+  for (const row of optionsResult.rows) {
+    const list = optionsByItem.get(row.order_item_id) ?? [];
+    list.push(row.option_name_snap);
+    optionsByItem.set(row.order_item_id, list);
+  }
+
+  const referencesResult = await query<{ id: string; owner_id: string; path: string }>(
+    `select id, owner_id, path from attachments
+      where owner_type = 'order' and owner_id = any($1::uuid[]) and kind = 'reference'
+      order by created_at`,
+    [orders.map((order) => order.id)],
+  );
+  const referencesByOrder = new Map<string, { id: string; path: string }[]>();
+  for (const row of referencesResult.rows) {
+    const list = referencesByOrder.get(row.owner_id) ?? [];
+    list.push({ id: row.id, path: row.path });
+    referencesByOrder.set(row.owner_id, list);
+  }
+
   const printables: { order: OrderFormOrder; qrSvg: string; isReprint: boolean }[] = [];
   const qrCache = new Map<string, string>();
   for (const order of orders) {
@@ -316,6 +369,8 @@ export async function OrderFormPrint({
           order={order}
           items={itemsByOrder.get(order.id) ?? []}
           materialsByItem={materialsByItem}
+          optionsByItem={optionsByItem}
+          references={referencesByOrder.get(order.id) ?? []}
           qrSvg={qrSvg}
         />
       ))}

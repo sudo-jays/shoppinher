@@ -18,6 +18,7 @@ export interface StoreHeaderProfile {
 
 const NAV_LINKS = [
   { href: "/shop", label: "Shop" },
+  { href: "/customize", label: "Custom" },
   { href: "/about", label: "About" },
   { href: "/faqs", label: "FAQs" },
   { href: "/contact", label: "Contact" },

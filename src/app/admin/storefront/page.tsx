@@ -50,7 +50,8 @@ export default async function AdminStorefrontPage({
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
         <h1 className="font-heading text-2xl font-semibold tracking-tight">Storefront</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Publish the shop, configure online ordering, edit hero/announcement copy, featured products,
@@ -61,6 +62,13 @@ export default async function AdminStorefrontPage({
           </Link>
           .
         </p>
+        </div>
+        <Link
+          href="/admin/storefront/options"
+          className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-border bg-background px-3.5 text-sm font-semibold hover:bg-secondary"
+        >
+          Custom option groups
+        </Link>
       </div>
 
       <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
@@ -363,6 +371,12 @@ export default async function AdminStorefrontPage({
             <code className="font-mono">{"{{balance}}"}</code>,{" "}
             <code className="font-mono">{"{{tracking_code}}"}</code>,{" "}
             <code className="font-mono">{"{{tracking_url}}"}</code>,{" "}
+            <code className="font-mono">{"{{quote_version}}"}</code>,{" "}
+            <code className="font-mono">{"{{quote_message}}"}</code>,{" "}
+            <code className="font-mono">{"{{quote_items_total}}"}</code>,{" "}
+            <code className="font-mono">{"{{quote_delivery_fee}}"}</code>,{" "}
+            <code className="font-mono">{"{{quote_total}}"}</code>,{" "}
+            <code className="font-mono">{"{{quote_expires_at}}"}</code>,{" "}
             <code className="font-mono">{"{{branch_name}}"}</code>,{" "}
             <code className="font-mono">{"{{shelf_no}}"}</code>,{" "}
             <code className="font-mono">{"{{code}}"}</code>,{" "}

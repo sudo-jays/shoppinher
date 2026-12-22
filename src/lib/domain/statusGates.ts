@@ -50,8 +50,10 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 };
 
 export const STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
-  quote_pending: ["quoted", "cancelled"],
-  quoted: ["quote_pending", "awaiting_payment", "cancelled"],
+  // Quote statuses only change through the dedicated quote functions/actions
+  // (send_quote / respond_quote / expire_quotes); staff can only cancel.
+  quote_pending: ["cancelled"],
+  quoted: ["cancelled"],
   awaiting_payment: ["confirmed", "expired", "cancelled"],
   confirmed: ["in_production", "ready", "completed", "cancelled"],
   in_production: ["ready", "cancelled"],

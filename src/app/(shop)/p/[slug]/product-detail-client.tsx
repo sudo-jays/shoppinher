@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Check, MessageCircle, Minus, Plus, ShoppingBag, Sparkles, Truck } from "lucide-react";
 
@@ -278,6 +279,16 @@ export function ProductDetailClient({
               Estimate: <strong className="text-foreground">{formatPeso(lineEstimate)}</strong>
             </p>
           </div>
+
+          {product.is_customizable && canOrder ? (
+            <Link
+              href={`/customize?product=${encodeURIComponent(product.slug)}`}
+              className="mt-5 flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary bg-primary/5 px-4 text-sm font-semibold text-brand-plum-strong hover:bg-primary/10"
+            >
+              <Sparkles className="size-4" aria-hidden="true" />
+              Customize this design — request a quote
+            </Link>
+          ) : null}
 
           {optionGroups.length > 0 ? (
             <div className="mt-6 flex flex-col gap-4">

@@ -8,9 +8,16 @@ import { OrderPipeline } from "@/components/order/order-pipeline";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/order/order-status-badge";
 import { TrackingCodePanel } from "@/components/tracking/tracking-code";
 import { TrackerPaymentForm } from "./tracker-payment-form";
+import { TrackerQuoteResponse } from "./tracker-quote-response";
 import { query } from "@/lib/db/server";
 import { formatPeso } from "@/lib/domain/costing";
 import { displayName, formatManilaDate, formatManilaDateTime, maskMobile } from "@/lib/domain/format";
+import {
+  canCustomerPayOrder,
+  formatQuoteVersion,
+  QUOTE_STATUS_LABELS,
+  type QuoteStatus,
+} from "@/lib/domain/quotes";
 import { paymentIntentLabel, type PaymentIntent } from "@/lib/domain/paymentIntent";
 import { customerPaymentMethodLabel } from "@/lib/domain/payments";
 import type { OrderStatus } from "@/lib/domain/statusGates";
@@ -102,7 +109,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
   const order = rows[0];
   if (!order) return <TrackerMessage title="Order not found" />;
 
-  const [itemsResult, itemOptionsResult, paymentsResult, methodsResult, cashAvailableResult, profile] =
+  const [itemsResult, itemOptionsResult, paymentsResult, methodsResult, cashAvailableResult, profile, quoteResult, referenceResult] =
     await Promise.all([
       query<{
         id: string;
@@ -161,6 +168,29 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
         `select exists(select 1 from payment_methods where code = 'cash' and is_active) as available`,
       ),
       readShopProfile(),
+      query<{
+        id: string;
+        version: number;
+        items_total: string;
+        delivery_fee: string;
+        total: string;
+        message: string | null;
+        status: QuoteStatus;
+        sent_at: Date | string | null;
+        expires_at: Date | string | null;
+        responded_at: Date | string | null;
+        response_note: string | null;
+      }>(
+        `select id, version, items_total, delivery_fee, total, message, status,
+                sent_at, expires_at, responded_at, response_note
+           from quotes where order_id = $1 order by version desc limit 1`,
+        [order.id],
+      ),
+      query<{ count: string }>(
+        `select count(*)::text as count from attachments
+          where owner_type = 'order' and owner_id = $1 and kind = 'reference'`,
+        [order.id],
+      ),
     ]);
 
   const status = order.status as OrderStatus;
@@ -169,8 +199,12 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
   const customerPaid = Number(order.amount_paid) + riderCollectDue;
   const minRequired = Number(order.min_payment_required ?? 0);
   const isAwaitingPayment = status === "awaiting_payment";
+  const isQuotePending = status === "quote_pending";
+  const isQuoted = status === "quoted";
   const amountDueNow = isAwaitingPayment ? Math.min(balance, Math.max(minRequired, 0)) : balance;
-  const canAcceptPayment = balance > 0 && !["cancelled", "expired"].includes(order.status);
+  const canAcceptPayment = canCustomerPayOrder(status) && balance > 0;
+  const latestQuote = quoteResult.rows[0] ?? null;
+  const referenceCount = Number(referenceResult.rows[0]?.count ?? 0);
   const cashAvailable = Boolean(cashAvailableResult.rows[0]?.available);
   const optionsByItem = new Map<string, string[]>();
   for (const row of itemOptionsResult.rows) {
@@ -241,9 +275,37 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
             <PaymentStatusBadge status={order.payment_status} perspective="customer" />
           </div>
 
-          <div className="mt-4">
-            <OrderPipeline status={status} fulfillmentType={order.fulfillment_type} compact />
-          </div>
+          {status === "quote_pending" || status === "quoted" ? (
+            <p className="mt-3 rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+              {status === "quote_pending"
+                ? "Custom quote request received. Our team is preparing your quote — no price has been set yet and no payment is needed now."
+                : "Your custom quote is ready. Accept it to start payment, request changes, or decline below."}
+            </p>
+          ) : (
+            <div className="mt-4">
+              <OrderPipeline status={status} fulfillmentType={order.fulfillment_type} compact />
+            </div>
+          )}
+
+          {isQuotePending && latestQuote ? (
+            <div className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs">
+              <p className="font-semibold text-foreground">
+                Quote {formatQuoteVersion(latestQuote.version)}:{" "}
+                {QUOTE_STATUS_LABELS[latestQuote.status]}
+              </p>
+              {latestQuote.response_note ? (
+                <p className="mt-1 text-muted-foreground">
+                  Your requested changes: {latestQuote.response_note}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {referenceCount > 0 ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Reference photos attached: <strong>{referenceCount}</strong>
+            </p>
+          ) : null}
 
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border pt-3 text-sm">
             <dt className="text-muted-foreground">Tracking code</dt>
@@ -310,9 +372,13 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                       <p className="font-medium">
                         {Number(item.qty)} × {item.product_name_snap} — {item.variant_name_snap}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatPeso(Number(item.unit_price))} each
-                      </p>
+                      {isQuotePending ? (
+                        <p className="text-xs text-muted-foreground">Price to be quoted</p>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          {formatPeso(Number(item.unit_price))} each
+                        </p>
+                      )}
                       {(optionsByItem.get(item.id) ?? []).length > 0 ? (
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           Options: {(optionsByItem.get(item.id) ?? []).join(", ")}
@@ -324,11 +390,67 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                         </p>
                       ) : null}
                     </div>
-                    <p className="shrink-0 font-medium">{formatPeso(Number(item.line_total))}</p>
+                    {isQuotePending ? null : (
+                      <p className="shrink-0 font-medium">{formatPeso(Number(item.line_total))}</p>
+                    )}
                   </li>
                 ))}
               </ul>
             </section>
+
+            {isQuoted && latestQuote ? (
+              <section id="quote" className="rounded-2xl border border-primary/40 bg-card p-4 shadow-sm sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold">
+                    Your custom quote ({formatQuoteVersion(latestQuote.version)})
+                  </h2>
+                  <span className="font-heading text-lg font-semibold text-brand-plum-strong">
+                    {formatPeso(Number(latestQuote.total))}
+                  </span>
+                </div>
+                {latestQuote.message ? (
+                  <p className="mt-2 whitespace-pre-wrap rounded-xl bg-muted px-3 py-2 text-sm">
+                    {latestQuote.message}
+                  </p>
+                ) : null}
+                <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                  <dt className="text-muted-foreground">Items total</dt>
+                  <dd className="text-right">{formatPeso(Number(latestQuote.items_total))}</dd>
+                  <dt className="text-muted-foreground">Delivery fee</dt>
+                  <dd className="text-right">
+                    {order.fulfillment_type === "delivery"
+                      ? formatPeso(Number(latestQuote.delivery_fee))
+                      : "—"}
+                  </dd>
+                  <dt className="border-t border-border pt-1 font-semibold">Quote total</dt>
+                  <dd className="border-t border-border pt-1 text-right font-semibold">
+                    {formatPeso(Number(latestQuote.total))}
+                  </dd>
+                </dl>
+                {latestQuote.expires_at ? (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Quote valid until <strong>{formatManilaDateTime(latestQuote.expires_at)}</strong>.
+                    If you accept, the minimum downpayment applies to confirm your order.
+                  </p>
+                ) : null}
+                <TrackerQuoteResponse
+                  token={token}
+                  quoteVersion={latestQuote.version}
+                  total={Number(latestQuote.total)}
+                />
+              </section>
+            ) : null}
+
+            {latestQuote?.status === "accepted" ? (
+              <section className="rounded-2xl border border-success/40 bg-success/5 p-4 text-sm">
+                <p className="font-semibold text-success">
+                  Quote {formatQuoteVersion(latestQuote.version)} accepted
+                </p>
+                <p className="mt-1 text-muted-foreground">
+                  Total {formatPeso(Number(latestQuote.total))} · Your quoted lines are locked.
+                </p>
+              </section>
+            ) : null}
 
             {canAcceptPayment ? (
               <section id="pay" className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
@@ -392,6 +514,13 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                 <h2 className="text-base font-semibold">Payment summary</h2>
                 <PaymentStatusBadge status={order.payment_status} perspective="customer" />
               </div>
+              {isQuotePending ? (
+                <p className="mt-3 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+                  Your quote has not been sent yet. Totals and payment will appear here once our team
+                  sends your custom quote.
+                </p>
+              ) : (
+              <>
               <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Subtotal</dt>
                 <dd className="text-right">{formatPeso(Number(order.subtotal))}</dd>
@@ -480,6 +609,8 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                   ))}
                 </ul>
               ) : null}
+              </>
+              )}
             </section>
 
             <TrackingCodePanel code={token} url={trackerUrl} qrSvg={qrSvg} />

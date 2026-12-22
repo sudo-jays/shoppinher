@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire sent Shoppinher custom quotes every 15 minutes
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+Unit=shoppinher-expire-quotes.service
+
+[Install]
+WantedBy=timers.target

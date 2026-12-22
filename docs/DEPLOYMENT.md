@@ -284,6 +284,7 @@ Templates live in `deploy/systemd/` and are installed by `ops bootstrap` into `/
 | `shoppinher-update.service` + `.timer` | Optional weekly full package update Sunday **05:00 Asia/Manila**; disabled unless `ENABLE_UPDATE_TIMER=1` |
 | `shoppinher-email.service` + `.timer` | Every 5 min: `POST /api/cron/email` (outbox sender; no-op/skipped if SMTP missing) |
 | `shoppinher-expire-unpaid.service` + `.timer` | Every 15 min: `POST /api/cron/expire-unpaid` |
+| `shoppinher-expire-quotes.service` + `.timer` | Every 15 min: `POST /api/cron/expire-quotes` (expires past-due sent custom quotes → cancelled) |
 | `shoppinher-cleanup-otps.service` + `.timer` | Hourly: `POST /api/cron/cleanup-otps` |
 
 All cron services read `CRON_SECRET` from `/etc/shoppinher/app.env`, call `127.0.0.1:3000` with `x-cron-secret`, and run with systemd hardening. **There is no auto-deploy timer and no failed-deploy retry service** — deploys are always manually triggered.
@@ -291,6 +292,7 @@ All cron services read `CRON_SECRET` from `/etc/shoppinher/app.env`, call `127.0
 Verify: `systemctl list-timers 'shoppinher-*'`, `sudo shoppinher-ops status`, `sudo shoppinher-ops doctor`. Manual cron test:
 ```bash
 sudo bash -c 'set -a; . /etc/shoppinher/app.env; set +a; curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/expire-unpaid'
+sudo bash -c 'set -a; . /etc/shoppinher/app.env; set +a; curl -fsS -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/expire-quotes'
 ```
 
 ## 8. First deploy and smoke checks
@@ -425,6 +427,7 @@ Scheduled automation is limited to predictable jobs: the **12-hour backup timer*
 | `shoppinher-update.timer` | Sunday 05:00 Asia/Manila (optional, disabled by default) | `shoppinher-ops update` full package upgrade |
 | `shoppinher-email.timer` | every 5 min | `POST /api/cron/email` |
 | `shoppinher-expire-unpaid.timer` | every 15 min | `POST /api/cron/expire-unpaid` |
+| `shoppinher-expire-quotes.timer` | every 15 min | `POST /api/cron/expire-quotes` |
 | `shoppinher-cleanup-otps.timer` | hourly | `POST /api/cron/cleanup-otps` |
 
 - **Security updates:** `unattended-upgrades` is configured for Debian security origins only, with automatic reboot disabled (`/etc/apt/apt.conf.d/20auto-upgrades` and `52shoppinher-security-upgrades`).
@@ -604,7 +607,7 @@ Use this when moving production to a new VM while keeping the old one as rollbac
    Existing records cause Cloudflare `1003` without `--overwrite-dns`. Cloudflare Access policies are hostname-based and carry over.
 4. **Verify and retire old VM.** Verify public health on all three hosts, tracker/rider smoke tests, `shoppinher-ops status && doctor`, and Cloudflare Access SSH. Keep the old VM untouched as rollback for a few days before cleanup. For its cleanup/repurposing as a local-testing VM:
    - Stop and disable the tunnel: `sudo systemctl disable --now cloudflared cloudflared-update.timer`, remove the custom cloudflared unit/drop-in/timer files from `/etc/systemd/system/`, `systemctl daemon-reload`, then delete **both** `/etc/cloudflared/` (tunnel config + tunnel credentials JSON) and `/home/<admin>/.cloudflared/` (`cert.pem` + credential JSON). Both locations must be removed — the admin user directory is easy to miss.
-   - Disable production timers: `sudo systemctl disable --now shoppinher-backup.timer shoppinher-backup-verify.timer shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-cleanup-otps.timer` and `shoppinher-update.timer` if enabled.
+   - Disable production timers: `sudo systemctl disable --now shoppinher-backup.timer shoppinher-backup-verify.timer shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-expire-quotes.timer shoppinher-cleanup-otps.timer` and `shoppinher-update.timer` if enabled.
    - Rotate/remove old secrets on the old VM: remove `SMTP_*` and `CLOUDFLARE_TUNNEL_ID` from `/etc/shoppinher/app.env` (and tunnel ID from `ops.env`), regenerate `CRON_SECRET`/`OTP_SECRET`, restart `shoppinher`, and rotate any provider password that was shared (e.g. SMTP password) at the provider. Never print env values while doing this.
    - Preserve/archive or scrub the old local DB, files and backups **only with explicit owner approval**; until then leave them intact and inaccessible from production.
    - Verify isolation: old VM `cloudflared` inactive/removed, production timers disabled, public `https://shoppinher.app|rider|tracker/api/health` still show the new host's release/commit, and the old VM cannot reach production app/DB ports (LAN SSH only). It must never serve the production hostnames again.

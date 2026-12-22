@@ -59,6 +59,9 @@ export async function submitCustomerPaymentAction(
     );
     const order = orderResult.rows[0];
     if (!order) return { error: "This tracking link is invalid." };
+    if (["quote_pending", "quoted"].includes(order.status)) {
+      return { error: "Accept your custom quote first before choosing a payment method." };
+    }
     if (["cancelled", "expired"].includes(order.status)) {
       return { error: "This order is closed and cannot accept payments." };
     }
@@ -137,6 +140,9 @@ export async function submitCustomerPaymentAction(
   );
   const order = orderResult.rows[0];
   if (!order) return { error: "This tracking link is invalid." };
+  if (["quote_pending", "quoted"].includes(order.status)) {
+    return { error: "Accept your custom quote first before submitting a payment." };
+  }
   if (["cancelled", "expired"].includes(order.status)) {
     return { error: "This order is closed and cannot accept payments." };
   }

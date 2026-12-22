@@ -1244,7 +1244,7 @@ cmd_doctor() {
       if systemctl is-active --quiet "$unit"; then pass "systemd $unit active"; else fail "systemd $unit not active"; fi
     done
     if systemctl is-enabled --quiet shoppinher.service; then pass "shoppinher.service enabled"; else fail "shoppinher.service not enabled"; fi
-    for unit in shoppinher-backup.timer shoppinher-backup-verify.timer shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-cleanup-otps.timer; do
+    for unit in shoppinher-backup.timer shoppinher-backup-verify.timer shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-expire-quotes.timer shoppinher-cleanup-otps.timer; do
       if systemctl is-enabled --quiet "$unit" 2>/dev/null; then pass "$unit enabled"; else fail "$unit not enabled"; fi
     done
     if [ "$ENABLE_UPDATE_TIMER" = "1" ]; then
@@ -1421,9 +1421,9 @@ cmd_logs() {
     audit) tail -n "$lines" "$AUDIT_LOG" ;;
     restore-test) tail -n "$lines" "$RESTORE_TEST_LOG" ;;
     app|shoppinher) journalctl -u shoppinher -n "$lines" --no-pager ;;
-    backup|backup-verify|email|expire-unpaid|cleanup-otps|update) journalctl -u "shoppinher-$svc" -n "$lines" --no-pager ;;
+    backup|backup-verify|email|expire-unpaid|expire-quotes|cleanup-otps|update) journalctl -u "shoppinher-$svc" -n "$lines" --no-pager ;;
     nginx|cloudflared|postgresql|postgres|ssh|sshd) journalctl -u "$svc" -n "$lines" --no-pager ;;
-    *) die "Unknown log target: $svc (use app|nginx|cloudflared|postgresql|backup|backup-verify|email|expire-unpaid|cleanup-otps|update|deploy|audit|restore-test)" ;;
+    *) die "Unknown log target: $svc (use app|nginx|cloudflared|postgresql|backup|backup-verify|email|expire-unpaid|expire-quotes|cleanup-otps|update|deploy|audit|restore-test)" ;;
   esac
 }
 
@@ -1869,7 +1869,7 @@ install_systemd_units() {
   fi
   systemctl daemon-reload || return 1
   systemctl enable postgresql nginx shoppinher.service || return 1
-  systemctl enable shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-cleanup-otps.timer || return 1
+  systemctl enable shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-expire-quotes.timer shoppinher-cleanup-otps.timer || return 1
   if [ "${ENABLE_UPDATE_TIMER:-0}" = "1" ]; then
     systemctl enable --now shoppinher-update.timer || true
   else

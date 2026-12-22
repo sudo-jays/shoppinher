@@ -115,6 +115,18 @@ describe("status gates", () => {
     expect(STATUS_TRANSITIONS.cancelled).toHaveLength(0);
   });
 
+  it("only allows cancelling from quote stages so quotes go through quote actions", () => {
+    expect(STATUS_TRANSITIONS.quote_pending).toEqual(["cancelled"]);
+    expect(STATUS_TRANSITIONS.quoted).toEqual(["cancelled"]);
+    const pending = availableStatusActions({
+      ...base,
+      status: "quote_pending",
+    });
+    expect(pending.map((action) => action.to)).toEqual(["cancelled"]);
+    const quoted = availableStatusActions({ ...base, status: "quoted" });
+    expect(quoted.map((action) => action.to)).toEqual(["cancelled"]);
+  });
+
   it("labels one adaptive stage pill per fulfillment type", () => {
     expect(orderStage("confirmed")).toEqual({ label: "Not started", tone: "warning" });
     expect(orderStage("in_production")).toEqual({ label: "In production", tone: "info" });

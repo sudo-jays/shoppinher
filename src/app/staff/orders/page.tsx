@@ -86,6 +86,7 @@ const FILTERS: { key: string; label: string; statuses: OrderStatus[] | null }[] 
       "out_for_delivery",
     ],
   },
+  { key: "quotes", label: "Quotes", statuses: ["quote_pending", "quoted"] },
   { key: "awaiting_payment", label: "Awaiting payment", statuses: ["awaiting_payment"] },
   {
     key: "in_progress",
@@ -372,6 +373,8 @@ export default async function StaffOrdersPage({
         <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-2 lg:items-start">
           {rows.map((order) => {
             const isAwaitingPayment = order.status === "awaiting_payment";
+            const isQuotePending = order.status === "quote_pending";
+            const isQuoted = order.status === "quoted";
             const submitted = Number(order.submitted_payments ?? 0);
             const minDownpayment = Number(order.min_payment_required ?? 0);
             const paid = Number(order.amount_paid ?? 0);
@@ -452,6 +455,16 @@ export default async function StaffOrdersPage({
                         </p>
                       ) : null}
                     </div>
+                  ) : isQuotePending ? (
+                    <p className="mt-2 rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
+                      Custom quote request — no price set yet. Open to price lines, set delivery fee
+                      and send the quote.
+                    </p>
+                  ) : isQuoted ? (
+                    <p className="mt-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-primary">
+                      Quote sent · total {formatPeso(Number(order.total))} · waiting for customer to
+                      accept, request changes or decline on their tracking page.
+                    </p>
                   ) : showMoney ? (
                     <p className="mt-1 text-xs text-muted-foreground">
                       Total {formatPeso(Number(order.total))} · paid {formatPeso(paid)} ·{" "}

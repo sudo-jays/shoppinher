@@ -462,12 +462,13 @@ export default async function QrResolverPage({
       );
       const balance = Number(order.balance);
       const closed = ["cancelled", "expired"].includes(order.status);
+      const isQuoteStage = ["quote_pending", "quoted"].includes(order.status);
       const hasUnremittedRiderCash =
         order.fulfillment_type === "delivery" &&
         Number(order.collected_amount ?? 0) > 0 &&
         !order.cod_remitted;
       const canConfirmCash =
-        canSell && !closed && balance > 0 && !hasUnremittedRiderCash;
+        canSell && !closed && !isQuoteStage && balance > 0 && !hasUnremittedRiderCash;
       const canCompletePickup =
         canSell &&
         !closed &&
@@ -610,7 +611,11 @@ export default async function QrResolverPage({
 
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
                 <dt className="text-muted-foreground">Total</dt>
-                <dd className="text-right font-semibold">{formatPeso(Number(order.total))}</dd>
+                <dd className="text-right font-semibold">
+                  {order.status === "quote_pending"
+                    ? "To be quoted"
+                    : formatPeso(Number(order.total))}
+                </dd>
                 <dt className="text-muted-foreground">Paid</dt>
                 <dd className="text-right">{formatPeso(Number(order.amount_paid))}</dd>
                 <dt className="text-muted-foreground">Customer balance</dt>
@@ -654,7 +659,7 @@ export default async function QrResolverPage({
                     actions={quickStatusActions}
                   />
                 ) : null}
-                {canSell && !canConfirmCash && balance > 0 && !closed ? (
+                {canSell && !canConfirmCash && balance > 0 && !closed && !isQuoteStage ? (
                   <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
                     {hasUnremittedRiderCash
                       ? "Rider holds unremitted COD — verify the remittance in Payments to settle this order."
