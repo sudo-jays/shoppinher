@@ -1285,12 +1285,14 @@ cmd_doctor() {
   fi
 
   if command -v ufw >/dev/null 2>&1; then
-    if ufw status 2>/dev/null | grep -q 'Status: active'; then
-      if ufw status 2>/dev/null | grep -q 'Default: deny (incoming)'; then pass "ufw active with default deny incoming"; else fail "ufw active but default incoming is not deny"; fi
-      if ufw status 2>/dev/null | grep -Eq 'ALLOW IN.*(80|443|3000|5432)( |$|/)'; then
+    local ufw_status
+    ufw_status="$(ufw status verbose 2>/dev/null || true)"
+    if printf '%s\n' "$ufw_status" | grep -q 'Status: active'; then
+      if printf '%s\n' "$ufw_status" | grep -q 'Default: deny (incoming)'; then pass "ufw active with default deny incoming"; else fail "ufw active but default incoming is not deny"; fi
+      if printf '%s\n' "$ufw_status" | grep -Eq 'ALLOW IN.*(80|443|3000|5432)( |$|/)'; then
         note "ufw has public allow rules for a web/app/db port; inspect: sudo ufw status numbered"
       fi
-      if ufw status 2>/dev/null | grep -Eq '^22/tcp[[:space:]]+ALLOW IN[[:space:]]+Anywhere'; then
+      if printf '%s\n' "$ufw_status" | grep -Eq '^22/tcp[[:space:]]+ALLOW IN[[:space:]]+Anywhere'; then
         fail "ufw allows public SSH (22/tcp from Anywhere)"
       else
         pass "no public SSH allow rule"
