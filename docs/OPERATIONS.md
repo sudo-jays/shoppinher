@@ -214,6 +214,18 @@ Pre-peak checklist:
 - [ ] Staff avoid multiple heavy admin pages/exports/bulk print bursts during the busiest hour.
 - [ ] If >50 active customers or a viral spike is expected, benchmark multi-instance Next behind Nginx upstream / more RAM off-peak before adopting (a single Node process only uses ~1.5 of 4 cores).
 
+## Coding via SSH on `appserver` (Pi coding agent)
+
+Pi (`pi`) is installed **user-level** for `jbunda` (no root, no systemd service/daemon, no Nginx/firewall changes):
+- Binary: `/home/jbunda/.local/bin/pi` → `~/.pi/agent/bin/pi`; current version `1.11.0`; update with `pi update` as `jbunda`.
+- Config/auth: `/home/jbunda/.pi/agent/` (`auth.json`, `settings.json`, `models-store.json`, mode 600, dir 700). Contains the DeepSeek API credential; never commit/copy it or run Pi as root. `.pi` is outside the repo.
+- Writable dev clone: `/home/jbunda/shoppinher` (cloned from GitHub `main`, local git identity `jays <jayrose.bunda@wvsu.edu.ph>`). `/opt/shoppinher/repo` is root-owned production deploy state — do not edit it directly; edit/commit/push from `~/shoppinher`, then deploy with `sudo shoppinher-ops deploy`.
+- `git pull` works from the public repo; `git push` still needs GitHub auth for `jbunda` (add a PAT/credential or SSH key later).
+- Install project dependencies once with `cd ~/shoppinher && npm ci` when you need local lint/typecheck/tests.
+- `ssh shoppinher-access` interactive login has `pi` on PATH (also `~/.local/bin` added to `.bashrc`). For non-login `ssh shoppinher-access 'pi …'` use `$HOME/.local/bin/pi` or `bash -lc 'pi …'`.
+
+Resource notes: Pi itself is just an on-demand Node CLI — no always-running process; disk footprint ~171 MB for the managed install. While active it uses moderate RAM/CPU, but the commands Pi runs matter: avoid `npm run build`, `next dev`, load tests, or heavy installs during shop hours; never point `db:migrate`/rehearsal/seeds at the live production DB. Production changes still follow the normal commit → push → manual deploy flow.
+
 ## Where things live
 
 | Path | Contents |
