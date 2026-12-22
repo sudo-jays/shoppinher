@@ -497,28 +497,16 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                     <strong>{formatPeso(balance)}</strong>.
                   </p>
                 ) : isAwaitingPayment && minRequired > 0 && minRequired < balance ? (
-                  <div className="mt-2 flex flex-col gap-2">
-                    <p className="text-sm text-muted-foreground">
-                      Pay at least <strong>{formatPeso(minRequired)}</strong> now via QR (minimum
-                      downpayment) to confirm your order (total{" "}
-                      {formatPeso(Number(order.total))}). You can pay the rest later.
-                    </p>
-                    <p className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
-                      Paid directly at the store? Our staff will record your payment and confirm
-                      your order shortly — no online submission needed.
-                    </p>
-                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Pay at least <strong>{formatPeso(minRequired)}</strong> now via QR (minimum
+                    downpayment) to confirm your order (total{" "}
+                    {formatPeso(Number(order.total))}). You can pay the rest later.
+                  </p>
                 ) : isAwaitingPayment && minRequired > 0 ? (
-                  <div className="mt-2 flex flex-col gap-2">
-                    <p className="text-sm text-muted-foreground">
-                      Pay <strong>{formatPeso(minRequired)}</strong> via QR (minimum downpayment)
-                      to confirm your order.
-                    </p>
-                    <p className="rounded-xl border border-info/40 bg-info/10 px-3 py-2 text-xs text-info">
-                      Paid directly at the store? Our staff will record your payment and confirm
-                      your order shortly — no online submission needed.
-                    </p>
-                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Pay <strong>{formatPeso(minRequired)}</strong> via QR (minimum downpayment)
+                    to confirm your order.
+                  </p>
                 ) : (
                   <p className="mt-1 text-sm text-muted-foreground">
                     {isAwaitingPayment ? "Amount due now" : "Remaining balance"}:{" "}

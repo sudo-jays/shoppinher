@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { BackNavigationTracker } from "@/components/back-navigation-tracker";
 import { PwaRegister } from "@/components/pwa-register";
 import "./globals.css";
 
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col">
         <PwaRegister />
+        <BackNavigationTracker />
         {children}
       </body>
     </html>

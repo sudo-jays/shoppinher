@@ -152,8 +152,7 @@ export function TrackerPaymentForm({
             screenshot below.
           </p>
           <p className="rounded-lg border border-info/30 bg-info/10 px-2.5 py-2 text-info">
-            If you paid directly at the store, our staff will record it and update this page
-            shortly — you do not need to select cash or upload anything here.
+            Paid at the store? Staff will record it and update this page shortly.
           </p>
         </div>
       ) : isCashIntent(paymentIntent) ? (

@@ -24,6 +24,13 @@ interface PaymentRow {
   payment_no: string;
   order_id: string;
   order_no: string;
+  buyer_name: string | null;
+  buyer_mobile: string | null;
+  buyer_email: string | null;
+  recipient_name: string | null;
+  fulfillment_type: string;
+  order_status: string;
+  source: string;
   kind: string;
   amount: string;
   status: string;
@@ -46,6 +53,8 @@ interface RemittanceItemRow {
   amount: string;
   order_balance: string;
   recipient_name: string | null;
+  buyer_name: string | null;
+  buyer_mobile: string | null;
 }
 
 interface RiderRemittanceRow {
@@ -73,6 +82,8 @@ interface RiderRemittanceRow {
 const PAYMENT_SELECT = `
   p.id, p.payment_no, p.order_id, o.order_no, p.kind, p.amount, p.status,
   p.reference_no, p.rejection_reason, p.paid_at, o.total, o.balance,
+  c.full_name as buyer_name, c.mobile as buyer_mobile, c.email as buyer_email,
+  o.recipient_name, o.fulfillment_type, o.status as order_status, o.source,
   pm.name as method_name, sp.email as verified_by_email,
   (select a.path from attachments a
    where a.owner_type = 'payment' and a.owner_id = p.id and a.kind = 'payment_proof'
@@ -136,7 +147,9 @@ export default async function PaymentsPage({
                   'order_no', o.order_no,
                   'amount', ri.amount,
                   'order_balance', (o.balance + o.rider_collect_due),
-                  'recipient_name', o.recipient_name
+                  'recipient_name', o.recipient_name,
+                  'buyer_name', c.full_name,
+                  'buyer_mobile', c.mobile
                 ) order by o.order_no) filter (where ri.id is not null),
                 '[]'
               ) as items
@@ -148,8 +161,10 @@ export default async function PaymentsPage({
          left join rider_remittance_items ri on ri.remittance_id = r.id
          left join deliveries d on d.id = ri.delivery_id
          left join orders o on o.id = d.order_id
+         left join customers c on c.id = o.customer_id
         where r.branch_id = any($1::uuid[])
-        group by r.id, rd.full_name, rd.mobile, rd.plate_no, b.code, pm.code, pm.name, sp.full_name
+        group by r.id, rd.full_name, rd.mobile, rd.plate_no, b.code, pm.code, pm.name, sp.full_name,
+                 c.full_name, c.mobile
         order by r.submitted_at desc
         limit 100`,
       [branchIds],
@@ -259,12 +274,22 @@ export default async function PaymentsPage({
                             >
                               {item.order_no}
                             </Link>
-                            {item.control_no ? ` · ${item.control_no}` : ""} ·{" "}
-                            {item.recipient_name ?? "Recipient"}
+                            {item.control_no ? ` · ${item.control_no}` : ""}
+                          </span>
+                          <span className="min-w-0 text-muted-foreground">
+                            {item.buyer_name ?? "Walk-in / no customer"}
+                            {item.buyer_mobile ? ` · ${item.buyer_mobile}` : ""}
+                            {item.recipient_name ? ` → ${item.recipient_name}` : ""}
                           </span>
                           <span className="font-semibold">
                             {formatPeso(Number(item.amount))}
                           </span>
+                          <Link
+                            href={`/staff/orders/${item.order_id}`}
+                            className="inline-flex min-h-9 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary"
+                          >
+                            View order
+                          </Link>
                         </li>
                       ))}
                     </ul>
@@ -368,6 +393,19 @@ export default async function PaymentsPage({
                       >
                         {payment.order_no}
                       </Link>
+                      <p className="mt-1 text-sm font-semibold">
+                        {payment.buyer_name ?? "Walk-in / no customer"}
+                      </p>
+                      {payment.buyer_mobile || payment.buyer_email ? (
+                        <p className="break-all text-xs text-muted-foreground">
+                          {[payment.buyer_mobile, payment.buyer_email].filter(Boolean).join(" · ")}
+                        </p>
+                      ) : null}
+                      <p className="mt-0.5 text-xs capitalize text-muted-foreground">
+                        {payment.fulfillment_type} · {payment.source.replaceAll("_", " ")} · order{" "}
+                        {payment.order_status.replaceAll("_", " ")}
+                        {payment.recipient_name ? ` · recipient ${payment.recipient_name}` : ""}
+                      </p>
                       <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                         {payment.payment_no} · {payment.method_name} ·{" "}
                         {payment.kind === "refund" ? "Refund" : "Payment"} ·{" "}
@@ -420,6 +458,12 @@ export default async function PaymentsPage({
                     </div>
 
                     <div className="flex flex-col gap-3">
+                      <Link
+                        href={`/staff/orders/${payment.order_id}`}
+                        className="inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-border bg-background px-4 text-sm font-semibold hover:bg-secondary"
+                      >
+                        View order
+                      </Link>
                       <form action={verifyPaymentAction}>
                         <input type="hidden" name="payment_id" value={payment.id} />
                         <button
@@ -481,6 +525,10 @@ export default async function PaymentsPage({
                           {payment.reference_no ? ` · ${payment.reference_no}` : ""}
                         </p>
                         <p className="text-xs text-muted-foreground">
+                          {payment.buyer_name ?? "Walk-in / no customer"}
+                          {payment.buyer_mobile ? ` · ${payment.buyer_mobile}` : ""}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
                           {payment.method_name} · {formatManilaDateTime(payment.paid_at)}
                         </p>
                       </div>
@@ -492,19 +540,26 @@ export default async function PaymentsPage({
                         <PaymentStatusBadge status={payment.status} className="mt-1" />
                       </div>
                     </div>
+                    <Link
+                      href={`/staff/orders/${payment.order_id}`}
+                      className="mt-2 inline-flex min-h-10 w-full items-center justify-center rounded-xl border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary"
+                    >
+                      View order
+                    </Link>
                   </li>
                 ))}
               </ul>
               <div className="hidden overflow-x-auto lg:block">
-                <table className="w-full min-w-[720px] text-left text-sm">
+                <table className="w-full min-w-[860px] text-left text-sm">
                   <thead className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
                     <tr>
                       <th className="px-2 py-2 font-medium">Payment</th>
-                      <th className="px-2 py-2 font-medium">Order</th>
+                      <th className="px-2 py-2 font-medium">Order / customer</th>
                       <th className="px-2 py-2 font-medium">Method</th>
                       <th className="px-2 py-2 font-medium">Amount</th>
                       <th className="px-2 py-2 font-medium">Status</th>
                       <th className="px-2 py-2 font-medium">Verified by</th>
+                      <th className="px-2 py-2 font-medium">Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -523,6 +578,12 @@ export default async function PaymentsPage({
                           >
                             {payment.order_no}
                           </Link>
+                          <p className="text-xs font-medium">
+                            {payment.buyer_name ?? "Walk-in / no customer"}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {payment.buyer_mobile ?? payment.buyer_email ?? ""}
+                          </p>
                         </td>
                         <td className="px-2 py-2.5 text-xs">{payment.method_name}</td>
                         <td className="px-2 py-2.5 font-medium">
@@ -534,6 +595,14 @@ export default async function PaymentsPage({
                         </td>
                         <td className="px-2 py-2.5 text-xs text-muted-foreground">
                           {payment.verified_by_email ?? "—"}
+                        </td>
+                        <td className="px-2 py-2.5">
+                          <Link
+                            href={`/staff/orders/${payment.order_id}`}
+                            className="inline-flex min-h-9 items-center rounded-lg border border-border bg-background px-3 text-xs font-semibold hover:bg-secondary"
+                          >
+                            View order
+                          </Link>
                         </td>
                       </tr>
                     ))}
