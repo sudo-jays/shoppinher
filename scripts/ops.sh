@@ -1869,7 +1869,7 @@ install_systemd_units() {
   fi
   systemctl daemon-reload || return 1
   systemctl enable postgresql nginx shoppinher.service || return 1
-  systemctl enable shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-expire-quotes.timer shoppinher-cleanup-otps.timer || return 1
+  systemctl enable --now shoppinher-email.timer shoppinher-expire-unpaid.timer shoppinher-expire-quotes.timer shoppinher-cleanup-otps.timer || return 1
   if [ "${ENABLE_UPDATE_TIMER:-0}" = "1" ]; then
     systemctl enable --now shoppinher-update.timer || true
   else
