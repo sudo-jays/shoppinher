@@ -201,6 +201,19 @@ Use the VM console or Cloudflare Access SSH. Check `sudo ufw status numbered`, `
 
 Follow [DEPLOYMENT.md §15](DEPLOYMENT.md#15-disaster-recovery-runbook-fresh-server): fresh Debian 13 → bootstrap → restore DB (and uploads/config) → tunnel/DNS/Access → smoke tests.
 
+## Peak-season capacity & preflight (2026-12-22 stress test)
+
+Full report: [STRESS_TEST_PEAK_2026-12-22.md](STRESS_TEST_PEAK_2026-12-22.md). Summary: production handled 13,206 HTTP requests + 280 full order lifecycles with **0 errors/deadlocks/5xx**; public reads saturate around **~70 rps** on the single Node process (c50 p95 ~2.8 s, c100 p95 ~8 s, still HTTP 200); mixed realistic peak (50 public + 10 staff + 3 admin with think time) was ~51 rps with p95 <1 s. Biggest avoidable risk: GNOME/Firefox on `appserver` uses ~1 GiB RAM; idle available RAM ~1.6 GiB, ~1.45 GiB swap used. App peaked ~482 MiB and settled ~214–224 MB; DB is tiny (14 MB), 0 deadlocks/temp, pool 10 vs max_connections 100.
+
+Pre-peak checklist:
+- [ ] Close Firefox/GNOME desktop apps on the VM (ideally run headless) and confirm `free -h` shows ≥2.5 GiB available.
+- [ ] Change freeze during peak days: no deploy/update/reboot during selling hours (deploy briefly stops the app).
+- [ ] External uptime/latency alert on `https://shoppinher.app/api/health`; during peak check `sudo shoppinher-ops status`, `doctor`, `free -h`, logs.
+- [ ] Confirm latest backup + restore-test + off-site uploads/DB copy (uploads are not in `pg_dump`).
+- [ ] Complete P1 cleanup (sample/demo data, temp accounts/invites) before go-live.
+- [ ] Staff avoid multiple heavy admin pages/exports/bulk print bursts during the busiest hour.
+- [ ] If >50 active customers or a viral spike is expected, benchmark multi-instance Next behind Nginx upstream / more RAM off-peak before adopting (a single Node process only uses ~1.5 of 4 cores).
+
 ## Where things live
 
 | Path | Contents |

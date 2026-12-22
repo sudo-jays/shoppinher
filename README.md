@@ -14,6 +14,7 @@ Storefront and shop management system (orders, POS, inventory, delivery, finance
 | [docs/UI.md](docs/UI.md) | Brand palette from the logo, typography, minimalist e-commerce direction |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Fresh Debian 13 bootstrap, release layout, manual SSH deploy/rollback, Cloudflare Tunnel/Access, firewall/SSH, backups/restore/DR, systemd, troubleshooting |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Concise daily checks and emergency runbooks for the shop VM (`shoppinher-ops`) |
+| [docs/STRESS_TEST_PEAK_2026-12-22.md](docs/STRESS_TEST_PEAK_2026-12-22.md) | Peak-season production stress test, capacity expectations, risks and pre-peak recommendations |
 | [notes.txt](notes.txt) | Original business notes |
 
 > **Fresh start (2026-12-20):** the earlier Vercel + Supabase implementation (and a local-PostgreSQL rewrite) is archived on branch `archive/vercel-supabase-2026-12-20` / tag `archive-vercel-supabase-2026-12-20`. `main` starts from docs, a minimal Next.js scaffold and deployment tooling.
