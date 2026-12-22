@@ -202,6 +202,11 @@ begin
     raise exception 'D78 TEST: direct quote_pending -> quoted transition should be blocked';
   end if;
 
+  -- Draft recipe material edits are allowed before the quote is accepted.
+  delete from public.order_item_materials where order_item_id = v_item_id;
+  insert into public.order_item_materials (order_item_id, material_id, qty)
+  values (v_item_id, v_material, 2);
+
   -- 5. Send quote v1 requires priced lines, then sets delivery fee/expiry/snapshot/email.
   v_err := null;
   begin
