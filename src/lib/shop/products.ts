@@ -141,15 +141,18 @@ export async function loadVisibleProducts(
   return rows;
 }
 
-export async function loadFeaturedProducts(limit = 4): Promise<StoreProduct[]> {
+export async function loadFeaturedProducts(limit: number | null = null): Promise<StoreProduct[]> {
+  const params: unknown[] = [];
+  const limitClause = limit !== null && limit > 0 ? "limit $1" : "";
+  if (limitClause) params.push(limit);
   const { rows } = await query<StoreProduct>(
     `${PRODUCT_SELECT}
      where p.status = 'active' and p.is_visible_online and p.is_addon = false
        and p.is_featured_online = true and p.is_sold_out = false
        and c.is_visible_online and c.archived_at is null
      order by p.product_no, p.name
-     limit $1`,
-    [limit],
+     ${limitClause}`,
+    params,
   );
   return rows;
 }

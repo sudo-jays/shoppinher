@@ -38,7 +38,7 @@ export default async function HomePage({
   const [{ settings, profile }, categories, featured, allProducts, tags] = await Promise.all([
     readStorefrontContext(),
     loadVisibleCategories(),
-    loadFeaturedProducts(4),
+    loadFeaturedProducts(),
     loadVisibleProducts(),
     loadStoreTags(),
   ]);
@@ -272,11 +272,26 @@ export default async function HomePage({
               Products are being prepared. Message us on Facebook for custom orders.
             </div>
           ) : (
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
-              {featuredList.map((product) => (
-                <ProductCard key={product.id} product={product} canOrder={canOrder} />
-              ))}
-            </div>
+            <>
+              <div
+                aria-label="Featured products"
+                className="-mx-4 mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:thin] sm:mx-0 sm:gap-4 sm:px-0"
+              >
+                {featuredList.map((product) => (
+                  <div
+                    key={product.id}
+                    className="w-[72%] shrink-0 snap-start sm:w-[45%] lg:w-[calc((100%-3rem)/4)]"
+                  >
+                    <ProductCard product={product} canOrder={canOrder} />
+                  </div>
+                ))}
+              </div>
+              {featuredList.length > 4 ? (
+                <p className="mt-1 text-xs text-muted-foreground sm:hidden">
+                  Swipe the featured row to see more.
+                </p>
+              ) : null}
+            </>
           )}
         </div>
       </section>

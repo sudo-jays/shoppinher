@@ -218,7 +218,8 @@ export default async function AdminStorefrontPage({
                 No products yet. Add products in Catalog first.
               </p>
             ) : (
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="max-h-72 overflow-y-auto rounded-xl border border-border bg-muted/30 p-2">
+                <div className="grid gap-2 sm:grid-cols-2">
                 {productsResult.rows.map((product) => (
                   <label
                     key={product.id}
@@ -242,11 +243,13 @@ export default async function AdminStorefrontPage({
                     </span>
                   </label>
                 ))}
+                </div>
               </div>
             )}
             <p className="mt-3 text-xs text-muted-foreground">
-              Featured products appear on the home page when published. Sold-out or hidden products
-              will not show on the storefront.
+              Featured products appear on the home page when published and scroll horizontally when
+              there are more than fit. Sold-out or hidden products will not show on the storefront.
+              This checklist scrolls when the catalog grows.
             </p>
           </CardContent>
         </Card>

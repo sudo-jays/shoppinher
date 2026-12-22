@@ -69,6 +69,9 @@ export async function TagsPrint({
   if (orderId) {
     values.push(orderId);
     conditions.push(`o.id = $${values.length}`);
+    const accessibleBranchIds = staff.branches.filter((b) => b.isActive).map((b) => b.id);
+    values.push(accessibleBranchIds);
+    conditions.push(`o.branch_id = any($${values.length}::uuid[])`);
   } else {
     values.push(date);
     conditions.push(`o.fulfillment_date = $${values.length}::date`);
@@ -80,7 +83,9 @@ export async function TagsPrint({
     }
   }
   conditions.push(`o.status not in ('cancelled','expired')`);
-  conditions.push(`o.shelf_no is not null`);
+  // Bulk date printing still requires a shelf code to sort/identify tags;
+  // single-order printing repairs a missing shelf code below instead of 404ing.
+  if (!orderId) conditions.push(`o.shelf_no is not null`);
 
   const ordersResult = await query<TagOrder>(
     `select o.id, o.order_no, o.shelf_no, o.fulfillment_type,
@@ -97,6 +102,14 @@ export async function TagsPrint({
   );
   const orders = ordersResult.rows;
   if (orderId && orders.length === 0) notFound();
+  if (orderId && orders[0] && !orders[0].shelf_no) {
+    // Defensive repair for legacy/imported orders that bypassed the DB trigger.
+    const assigned = await query<{ shelf_no: string | null }>(
+      `select public.assign_shelf_code($1) as shelf_no`,
+      [orderId],
+    );
+    orders[0].shelf_no = assigned.rows[0]?.shelf_no ?? "—";
+  }
 
   const itemsResult = await query<TagItem>(
     `select order_id, product_name_snap, variant_name_snap, qty
