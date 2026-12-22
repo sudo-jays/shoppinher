@@ -172,6 +172,14 @@ export async function createOrderAction(
   if (!Number.isFinite(amountReceived) || amountReceived < 0) {
     return err("Enter a valid downpayment amount (0 or more).");
   }
+  if (saveAsQuote) {
+    const settingResult = await query<{ value: unknown }>(
+      `select value from settings where key = 'custom_orders_enabled'`,
+    );
+    if (settingResult.rows[0]?.value === false) {
+      return err("Custom order requests are currently disabled in Storefront settings.");
+    }
+  }
   if (saveAsQuote && roundMoney(amountReceived) > 0) {
     return err("Quotes are created without payments. Clear the downpayment amount to create a quote.");
   }

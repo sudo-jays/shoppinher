@@ -154,6 +154,22 @@ export default async function AdminStorefrontPage({
               />
               Require email OTP verification at checkout (recommended; needs SMTP configured)
             </label>
+            <label className="flex min-h-11 items-start gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                name="custom_orders_enabled"
+                defaultChecked={storefront.customOrdersEnabled}
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span>
+                <span className="font-medium">Enable custom order requests &amp; quotes</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  When off, the storefront Custom page/buttons, customize prompt, and staff
+                  “Save as custom quote” are hidden/blocked. Existing quotes can still be sent and
+                  answered so no order is stranded.
+                </span>
+              </span>
+            </label>
           </CardContent>
         </Card>
 

@@ -2,15 +2,26 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Check, MessageCircle, Minus, Plus, ShoppingBag, Sparkles, Truck } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  Info,
+  MessageCircle,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Sparkles,
+  Truck,
+  X,
+} from "lucide-react";
 
+import { CustomOrderWorkflow } from "@/components/shop/custom-order-workflow";
 import { useCart } from "@/components/shop/cart-provider";
 import { Badge } from "@/components/ui/badge";
 import { formatPeso, formatPriceRange } from "@/lib/domain/costing";
 import type {
   StoreAddonProduct,
-  StoreOptionGroup,
   StoreProduct,
   StoreProductImage,
   StoreVariant,
@@ -27,16 +38,16 @@ export function ProductDetailClient({
   images,
   variants,
   addons,
-  optionGroups,
   canOrder,
+  customOrdersEnabled,
   facebookUrl,
 }: {
   product: StoreProduct;
   images: StoreProductImage[];
   variants: StoreVariant[];
   addons: StoreAddonProduct[];
-  optionGroups: StoreOptionGroup[];
   canOrder: boolean;
+  customOrdersEnabled: boolean;
   facebookUrl: string;
 }) {
   const { addItem, openCart } = useCart();
@@ -44,8 +55,9 @@ export function ProductDetailClient({
   const [activeImage, setActiveImage] = useState(0);
   const [qty, setQty] = useState(1);
   const [selectedAddons, setSelectedAddons] = useState<Record<string, SelectedAddon>>({});
-  const [selectedOptions, setSelectedOptions] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState("");
+  const customizeDialogRef = useRef<HTMLDialogElement>(null);
+  const canCustomize = canOrder && customOrdersEnabled && product.is_customizable;
   const [error, setError] = useState<string | null>(null);
 
   const selectedVariant = variants.find((variant) => variant.id === selectedVariantId) ?? variants[0];
@@ -89,22 +101,6 @@ export function ProductDetailClient({
     });
   };
 
-  const toggleOption = (group: StoreOptionGroup, optionId: string) => {
-    setError(null);
-    setSelectedOptions((current) => {
-      const selected = current[group.id] ?? [];
-      if (group.input_type === "single") {
-        return { ...current, [group.id]: selected[0] === optionId ? [] : [optionId] };
-      }
-      return {
-        ...current,
-        [group.id]: selected.includes(optionId)
-          ? selected.filter((id) => id !== optionId)
-          : [...selected, optionId],
-      };
-    });
-  };
-
   const handleAdd = () => {
     setError(null);
     if (!selectedVariant) {
@@ -114,12 +110,6 @@ export function ProductDetailClient({
     if (product.is_sold_out) {
       setError("This product is sold out.");
       return;
-    }
-    for (const group of optionGroups) {
-      if (group.is_required && (selectedOptions[group.id]?.length ?? 0) === 0) {
-        setError(`Choose an option for ${group.name}.`);
-        return;
-      }
     }
     const addonLines = [];
     for (const addon of addons) {
@@ -135,13 +125,6 @@ export function ProductDetailClient({
         qty: selected.qty,
       });
     }
-    const optionLines = [];
-    for (const group of optionGroups) {
-      for (const optionId of selectedOptions[group.id] ?? []) {
-        const option = group.options.find((item) => item.id === optionId);
-        if (option) optionLines.push({ optionId: option.id, name: option.name });
-      }
-    }
     addItem({
       variantId: selectedVariant.id,
       productId: product.id,
@@ -153,7 +136,7 @@ export function ProductDetailClient({
       imagePath: gallery[0] ?? null,
       qty,
       addons: addonLines,
-      options: optionLines,
+      options: [],
       customizationNotes: notes.trim() || null,
     });
     openCart();
@@ -280,59 +263,82 @@ export function ProductDetailClient({
             </p>
           </div>
 
-          {product.is_customizable && canOrder ? (
-            <Link
-              href={`/customize?product=${encodeURIComponent(product.slug)}`}
-              className="mt-5 flex min-h-12 items-center justify-center gap-2 rounded-xl border border-primary bg-primary/5 px-4 text-sm font-semibold text-brand-plum-strong hover:bg-primary/10"
-            >
-              <Sparkles className="size-4" aria-hidden="true" />
-              Customize this design — request a quote
-            </Link>
-          ) : null}
-
-          {optionGroups.length > 0 ? (
-            <div className="mt-6 flex flex-col gap-4">
-              {optionGroups.map((group) => (
-                <fieldset key={group.id}>
-                  <legend className="text-sm font-semibold">
-                    {group.name}
-                    {group.is_required ? <span className="text-destructive"> *</span> : null}
-                    <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                      {group.input_type === "single" ? "Choose one" : "Choose any"}
-                    </span>
-                  </legend>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {group.options.map((option) => {
-                      const selected = (selectedOptions[group.id] ?? []).includes(option.id);
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          onClick={() => toggleOption(group, option.id)}
-                          aria-pressed={selected}
-                          className={cn(
-                            "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3 text-sm",
-                            selected
-                              ? "border-primary bg-primary/10 font-semibold text-brand-plum-strong"
-                              : "border-border bg-background hover:bg-secondary",
-                          )}
-                        >
-                          {option.swatch_hex ? (
-                            <span
-                              aria-hidden="true"
-                              className="size-4 rounded-full border border-black/10"
-                              style={{ backgroundColor: option.swatch_hex }}
-                            />
-                          ) : null}
-                          {option.name}
-                          {selected ? <Check className="size-3.5" aria-hidden="true" /> : null}
-                        </button>
-                      );
-                    })}
+          {canCustomize ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  customizeDialogRef.current?.showModal();
+                }}
+                className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary bg-primary/5 px-4 text-sm font-semibold text-brand-plum-strong hover:bg-primary/10"
+              >
+                <Sparkles className="size-4" aria-hidden="true" />
+                Customize this design — request a quote
+              </button>
+              <dialog
+                ref={customizeDialogRef}
+                aria-labelledby="customize-prompt-title"
+                className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/50"
+                onClick={(event) => {
+                  if (event.target === customizeDialogRef.current) {
+                    customizeDialogRef.current?.close();
+                  }
+                }}
+              >
+                <div className="flex flex-col gap-4 p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h2 id="customize-prompt-title" className="font-heading text-xl font-semibold">
+                        Customize this design
+                      </h2>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Custom arrangements are made to order and quoted by our team.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => customizeDialogRef.current?.close()}
+                      aria-label="Close customize prompt"
+                      className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
+                    >
+                      <X className="size-5" aria-hidden="true" />
+                    </button>
                   </div>
-                </fieldset>
-              ))}
-            </div>
+
+                  <div className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
+                    <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <p>
+                      <strong>Customizations may come with a different price.</strong> No price is
+                      shown and no payment is needed when you submit your request. Our staff will
+                      review it and send you a quote; your order is only confirmed after you accept
+                      the quote and pay at least the minimum downpayment.
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-semibold">How customized orders work</p>
+                    <CustomOrderWorkflow className="mt-2" />
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Link
+                      href={`/customize?product=${encodeURIComponent(product.slug)}`}
+                      className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary-hover"
+                    >
+                      Continue to customize
+                      <ArrowRight className="size-4" aria-hidden="true" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => customizeDialogRef.current?.close()}
+                      className="inline-flex min-h-12 items-center justify-center rounded-xl border border-border bg-background px-4 text-sm font-semibold hover:bg-secondary"
+                    >
+                      Not now
+                    </button>
+                  </div>
+                </div>
+              </dialog>
+            </>
           ) : null}
 
           {addons.length > 0 ? (

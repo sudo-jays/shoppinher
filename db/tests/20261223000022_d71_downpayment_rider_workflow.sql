@@ -120,7 +120,7 @@ begin
       v_order.status, v_order.confirmed_at, v_order.shelf_no;
   end if;
 
-  -- 3. Confirmation gate applies to all sources; override still allowed with reason.
+  -- 3. Confirmation gate applies to all sources and is now a hard guard (no override).
   insert into public.orders (
     order_no, branch_id, source, status, payment_status, fulfillment_type,
     fulfillment_date, slot_id, subtotal, discount_total, delivery_fee,
@@ -140,16 +140,30 @@ begin
     raise exception 'D71 TEST: unconfirmed new order bypassed min payment gate';
   exception when others then
     v_err := sqlerrm;
-    if v_err not ilike '%Minimum payment%' then
+    if v_err not ilike '%Minimum downpayment%' then
       raise exception 'D71 TEST: unexpected gate error: %', v_err;
     end if;
   end;
-  perform public.set_order_status(
-    v_order_id, 'confirmed', v_owner, true, true, false, 'staff verified cash in store', true
-  );
+  begin
+    perform public.set_order_status(
+      v_order_id, 'confirmed', v_owner, true, true, false, 'trying override below minimum', true
+    );
+    raise exception 'D71 TEST: override bypassed min payment hard guard';
+  exception when others then
+    v_err := sqlerrm;
+    if v_err not ilike '%Minimum downpayment%' then
+      raise exception 'D71 TEST: unexpected hard guard error: %', v_err;
+    end if;
+  end;
+  select * into v_order from public.orders where id = v_order_id;
+  if v_order.status <> 'awaiting_payment' then
+    raise exception 'D71 TEST: order should stay awaiting_payment without minimum (% )', v_order.status;
+  end if;
+  perform public.record_staff_payment(v_order_id, v_gcash, 'payment', 500, 'D71-MIN-OK', v_cashier);
   select * into v_order from public.orders where id = v_order_id;
   if v_order.status <> 'confirmed' or v_order.shelf_no is null then
-    raise exception 'D71 TEST: override confirmation did not work/shelf missing';
+    raise exception 'D71 TEST: min payment verification did not auto-confirm/shelf missing (% / %)',
+      v_order.status, v_order.shelf_no;
   end if;
 
   -- 4. Rider pickup / undo guards.

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, Plus, Trash2 } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageNotice, firstParam } from "@/components/page-notice";
@@ -28,7 +28,7 @@ export default async function CustomOptionsAdminPage({
 }) {
   await requireOwner();
   const params = await searchParams;
-  const [groupsResult, optionsResult, categoriesResult, materialsResult] = await Promise.all([
+  const [groupsResult, optionsResult, categoriesResult, materialsResult, customSettingResult] = await Promise.all([
     query<{
       id: string;
       name: string;
@@ -59,6 +59,7 @@ export default async function CustomOptionsAdminPage({
     query<{ id: string; name: string; stock_unit: string }>(
       `select id, name, stock_unit from materials where is_active order by lower(name)`,
     ),
+    query<{ value: unknown }>(`select value from settings where key = 'custom_orders_enabled'`),
   ]);
 
   const groups = groupsResult.rows;
@@ -70,6 +71,7 @@ export default async function CustomOptionsAdminPage({
   }
   const categories = categoriesResult.rows;
   const materials = materialsResult.rows;
+  const customOrdersEnabled = customSettingResult.rows[0]?.value !== false;
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -98,6 +100,17 @@ export default async function CustomOptionsAdminPage({
       </div>
 
       <PageNotice notice={firstParam(params.notice)} error={firstParam(params.error)} />
+
+      {!customOrdersEnabled ? (
+        <p className="rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+          Custom order requests are currently turned off in{" "}
+          <Link href="/admin/storefront" className="font-semibold underline underline-offset-4">
+            Storefront settings
+          </Link>
+          . Existing option groups are kept here and the storefront Custom page/buttons are hidden
+          until you enable the feature.
+        </p>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -188,17 +201,31 @@ export default async function CustomOptionsAdminPage({
         groups.map((group) => {
           const groupOptions = optionsByGroup.get(group.id) ?? [];
           return (
-            <Card key={group.id}>
-              <CardHeader>
-                <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
-                  <span>
+            <details
+              key={group.id}
+              className="group rounded-2xl border border-border bg-card shadow-sm"
+            >
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-4 sm:px-5">
+                <span className="min-w-0">
+                  <span className="block text-base font-semibold">
                     {group.name}{" "}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {group.input_type === "single" ? "Choose one" : "Choose any"} ·{" "}
-                      {group.is_required ? "Required" : "Optional"} ·{" "}
-                      {group.is_active ? "Active" : "Inactive"}
-                    </span>
+                    {!group.is_active ? (
+                      <span className="ml-1 text-xs font-medium text-destructive">Inactive</span>
+                    ) : null}
                   </span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {group.input_type === "single" ? "Choose one" : "Choose any"} ·{" "}
+                    {group.is_required ? "Required" : "Optional"} · {groupOptions.length} option
+                    {groupOptions.length === 1 ? "" : "s"} · click to expand/collapse
+                  </span>
+                </span>
+                <ChevronDown
+                  className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="flex flex-col gap-5 border-t border-border px-4 py-4 sm:px-5">
+                <div className="flex justify-end">
                   <form action={deleteOptionGroupAction}>
                     <input type="hidden" name="group_id" value={group.id} />
                     <button
@@ -209,9 +236,7 @@ export default async function CustomOptionsAdminPage({
                       Delete group
                     </button>
                   </form>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-5">
+                </div>
                 <form action={updateOptionGroupAction} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                   <input type="hidden" name="group_id" value={group.id} />
                   <label className="flex flex-col gap-1 text-xs font-semibold sm:col-span-2">
@@ -445,8 +470,8 @@ export default async function CustomOptionsAdminPage({
                     </div>
                   </form>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </details>
           );
         })
       )}

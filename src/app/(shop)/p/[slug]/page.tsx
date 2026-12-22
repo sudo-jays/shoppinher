@@ -77,8 +77,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
         images={detail.images}
         variants={detail.variants}
         addons={detail.addons}
-        optionGroups={detail.optionGroups}
         canOrder={settings.mode === "ordering"}
+        customOrdersEnabled={settings.customOrdersEnabled}
         facebookUrl={profile.facebookUrl}
       />
 

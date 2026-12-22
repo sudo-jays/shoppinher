@@ -101,7 +101,7 @@ export function gateBlockReason(context: StatusActionContext, to: OrderStatus): 
   if (to === "confirmed" && context.minPaymentRequired > 0) {
     const paid = context.amountPaid;
     if (paid < context.minPaymentRequired) {
-      return "Minimum payment has not been verified yet";
+      return `Minimum downpayment of ₱${context.minPaymentRequired.toFixed(2)} must be verified before confirming this order`;
     }
   }
   if (to === "out_for_delivery") {
@@ -153,12 +153,19 @@ export function availableStatusActions(context: StatusActionContext): StatusActi
       expired: "Expired",
     };
     const isPickupBalanceGuard = to === "completed" && context.status === "ready";
+    // Minimum downpayment is a hard guard (no override): the customer must
+    // have verified payments at least equal to the minimum before confirmation.
+    const isPaymentMinimumGuard = to === "confirmed" && Boolean(blocked);
     actions.push({
       to,
       label: label[to],
       variant: to === "cancelled" ? "destructive" : to === "completed" ? "default" : "outline",
       canOverride:
-        Boolean(blocked) && ownerOrCashier && to !== "cancelled" && !isPickupBalanceGuard,
+        Boolean(blocked) &&
+        ownerOrCashier &&
+        to !== "cancelled" &&
+        !isPickupBalanceGuard &&
+        !isPaymentMinimumGuard,
       ...(blocked ? { blockedBy: blocked } : {}),
     });
   }

@@ -19,6 +19,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
           announcement={settings.announcement}
           announcementActive={settings.announcementActive}
           peakMode={settings.peakMode}
+          customOrdersEnabled={settings.customOrdersEnabled}
         />
         <main className="flex-1">{children}</main>
         <StoreFooter profile={profile} />

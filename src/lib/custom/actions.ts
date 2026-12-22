@@ -63,6 +63,9 @@ export async function placeCustomRequestAction(
   if (!turnstile.ok) return { error: turnstile.error ?? "Human verification failed." };
 
   const settings = await readStorefrontSettings();
+  if (!settings.customOrdersEnabled) {
+    return { error: "Custom order requests are currently disabled." };
+  }
   if (settings.mode !== "ordering") {
     return { error: "Online custom requests are not available right now." };
   }

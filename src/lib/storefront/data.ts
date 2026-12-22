@@ -32,6 +32,7 @@ export interface StorefrontSettings {
   pickupEnabled: boolean;
   deliveryEnabled: boolean;
   requireEmailOtp: boolean;
+  customOrdersEnabled: boolean;
   peakMode: boolean;
   peakMinimalEmails: boolean;
   minDownpaymentAmount: number;
@@ -141,6 +142,7 @@ export function storefrontSettingsFromMap(settings: Map<string, unknown>): Store
     pickupEnabled: settingBool(settings, "storefront_pickup_enabled", true),
     deliveryEnabled: settingBool(settings, "storefront_delivery_enabled", true),
     requireEmailOtp: settingBool(settings, "require_email_otp", true),
+    customOrdersEnabled: settingBool(settings, "custom_orders_enabled", true),
     peakMode: settingBool(settings, "peak_mode", false),
     peakMinimalEmails: settingBool(settings, "peak_minimal_emails", true),
     minDownpaymentAmount: settingNumber(settings, "min_downpayment_amount", 500),

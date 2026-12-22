@@ -84,6 +84,7 @@ export function NewOrderForm({
   capacity,
   paymentMethods,
   minDownpaymentAmount,
+  customOrdersEnabled,
 }: {
   branchId: string;
   branchLabel: string;
@@ -94,6 +95,7 @@ export function NewOrderForm({
   capacity: CapacityRuleMap;
   paymentMethods: { id: string; code: string; name: string }[];
   minDownpaymentAmount: number;
+  customOrdersEnabled: boolean;
 }) {
   const initialVariant =
     variants.find((variant) => variant.id === initialVariantId) ?? variants[0];
@@ -140,6 +142,7 @@ export function NewOrderForm({
     null,
   );
   const [saveAsQuote, setSaveAsQuote] = useState(false);
+  const quoteEnabled = customOrdersEnabled && saveAsQuote;
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
@@ -480,11 +483,11 @@ export function NewOrderForm({
                       value={draft.deliveryFee}
                       onChange={(event) => setField("deliveryFee", event.target.value)}
                       placeholder="e.g. 150 (enter 0 for free delivery)"
-                      required={!saveAsQuote}
+                      required={!quoteEnabled}
                       className={FIELD}
                     />
                     <span className="text-[11px] text-muted-foreground">
-                      {saveAsQuote
+                      {quoteEnabled
                         ? "You can leave this blank and set the final customer delivery fee when sending the quote."
                         : "Required for delivery. Enter 0 only for free delivery. The rider fee is a shop cost and is set separately on the order."}
                     </span>
@@ -824,7 +827,7 @@ export function NewOrderForm({
                 <dt>Minimum downpayment</dt>
                 <dd className="font-semibold text-foreground">{formatPeso(minDownpayment)}</dd>
               </div>
-              {saveAsQuote ? (
+              {quoteEnabled ? (
                 <div className="rounded-xl border border-info/40 bg-info/10 p-3 text-xs text-info">
                   Custom quote: no payment will be recorded now. After creating, adjust items,
                   recipe, prices and delivery fee, then send the quote for customer approval.
@@ -890,6 +893,7 @@ export function NewOrderForm({
               )}
             </dl>
 
+            {customOrdersEnabled ? (
             <label className="mt-3 flex min-h-11 items-start gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm">
               <input
                 type="checkbox"
@@ -910,12 +914,13 @@ export function NewOrderForm({
                 </span>
               </span>
             </label>
+            ) : null}
 
             <Button type="submit" className="mt-4 min-h-12 w-full text-base" disabled={isPending}>
-              {isPending ? (saveAsQuote ? "Creating quote…" : "Creating order…") : saveAsQuote ? "Create quote" : "Create order"}
+              {isPending ? (quoteEnabled ? "Creating quote…" : "Creating order…") : quoteEnabled ? "Create quote" : "Create order"}
             </Button>
             <p className="mt-2 text-center text-xs text-muted-foreground">
-              {saveAsQuote
+              {quoteEnabled
                 ? "Quote will be saved as Quote pending — no payment required until the customer accepts."
                 : willConfirm
                   ? received > 0

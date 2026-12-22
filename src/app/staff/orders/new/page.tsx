@@ -24,7 +24,7 @@ export default async function NewOrderPage({
       ? params.variant
       : null;
 
-  const [variantsResult, slotsResult, todayResult, capacity, methodsResult, minDownpaymentResult] = await Promise.all([
+  const [variantsResult, slotsResult, todayResult, capacity, methodsResult, minDownpaymentResult, customOrdersSetting] = await Promise.all([
     query<{
       id: string;
       price: string;
@@ -57,6 +57,9 @@ export default async function NewOrderPage({
     query<{ value: unknown }>(
       `select value from settings where key = 'min_downpayment_amount'`,
     ),
+    query<{ value: unknown }>(
+      `select value from settings where key = 'custom_orders_enabled'`,
+    ),
   ]);
 
   const variants = variantsResult.rows.map((row) => ({
@@ -71,6 +74,7 @@ export default async function NewOrderPage({
   const rawMin = minDownpaymentResult.rows[0]?.value;
   const parsedMin = typeof rawMin === "number" ? rawMin : Number(rawMin ?? 500);
   const minDownpaymentAmount = Number.isFinite(parsedMin) && parsedMin >= 0 ? parsedMin : 500;
+  const customOrdersEnabled = customOrdersSetting.rows[0]?.value !== false;
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -108,6 +112,7 @@ export default async function NewOrderPage({
               capacity={capacity}
               paymentMethods={paymentMethods}
               minDownpaymentAmount={minDownpaymentAmount}
+              customOrdersEnabled={customOrdersEnabled}
             />
           )}
         </CardContent>

@@ -212,20 +212,11 @@ export interface StoreAddonProduct {
   variants: { id: string; name: string; price: string }[];
 }
 
-export interface StoreOptionGroup {
-  id: string;
-  name: string;
-  input_type: "single" | "multi";
-  is_required: boolean;
-  options: { id: string; name: string; swatch_hex: string | null }[];
-}
-
 export interface ProductDetailData {
   product: StoreProduct;
   images: StoreProductImage[];
   variants: StoreVariant[];
   addons: StoreAddonProduct[];
-  optionGroups: StoreOptionGroup[];
 }
 
 export async function loadProductDetail(slug: string): Promise<ProductDetailData | null> {
@@ -238,7 +229,7 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
   const product = rows[0];
   if (!product) return null;
 
-  const [imagesResult, variantsResult, addonsResult, addonVariantsResult, optionGroupsResult] =
+  const [imagesResult, variantsResult, addonsResult, addonVariantsResult] =
     await Promise.all([
       query<StoreProductImage>(
         `select id, path_full, alt, is_primary from product_images
@@ -269,25 +260,6 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
             and p.is_sold_out = false and v.is_active
           order by v.sort_order, v.variant_no`,
       ),
-      query<{
-        group_id: string;
-        group_name: string;
-        input_type: "single" | "multi";
-        is_required: boolean;
-        option_id: string | null;
-        option_name: string | null;
-        swatch_hex: string | null;
-      }>(
-        `select og.id as group_id, og.name as group_name, og.input_type, og.is_required,
-                o.id as option_id, o.name as option_name, o.swatch_hex
-           from option_groups og
-           left join options o on o.group_id = og.id and o.is_active
-          where og.is_active = true
-            and (og.applies_to_category_id is null
-                 or og.applies_to_category_id = (select category_id from products where id = $1))
-          order by og.sort_order, og.id, o.sort_order, o.name`,
-        [product.id],
-      ),
     ]);
 
   const variantsByProduct = new Map<string, { id: string; name: string; price: string }[]>();
@@ -306,31 +278,11 @@ export async function loadProductDetail(slug: string): Promise<ProductDetailData
     }))
     .filter((addon) => addon.variants.length > 0);
 
-  const groupMap = new Map<string, StoreOptionGroup>();
-  for (const row of optionGroupsResult.rows) {
-    let group = groupMap.get(row.group_id);
-    if (!group) {
-      group = {
-        id: row.group_id,
-        name: row.group_name,
-        input_type: row.input_type,
-        is_required: row.is_required,
-        options: [],
-      };
-      groupMap.set(row.group_id, group);
-    }
-    if (row.option_id && row.option_name) {
-      group.options.push({ id: row.option_id, name: row.option_name, swatch_hex: row.swatch_hex });
-    }
-  }
-  const optionGroups = Array.from(groupMap.values()).filter((group) => group.options.length > 0);
-
   return {
     product,
     images: imagesResult.rows,
     variants: variantsResult.rows,
     addons,
-    optionGroups,
   };
 }
 

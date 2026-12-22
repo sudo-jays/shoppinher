@@ -66,14 +66,18 @@ describe("status gates", () => {
     expect(gateBlockReason({ ...ctx, balance: 0 }, "completed")).toBeNull();
   });
 
-  it("enforces payment minimum on website confirmation", () => {
+  it("hard-guards the minimum downpayment before confirming (no override)", () => {
     const ctx: StatusActionContext = {
       ...base,
       status: "awaiting_payment",
       minPaymentRequired: 500,
       amountPaid: 200,
     };
-    expect(gateBlockReason(ctx, "confirmed")).toMatch(/Minimum payment/);
+    expect(gateBlockReason(ctx, "confirmed")).toMatch(/Minimum downpayment/);
+    const actions = availableStatusActions(ctx);
+    const confirm = actions.find((a) => a.to === "confirmed");
+    expect(confirm?.blockedBy).toMatch(/Minimum downpayment/);
+    expect(confirm?.canOverride).toBe(false);
     expect(gateBlockReason({ ...ctx, amountPaid: 500 }, "confirmed")).toBeNull();
   });
 

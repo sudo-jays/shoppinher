@@ -30,11 +30,13 @@ export function StoreHeader({
   announcement,
   announcementActive,
   peakMode,
+  customOrdersEnabled,
 }: {
   profile: StoreHeaderProfile;
   announcement: string;
   announcementActive: boolean;
   peakMode: boolean;
+  customOrdersEnabled: boolean;
 }) {
   const { count, openCart } = useCart();
   const pathname = usePathname();
@@ -43,6 +45,9 @@ export function StoreHeader({
     ? "Peak season: orders may need extra lead time and email updates are limited."
     : "";
   const showBanner = Boolean(bannerText || peakText);
+  const navLinks = customOrdersEnabled
+    ? NAV_LINKS
+    : NAV_LINKS.filter((link) => link.href !== "/customize");
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur">
@@ -74,7 +79,7 @@ export function StoreHeader({
         </Link>
 
         <nav aria-label="Storefront" className="ml-4 hidden items-center gap-1 md:flex">
-          {NAV_LINKS.map((link) => {
+          {navLinks.map((link) => {
             const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
             return (
               <Link
@@ -149,7 +154,7 @@ export function StoreHeader({
         aria-label="Storefront mobile"
         className="flex items-center gap-1 overflow-x-auto border-t border-border/70 px-4 py-1.5 md:hidden"
       >
-        {NAV_LINKS.map((link) => {
+        {navLinks.map((link) => {
           const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
           return (
             <Link

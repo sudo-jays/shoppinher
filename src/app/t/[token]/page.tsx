@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { connection } from "next/server";
 
 import { OrderPipeline } from "@/components/order/order-pipeline";
+import { CustomOrderWorkflow } from "@/components/shop/custom-order-workflow";
 import { OrderStatusBadge, PaymentStatusBadge } from "@/components/order/order-status-badge";
 import { TrackingCodePanel } from "@/components/tracking/tracking-code";
 import { TrackerPaymentForm } from "./tracker-payment-form";
@@ -205,6 +206,17 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
   const canAcceptPayment = canCustomerPayOrder(status) && balance > 0;
   const latestQuote = quoteResult.rows[0] ?? null;
   const referenceCount = Number(referenceResult.rows[0]?.count ?? 0);
+  const isCustomOrder =
+    isQuotePending || isQuoted || latestQuote?.status === "accepted" || Boolean(latestQuote);
+  const customWorkflowStep = isQuotePending
+    ? 2
+    : isQuoted
+      ? 3
+      : latestQuote?.status === "accepted"
+        ? status === "awaiting_payment"
+          ? 4
+          : 5
+        : undefined;
   const cashAvailable = Boolean(cashAvailableResult.rows[0]?.available);
   const optionsByItem = new Map<string, string[]>();
   for (const row of itemOptionsResult.rows) {
@@ -305,6 +317,14 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
             <p className="mt-3 text-xs text-muted-foreground">
               Reference photos attached: <strong>{referenceCount}</strong>
             </p>
+          ) : null}
+          {isCustomOrder ? (
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Custom order progress
+              </p>
+              <CustomOrderWorkflow currentStep={customWorkflowStep} />
+            </div>
           ) : null}
 
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-border pt-3 text-sm">

@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
   CircleAlert,
   Loader2,
   MapPin,
@@ -19,6 +20,7 @@ import {
 
 import { MapPinPicker } from "@/components/maps/map-pin-picker";
 import { TurnstileWidget } from "@/components/security/turnstile-widget";
+import { CustomOrderWorkflow } from "@/components/shop/custom-order-workflow";
 import {
   placeCustomRequestAction,
   type PlaceCustomQuoteState,
@@ -457,6 +459,14 @@ export function CustomizeClient({
         team first — no price is shown and no payment is needed now.
       </p>
 
+      <details className="group mt-4 rounded-2xl border border-border bg-card p-4 shadow-sm">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold">
+          How customized orders work
+          <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <CustomOrderWorkflow className="mt-3" />
+      </details>
+
       <ol className="mt-5 flex gap-2 overflow-x-auto pb-1 text-xs">
         {STEPS.map((label, index) => {
           const number = index + 1;
@@ -682,16 +692,30 @@ export function CustomizeClient({
             {applicableGroups.length > 0 ? (
               <div className="flex flex-col gap-4">
                 <h2 className="font-heading text-xl font-semibold">Customize your arrangement</h2>
-                {applicableGroups.map((group) => (
-                  <fieldset key={group.id}>
-                    <legend className="text-sm font-semibold">
-                      {group.name}
-                      {group.is_required ? <span className="text-destructive"> *</span> : null}
-                      <span className="ml-1.5 text-xs font-normal text-muted-foreground">
-                        {group.input_type === "single" ? "Choose one" : "Choose any"}
-                      </span>
-                    </legend>
-                    <div className="mt-2 flex flex-wrap gap-2">
+                {applicableGroups.map((group) => {
+                  const chosenCount = (selectedOptions[group.id] ?? []).length;
+                  return (
+                    <details
+                      key={group.id}
+                      className="group rounded-xl border border-border bg-background px-3 py-2"
+                    >
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1.5 text-sm">
+                        <span className="min-w-0">
+                          <span className="font-semibold">
+                            {group.name}
+                            {group.is_required ? <span className="text-destructive"> *</span> : null}
+                          </span>
+                          <span className="ml-1.5 text-xs text-muted-foreground">
+                            {group.input_type === "single" ? "Choose one" : "Choose any"}
+                            {chosenCount > 0 ? ` · ${chosenCount} selected` : ""}
+                          </span>
+                        </span>
+                        <ChevronDown
+                          className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+                          aria-hidden="true"
+                        />
+                      </summary>
+                      <div className="flex flex-wrap gap-2 border-t border-border/70 pb-2 pt-3">
                       {group.options.map((option) => {
                         const selected = (selectedOptions[group.id] ?? []).includes(option.id);
                         return (
@@ -719,9 +743,10 @@ export function CustomizeClient({
                           </button>
                         );
                       })}
-                    </div>
-                  </fieldset>
-                ))}
+                      </div>
+                    </details>
+                  );
+                })}
               </div>
             ) : (
               <p className="rounded-xl border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">

@@ -38,15 +38,22 @@ export default async function CustomizePage({
   if (settings.mode === "coming_soon") redirect("/");
 
   const live =
-    settings.mode === "ordering" && (settings.pickupEnabled || settings.deliveryEnabled);
+    settings.mode === "ordering" &&
+    settings.customOrdersEnabled &&
+    (settings.pickupEnabled || settings.deliveryEnabled);
 
   if (!live) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <h1 className="font-heading text-2xl font-semibold">Custom requests are not open yet</h1>
+        <h1 className="font-heading text-2xl font-semibold">
+          {settings.customOrdersEnabled
+            ? "Custom requests are not open yet"
+            : "Custom order requests are currently unavailable"}
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Custom designs are quoted by our team. Online ordering is not open yet — browse our
-          collection or message us on Facebook and we will help you with a custom request.
+          {settings.customOrdersEnabled
+            ? "Custom designs are quoted by our team. Online ordering is not open yet — browse our collection or message us on Facebook and we will help you with a custom request."
+            : "Our custom design request and quote feature is turned off right now. Browse our ready-made collection or message us on Facebook and our team will assist you."}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Link
