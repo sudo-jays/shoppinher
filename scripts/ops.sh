@@ -906,6 +906,7 @@ rollback_after_failed_deploy() { # <reason> <old_current> <old_previous> <pre_ba
     fi
   fi
   if [ -n "$old_current" ] && [ -d "$RELEASES_DIR/$old_current" ]; then
+    ensure_release_cache_dirs "$RELEASES_DIR/$old_current" || true
     switch_current_release "$old_current" || true
     if [ -n "$old_previous" ] && [ -d "$RELEASES_DIR/$old_previous" ]; then
       switch_previous_release "$old_previous" || true
@@ -1001,7 +1002,8 @@ cmd_deploy() {
       fi
       rm -f "$migrate_log"
       err "Migration failed; restarting previous release"
-      if [ -n "$old_current" ]; then
+      if [ -n "$old_current" ] && [ -d "$RELEASES_DIR/$old_current" ]; then
+        ensure_release_cache_dirs "$RELEASES_DIR/$old_current" || true
         start_app_service || true
       fi
       state_write deploy failed "$rel_id" "$commit" "$old_current" "$pre_backup" "migration failed; old release restarted"

@@ -1,6 +1,14 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  validatePassword,
+} from "./password-policy";
+
+export { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, validatePassword };
+
 const scrypt = promisify(scryptCallback) as (
   password: string | Buffer,
   salt: string | Buffer,
@@ -15,23 +23,6 @@ const SCRYPT_P = 1;
 const KEY_LENGTH = 64;
 const SALT_BYTES = 16;
 const MAX_MEM = 64 * 1024 * 1024;
-
-export const PASSWORD_MIN_LENGTH = 8;
-export const PASSWORD_MAX_LENGTH = 200;
-
-/** Returns an error message, or null when the password is acceptable. */
-export function validatePassword(password: string): string | null {
-  if (password.length < PASSWORD_MIN_LENGTH) {
-    return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
-  }
-  if (password.length > PASSWORD_MAX_LENGTH) {
-    return `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`;
-  }
-  if (password.trim().length === 0) {
-    return "Password cannot be only spaces.";
-  }
-  return null;
-}
 
 export async function hashPassword(password: string): Promise<string> {
   if (password.length === 0) {
