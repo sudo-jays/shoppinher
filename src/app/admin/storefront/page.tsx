@@ -361,6 +361,7 @@ export default async function AdminStorefrontPage({
             <code className="font-mono">{"{{order_no}}"}</code>,{" "}
             <code className="font-mono">{"{{amount_due}}"}</code>,{" "}
             <code className="font-mono">{"{{balance}}"}</code>,{" "}
+            <code className="font-mono">{"{{tracking_code}}"}</code>,{" "}
             <code className="font-mono">{"{{tracking_url}}"}</code>,{" "}
             <code className="font-mono">{"{{branch_name}}"}</code>,{" "}
             <code className="font-mono">{"{{shelf_no}}"}</code>,{" "}
