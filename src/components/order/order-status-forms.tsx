@@ -79,7 +79,7 @@ export function OrderStatusForms({
                     ? "min-h-12 rounded-xl border border-destructive/40 bg-destructive/5 px-4 text-base font-medium text-destructive"
                     : action.variant === "default"
                       ? "min-h-12 rounded-xl bg-primary px-4 text-base font-medium text-primary-foreground hover:bg-primary-hover"
-                      : "min-h-12 rounded-xl border border-border bg-background px-4 text-base font-medium hover:bg-muted"
+                      : "min-h-12 rounded-xl border border-border bg-background px-4 text-base font-medium hover:bg-secondary"
                 }
               >
                 {action.label}
@@ -107,7 +107,7 @@ export function OrderStatusForms({
                     ? "min-h-12 rounded-xl border border-destructive/40 bg-destructive/5 px-4 text-base font-medium text-destructive"
                     : action.variant === "default"
                       ? "min-h-12 rounded-xl bg-primary px-4 text-base font-medium text-primary-foreground hover:bg-primary-hover"
-                      : "min-h-12 rounded-xl border border-border bg-background px-4 text-base font-medium hover:bg-muted"
+                      : "min-h-12 rounded-xl border border-border bg-background px-4 text-base font-medium hover:bg-secondary"
                 }
               >
                 {override ? `Override & ${action.label}` : action.label}
@@ -142,7 +142,7 @@ export function OrderStatusForms({
                 type="button"
                 onClick={closeDialog}
                 aria-label="Close dialog"
-                className="flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                className="flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary"
               >
                 <X className="size-5" aria-hidden="true" />
               </button>
@@ -183,7 +183,7 @@ export function OrderStatusForms({
               <button
                 type="button"
                 onClick={closeDialog}
-                className="min-h-11 rounded-xl border border-border px-4 text-sm font-medium hover:bg-muted"
+                className="min-h-11 rounded-xl border border-border px-4 text-sm font-medium hover:bg-secondary"
               >
                 Go back
               </button>

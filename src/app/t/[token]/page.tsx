@@ -147,9 +147,11 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
         amount: string;
         status: string;
         kind: string;
+        reference_no: string | null;
+        paid_at: Date | string;
       }>(
         `select p.payment_no, pm.name as method_name, p.customer_method_label,
-                p.submitted_by_kind, p.amount, p.status, p.kind
+                p.submitted_by_kind, p.amount, p.status, p.kind, p.reference_no, p.paid_at
            from payments p join payment_methods pm on pm.id = p.method_id
           where p.order_id = $1 order by p.created_at`,
         [order.id],
@@ -227,6 +229,15 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
           : 5
         : undefined;
   const cashAvailable = Boolean(cashAvailableResult.rows[0]?.available);
+  const pendingPayments = paymentsResult.rows
+    .filter((payment) => payment.status === "submitted" && payment.kind === "payment")
+    .map((payment) => ({
+      paymentNo: payment.payment_no,
+      methodName: payment.method_name,
+      amount: Number(payment.amount),
+      referenceNo: payment.reference_no,
+      paidAt: new Date(payment.paid_at).toISOString(),
+    }));
   const optionsByItem = new Map<string, string[]>();
   for (const row of itemOptionsResult.rows) {
     const list = optionsByItem.get(row.order_item_id) ?? [];
@@ -524,6 +535,7 @@ export default async function TrackerPage({ params }: { params: Promise<{ token:
                     paymentIntent={order.payment_intent}
                     cashAvailable={cashAvailable}
                     requiresDownpaymentFirst={requiresDownpaymentFirst}
+                    pendingPayments={pendingPayments}
                   />
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
