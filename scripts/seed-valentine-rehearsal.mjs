@@ -54,6 +54,20 @@ if (!DATABASE_URL) {
 const MARKER = `VALENTINE_REHEARSAL_2027:${DATE}`;
 const SLOT_LETTERS = ["A", "B", "C", "D"];
 const ORDERS_PER_SLOT = 25;
+const BUYER_FIRST_NAMES = [
+  "Maria", "Juan", "Ana", "Jose", "Clara", "Miguel", "Rosa", "Paolo", "Liza", "Rafael",
+  "Grace", "Daniel", "Elena", "Marco", "Teresa", "Carlo", "Nina", "Luis", "Sofia", "Ben",
+];
+const BUYER_LAST_NAMES = [
+  "Santos", "Reyes", "Cruz", "Garcia", "Mendoza", "Torres", "Ramos", "Flores", "Villanueva", "Dela Cruz",
+];
+const RECIPIENT_FIRST_NAMES = [
+  "Andrea", "Mark", "Bea", "Kevin", "Joy", "Allan", "Mika", "Ryan", "Cathy", "Jerome",
+  "Ally", "Nico", "Pat", "Sam", "Trina", "Leo", "Ivy", "Dale", "Faye", "Gio",
+];
+const RECIPIENT_LAST_NAMES = [
+  "Lopez", "Gonzales", "Perez", "Bautista", "Aquino", "Castillo", "Rivera", "Domingo", "Mercado", "Salazar",
+];
 const PER_BATCH_PATTERN = {
   pickupCompleted: [0, 9],
   pickupReady: [9, 11],
@@ -928,10 +942,17 @@ async function seedOrder({
   const addon = seq % 3 === 0 ? catalog.addons[seq % catalog.addons.length] : null;
   const qty = seq % 7 === 0 ? 2 : 1;
   const deliveryFee = isDelivery ? [80, 100, 120, 150][seq % 4] : 0;
-  const buyerName = `Rehearsal Buyer ${pad(seq, 3)}`;
+  const nameIndex = seq - 1;
+  const buyerName = `${BUYER_FIRST_NAMES[nameIndex % BUYER_FIRST_NAMES.length]} ${
+    BUYER_LAST_NAMES[Math.floor(nameIndex / BUYER_FIRST_NAMES.length) % BUYER_LAST_NAMES.length]
+  }`;
   const buyerMobile = mobileFor(seq);
   const buyerEmail = `rehearsal.${pad(seq, 3)}@example.test`;
-  const recipientName = isDelivery ? `Rehearsal Recipient ${pad(seq, 3)}` : null;
+  const recipientName = isDelivery
+    ? `${RECIPIENT_FIRST_NAMES[nameIndex % RECIPIENT_FIRST_NAMES.length]} ${
+        RECIPIENT_LAST_NAMES[Math.floor(nameIndex / RECIPIENT_FIRST_NAMES.length) % RECIPIENT_LAST_NAMES.length]
+      }`
+    : null;
   const recipientMobile = isDelivery ? mobileFor(seq, "0919") : null;
   const address = isDelivery
     ? {
