@@ -783,8 +783,10 @@ build_release() { # <commit> <release_id>
     return 1
   fi
   export_env_file "$APP_ENV"
-  log "==> Installing dependencies (npm ci)"
-  if ! (cd "$dir" && NODE_ENV=production npm ci --no-audit --no-fund); then
+  log "==> Installing dependencies (npm ci --include=dev)"
+  # Build-time tooling (Next/Tailwind/TypeScript) lives in devDependencies; never
+  # let NODE_ENV=production make npm ci omit it (the runtime still runs with NODE_ENV=production).
+  if ! (cd "$dir" && npm ci --include=dev --no-audit --no-fund); then
     rm -rf "$dir"
     err "npm ci failed"
     return 1
