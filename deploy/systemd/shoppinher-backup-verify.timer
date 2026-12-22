@@ -1,0 +1,10 @@
+[Unit]
+Description=Verify the latest Shoppinher backup daily (04:00 Asia/Manila)
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Manila
+Persistent=true
+Unit=shoppinher-backup-verify.service
+
+[Install]
+WantedBy=timers.target

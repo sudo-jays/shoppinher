@@ -12,11 +12,11 @@
  */
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import path from "node:path";
-import nextEnv from "@next/env";
 import pg from "pg";
 
-const silent = { error() {}, warn() {}, info() {} };
-nextEnv.loadEnvConfig(process.cwd(), true, silent);
+import { loadAppEnv } from "./load-env.mjs";
+
+loadAppEnv({ silent: true, dev: true });
 
 const PUBLISH = process.argv.includes("--publish");
 const DATABASE_URL = process.env.DATABASE_URL;

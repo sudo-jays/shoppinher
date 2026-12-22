@@ -17,4 +17,8 @@ ingress:
     service: http://127.0.0.1:80
   - hostname: tracker.shoppinher.app
     service: http://127.0.0.1:80
+  # Recommended remote admin/SSH path: Cloudflare Access protects ssh.shoppinher.app
+  # and the tunnel forwards to local sshd (loopback). No public port 22 is opened.
+  - hostname: ssh.shoppinher.app
+    service: ssh://127.0.0.1:22
   - service: http_status:404

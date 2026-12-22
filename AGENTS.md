@@ -29,7 +29,8 @@ This file is the **canonical instruction file** for every AI session (any agent/
 | **[docs/MVP.md](docs/MVP.md)** | What is in the minimum MVP and what to ignore until later | When MVP scope changes |
 | **[docs/STACK.md](docs/STACK.md)** | Frameworks/libraries, installed vs planned, **no Auth.js** | When adding/changing a library |
 | **[docs/UI.md](docs/UI.md)** | Brand palette from the logo, typography, UI patterns | When visual conventions change |
-| **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** | Linux VM, Nginx, Cloudflare Tunnel, systemd, backups, restore | When infrastructure changes |
+| **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** | Fresh Debian 13 bootstrap, release layout, manual SSH deploy/rollback, Cloudflare Tunnel/Access, firewall/SSH, backups/restore/DR, systemd, troubleshooting | When infrastructure changes |
+| **[docs/OPERATIONS.md](docs/OPERATIONS.md)** | Daily checks and emergency commands (`shoppinher-ops status/doctor/deploy/rollback/backup/restore/update/logs`) | When operator behavior or commands change |
 | **[README.md](README.md)** | Local setup, commands, repo layout | When setup/commands change |
 
 **Fresh start:** `main` was reset on 2026-12-20. The previous Vercel/Supabase implementation and its local-PostgreSQL rewrite are archived on branch/tag `archive/vercel-supabase-2026-12-20`. Build from `docs/DESIGN.md` (order in §16.2); consult the archive only for reference. Never restore Supabase, Vercel, Docker, ORM or hosted-platform assumptions.
@@ -54,7 +55,7 @@ This file is the **canonical instruction file** for every AI session (any agent/
 - **Auth:** **app-owned staff auth, NOT Auth.js/NextAuth** — email/password with Node `scrypt`, opaque `shx_session` cookie stored hashed in `staff_sessions`, single-use invite tokens, no public signup, no OAuth, customers never log in. Implemented in `src/lib/auth/*`.
 - **Database:** local PostgreSQL (Linux VM in production; direct server-side `pg` connection, no ORM). Migrations in `db/migrations/` applied with `npm run db:migrate`.
 - **Validation:** Zod v4. **Tests:** Vitest (`npm test`).
-- **Hosting:** single Linux VM — PostgreSQL (`localhost:5432`), Next.js (`127.0.0.1:3000`), Nginx (`127.0.0.1:80`), Cloudflare Tunnel (`cloudflared`) for `https://shoppinher.app`. No Supabase, Vercel, Docker, or hosted DB CLI. Deploy/backup via `scripts/deploy.sh` / `scripts/backup.sh` + systemd; runbook in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- **Hosting:** single Linux VM — PostgreSQL (`localhost:5432`), Next.js (`127.0.0.1:3000`), Nginx (`127.0.0.1:80`), Cloudflare Tunnel (`cloudflared`) for `https://shoppinher.app` plus `rider.`/`tracker.`/`ssh.`. No Supabase, Vercel, Docker, or hosted DB CLI. Canonical ops CLI is root-owned `/usr/local/bin/shoppinher-ops` from `scripts/ops.sh`: **manual SSH deploy** (`sudo shoppinher-ops deploy`), `rollback`, `backup`, `restore`, `restore-test`, `status`, `doctor`, `update`, `logs`, idempotent `bootstrap`. Release layout `/opt/shoppinher/releases/<id>` + `current`/`previous` symlinks; secrets `/etc/shoppinher/app.env` (600), non-secret ops `/etc/shoppinher/ops.env`; data `/var/lib/shoppinher/files`, backups `/var/backups/shoppinher` (12-hour timer, 7 days / 14 files). No auto-deploy timer. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) and [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Conventions
 
@@ -68,7 +69,7 @@ This file is the **canonical instruction file** for every AI session (any agent/
 - **Local PostgreSQL only.** Keep PostgreSQL bound to `localhost` on the VM and the app behind Nginx + Cloudflare Tunnel.
 - **Files:** uploads live under `FILES_DIR` (default `/var/lib/shoppinher/files`), never in public directories; serve them only through authenticated server/route handlers.
 - **Corporate assets:** logo lives at `public/brand/shoppinher-logo.jpg` (source in ignored `References/`). Business/sales reference files in `References/` stay out of git.
-- **Scheduled jobs:** systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints (secret header) or `psql`. No `pg_cron`/`pg_net`.
+- **Scheduled jobs:** systemd timers in `deploy/systemd/` calling `shoppinher-ops` (12-hour backups, daily backup restore-test, optional weekly OS update) or secured `/api/cron/*` endpoints (secret header) / `psql`. No `pg_cron`/`pg_net`, no auto-deploy timer.
 - **Codes** (`SH-…`, `PU-…`, SKUs) are issued only by the SQL `next_code()` / `next_counter()` functions; `src/lib/domain/codes.ts` formats and parses them.
 - **Dates:** business dates use `Asia/Manila`. Money is `numeric(12,2)` PHP.
 - **Staff mobile screens:** big tap targets (≥ 48 px), one primary action per screen, cards not tables, plain short labels.
@@ -80,10 +81,11 @@ This file is the **canonical instruction file** for every AI session (any agent/
 - `npm run dev` · `npm run lint` · `npm run typecheck` · `npm test` · `npm run build` · `npm run start`
 - `npm run db:migrate` (apply pending `db/migrations/` SQL files against `DATABASE_URL`)
 - `npm run rehearsal:valentine -- --confirm [--rollback]` (VALENTINE'S REHEARSAL: 200-order scratch-DB workflow check; **never against live data** — see DEPLOYMENT.md rehearsal section)
-- `bash scripts/deploy.sh` (VM: pull → `npm ci` → migrate → build → restart → health check; `--no-pull`, `--no-migrate`)
-- `sudo bash scripts/provision.sh` (fresh Debian VM: install/configure packages, Node, cloudflared, app user, PostgreSQL, Nginx, systemd, first deploy + backup test; `--no-deploy`, `--no-backup`, `--lan` for temporary local-network Nginx)
-- `sudo bash scripts/cloudflare-tunnel.sh` (VM: render `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml` using `CLOUDFLARE_TUNNEL_ID` in `.env.local`, install/enable cloudflared; idempotent)
-- `bash scripts/backup.sh` (VM: `pg_dump` + retention + optional GPG/rclone)
+- `npm run test:ops` (shell harness for `scripts/ops.sh`: config parsing, locking, backup atomicity/retention, release switch/rollback, deploy dry-run; also runs in CI)
+- `sudo bash scripts/bootstrap.sh` (fresh Debian 13 entrypoint: installs git/curl/ca-certificates, clones/updates `/opt/shoppinher/repo`, runs `ops.sh bootstrap`; `--no-deploy`, `--no-backup`, `--lan`, `--dry-run`)
+- `sudo shoppinher-ops deploy [--no-pull] [--no-migrate] [--dry-run]` (manual SSH deploy: lock → pre-deploy DB backup → build separate release → migrate → atomic `current` switch → health incl. DB → automatic rollback on failure; wrappers `scripts/deploy.sh`/`scripts/provision.sh`/`scripts/backup.sh` remain thin)
+- `sudo shoppinher-ops rollback [--to <release>] [--restore-db --confirm]` · `backup` · `backups list` · `restore <file> --confirm` · `restore-test` · `status` · `doctor` · `update` · `logs`
+- `sudo bash scripts/cloudflare-tunnel.sh --tunnel-id <UUID> --credentials <path>` (thin wrapper: configure/refresh Cloudflare Tunnel including `ssh.shoppinher.app` → `ssh://127.0.0.1:22`; idempotent)
 
 ## Root files — what's tracked vs generated
 

@@ -7,18 +7,35 @@ After=network.target postgresql.service
 Type=simple
 User=shoppinher
 Group=shoppinher
-WorkingDirectory=/opt/shoppinher
+WorkingDirectory=/opt/shoppinher/current
 Environment=NODE_ENV=production
-EnvironmentFile=/opt/shoppinher/.env.local
-ExecStart=/usr/bin/env npm run start -- --hostname 127.0.0.1 --port 3000
+EnvironmentFile=/etc/shoppinher/app.env
+EnvironmentFile=-/opt/shoppinher/current/release.env
+ExecStart=/usr/bin/node /opt/shoppinher/current/node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000
 Restart=always
 RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
 
-# Basic hardening
+# Hardening: the runtime user can only write uploads/cache, never code or ops scripts.
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
-ReadWritePaths=/var/lib/shoppinher /var/backups/shoppinher
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictNamespaces=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
+ReadWritePaths=/var/lib/shoppinher /opt/shoppinher/current/.next/cache
 
 [Install]
 WantedBy=multi-user.target

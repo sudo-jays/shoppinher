@@ -1,0 +1,10 @@
+[Unit]
+Description=Optional weekly Shoppinher OS package update (Sunday 05:00 Asia/Manila)
+
+[Timer]
+OnCalendar=Sun *-*-* 05:00:00 Asia/Manila
+Persistent=true
+Unit=shoppinher-update.service
+
+[Install]
+WantedBy=timers.target

@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "db:migrate": "node scripts/db-migrate.mjs",
     "seed:demo": "node scripts/seed-demo-storefront.mjs",
-    "rehearsal:valentine": "node scripts/seed-valentine-rehearsal.mjs"
+    "rehearsal:valentine": "node scripts/seed-valentine-rehearsal.mjs",
+    "test:ops": "bash scripts/tests/ops_test.sh"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

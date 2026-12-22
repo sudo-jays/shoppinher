@@ -4,10 +4,11 @@
 // If password is omitted a temporary random password is generated and printed once.
 import { randomBytes, scrypt as scryptCallback } from "node:crypto";
 import { promisify } from "node:util";
-import nextEnv from "@next/env";
 import { Client } from "pg";
 
-nextEnv.loadEnvConfig(process.cwd());
+import { loadAppEnv } from "./load-env.mjs";
+
+loadAppEnv();
 
 const scrypt = promisify(scryptCallback);
 

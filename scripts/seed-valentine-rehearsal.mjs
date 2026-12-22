@@ -22,11 +22,11 @@
  *
  * Environment: DATABASE_URL (loaded from .env.local when absent).
  */
-import nextEnv from "@next/env";
 import pg from "pg";
 
-const silent = { error() {}, warn() {}, info() {} };
-nextEnv.loadEnvConfig(process.cwd(), true, silent);
+import { loadAppEnv } from "./load-env.mjs";
+
+loadAppEnv({ silent: true, dev: true });
 
 const args = process.argv.slice(2);
 const CONFIRM = args.includes("--confirm");

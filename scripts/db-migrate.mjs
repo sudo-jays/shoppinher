@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import nextEnv from "@next/env";
 import { Pool } from "pg";
 
-nextEnv.loadEnvConfig(process.cwd());
+import { loadAppEnv } from "./load-env.mjs";
+
+loadAppEnv();
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {

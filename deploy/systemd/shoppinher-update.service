@@ -1,0 +1,19 @@
+[Unit]
+Description=Shoppinher weekly OS package update (optional)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=-/etc/shoppinher/ops.env
+ExecStart=/usr/local/bin/shoppinher-ops update
+Nice=10
+TimeoutStartSec=1h
+
+# apt/dpkg need broad write access; keep light hardening only.
+PrivateTmp=true
+ProtectHome=true
+ProtectControlGroups=true
+ProtectKernelTunables=true

@@ -1,5 +1,5 @@
 [Unit]
-Description=Shoppinher expired OTP/rate-limit cleanup
+Description=Shoppinher cleanup-otps cron job
 Wants=postgresql.service
 After=network.target postgresql.service shoppinher.service
 
@@ -8,5 +8,19 @@ Type=oneshot
 User=shoppinher
 Group=shoppinher
 WorkingDirectory=/opt/shoppinher
-EnvironmentFile=/opt/shoppinher/.env.local
+EnvironmentFile=/etc/shoppinher/app.env
 ExecStart=/bin/sh -c 'curl -fsS --max-time 60 -X POST -H "x-cron-secret: $CRON_SECRET" http://127.0.0.1:3000/api/cron/cleanup-otps'
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+UMask=0077

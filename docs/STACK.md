@@ -16,8 +16,8 @@
 | Validation? | **Zod v4** — shared schemas; Server Actions validate every input · ✅ 🔒 |
 | Tests? | **Vitest** (unit/domain) · ✅ ; **Playwright** for critical flows · 🟡 |
 | Email? | **Nodemailer + Gmail SMTP App Password** (outbox + retry; fallback account later; installed; SMTP credentials still required on the VM) · ✅ |
-| Hosting? | **Single Linux VM**: PostgreSQL + Nginx + `next start` under systemd, published at `shoppinher.app` via **Cloudflare Tunnel**; no Docker/Supabase/Vercel (Docker evaluated 2026-12-20 — see [DEPLOYMENT.md §14](DEPLOYMENT.md#14-docker-evaluation-2026-12-20)) · ✅ tooling |
-| Deployment? | `bash scripts/deploy.sh`; backups `bash scripts/backup.sh` + systemd timer; see [DEPLOYMENT.md](DEPLOYMENT.md) · ✅ |
+| Hosting? | **Single Linux VM**: PostgreSQL + Nginx + `next start` under systemd, published at `shoppinher.app` via **Cloudflare Tunnel** (also `rider.`/`tracker.`/`ssh.` hosts); no Docker/Supabase/Vercel (Docker evaluated 2026-12-20 — see [DEPLOYMENT.md §14](DEPLOYMENT.md#14-docker-evaluation-2026-12-20)) · ✅ tooling |
+| Deployment? | Canonical root-owned CLI `/usr/local/bin/shoppinher-ops` (`scripts/ops.sh`): **manual SSH deploy** with lock, pre-deploy backup, separate releases `/opt/shoppinher/releases/<id>` + atomic `current`/`previous` symlinks, health/DB check, automatic rollback; `rollback`, `backup`, `restore-test`, `status`, `doctor`, `update`, `logs`, idempotent `bootstrap`. Fresh entrypoint `scripts/bootstrap.sh`. 12-hour backups (7 days/14 files) + daily scratch restore-test timer; no auto-deploy timer. Native UFW/cloudflared/Cloudflare Access SSH. See [DEPLOYMENT.md](DEPLOYMENT.md) and [OPERATIONS.md](OPERATIONS.md) · ✅ |
 | CI? | GitHub Actions: `npm ci`, lint, typecheck, test, build · ✅ |
 
 ## Full stack table
@@ -45,10 +45,10 @@
 | Charts / export | Recharts, `exceljs` | 🟡 | Phase 1B/4 reports. |
 | Bot protection | Cloudflare Turnstile (free) + DB rate limits | ✅ (rate limits) / optional Turnstile | `rate_limits` + `hit_rate_limit()` always protect OTP, lookups, tracker and payment submissions; Turnstile widget/siteverify activates only when `NEXT_PUBLIC_TURNSTILE_SITE_KEY` + `TURNSTILE_SECRET_KEY` are configured (D-69). |
 | Errors | Sentry free tier | 🟡 | Later; env placeholder in `.env.example`. |
-| Scheduled jobs | systemd timers in `deploy/systemd/` calling secured `/api/cron/*` endpoints or `psql` | ✅ (backup) 🟡 (cron) 🔒 | No `pg_cron`/`pg_net`. |
+| Scheduled jobs | systemd timers in `deploy/systemd/` calling `shoppinher-ops` (12-hour backup, daily restore-test, optional weekly OS update) or secured `/api/cron/*` endpoints / `psql` | ✅ 🔒 | No `pg_cron`/`pg_net`, no auto-deploy timer. |
 | Testing | Vitest (domain logic, unit) + Playwright (critical flows) | Vitest ✅, Playwright 🟡 | Domain functions in `src/lib/domain/*` must have Vitest tests. |
 | CI | GitHub Actions (`.github/workflows/ci.yml`) | ✅ | lint → typecheck → test → build. |
-| Hosting/deploy | Linux VM, systemd, Nginx, Cloudflare Tunnel, `scripts/deploy.sh` | ✅ tooling 🔒 | See [DEPLOYMENT.md](DEPLOYMENT.md). |
+| Hosting/deploy | Linux VM, systemd, Nginx, Cloudflare Tunnel, `scripts/ops.sh` → `/usr/local/bin/shoppinher-ops` (manual deploy/rollback/backup/bootstrap) + thin wrappers | ✅ tooling 🔒 | See [DEPLOYMENT.md](DEPLOYMENT.md) and [OPERATIONS.md](OPERATIONS.md). |
 
 ## Auth decision (explicit)
 
@@ -77,4 +77,4 @@
 3. If the choice changes the design (new framework/category), update [DESIGN.md](DESIGN.md) Decision Log + Change Log and this file in the same change.
 4. Update this table (installed vs planned) when a 🟡 dependency gets installed.
 
-Last updated: 2026-12-24 (D-72: no new libraries; Valentine's rehearsal script + batch order-form printing/print center).
+Last updated: 2026-12-24 (D-74: no new libraries; deployment/operations overhaul — single `shoppinher-ops` CLI, release layout/rollback, 12-hour verified backups, UFW/SSH/Access hardening, operator manuals; health endpoint DB check).
