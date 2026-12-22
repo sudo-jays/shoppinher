@@ -42,9 +42,9 @@ Target dates from DESIGN §15: Phase 1 live and rehearsed by **Feb 7, 2027**; on
 
 ## Post-MVP (do not start early)
 - **Phase 2:** online ordering checkout, email OTP, payment proof upload, map pin, tracker, find-my-orders, email outbox, expiry jobs (FR-WEB-02..05/07, FR-TRK-*, FR-EML-*, FR-PAY-07/08, FR-DLV-11). *Exception: `catalog_only` storefront is in MVP-2.* **Status: implemented 2026-12-23 (D-69)** — storefront pages/cart/checkout/OTP/map pin/tracker host + short tokens/find-my-orders/email outbox/expiry crons/admin storefront/demo seed; live email OTP/outbox sending still requires owner SMTP credentials, and `tracker.shoppinher.app` requires its Cloudflare DNS route.
-- **Phase 3:** custom orders & quotes (FR-CUS-*). **Status: implemented 2026-12-25 (D-78)** — `/customize` builder (premade "Customize this" or Build your own size tier), owner option groups at `/admin/storefront/options`, quote_pending intake with reference photos/no prices, staff versioned quote editor + quote_sent email, tracker Accept / Request changes / Decline, accepted-quote line/recipe lock, payment/delivery-fee/payment-stage guardrails, quote expiry timer, FB save-as-quote flow; SQL + Vitest + production deploy verification.
-- **Phase 4:** recurring costs, money accounts, full P&L, analytics, stock counts, valuation, statements (FR-FIN-07/08, FR-RPT-04..07, FR-INV-12/13, FR-CAT-10, FR-DLV-10).
-- **Phase 5:** payment gateway (Maya/PayMongo), SMS, discount codes, PWA.
+- **Phase 3:** custom orders & quotes (FR-CUS-*). **Status: implemented 2026-12-25 (D-78)** — `/customize` builder (premade "Customize this" or Build your own size tier), owner option groups at `/admin/storefront/options`, quote_pending intake with reference photos/no prices, staff versioned quote editor + quote_sent email, tracker Accept / Request changes / Decline, accepted-quote line/recipe lock, payment/delivery-fee/payment-stage guardrails, quote expiry timer, FB save-as-quote flow; SQL + Vitest + production deploy verification. Follow-up UX/config/payment hardening (D-80..D-83) deployed and live-verified: feature toggle `custom_orders_enabled`, collapsible option groups, customize prompt + visual workflow, hard minimum-downpayment confirmation guard, tracker submitted-payment collapse/reopen, quick-view customer insights/theme buttons, context-aware BackButton.
+- **Phase 4 (next implementation phase):** recurring costs, money accounts, full P&L, analytics, stock counts, valuation, statements (FR-FIN-07/08, FR-RPT-04..07, FR-INV-12/13, FR-CAT-10, FR-DLV-10).
+- **Phase 5:** payment gateway — **parked** (PayMongo Hosted Checkout API feasibility documented in DESIGN §7.16 / FR-PAY-11; no dependency/keys/migration installed, manual QR + staff verification remains active), SMS, discount codes, PWA.
 
 ## Explicitly out of scope for the MVP
 - Customer accounts/passwords, loyalty points (customers use tracking links + OTP, Phase 2)
@@ -60,4 +60,4 @@ Target dates from DESIGN §15: Phase 1 live and rehearsed by **Feb 7, 2027**; on
 3. Read the FR IDs and tables in DESIGN for that module only.
 4. Follow [AGENTS.md](../AGENTS.md) workflow and Definition of Done; update the handoff when finished.
 
-Last updated: 2026-12-25 (D-78 Phase 3 custom orders & quotes).
+Last updated: 2026-12-22 (D-83/D-84: Phase 3 verified; PayMongo Hosted Checkout documented & parked; Phase 4 next).

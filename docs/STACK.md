@@ -18,6 +18,7 @@
 | Email? | **Nodemailer + Gmail SMTP App Password** (outbox + retry; fallback account later; installed; SMTP credentials still required on the VM) · ✅ |
 | Hosting? | **Single Linux VM**: PostgreSQL + Nginx + `next start` under systemd, published at `shoppinher.app` via **Cloudflare Tunnel** (also `rider.`/`tracker.`/`ssh.` hosts); no Docker/Supabase/Vercel (Docker evaluated 2026-12-20 — see [DEPLOYMENT.md §14](DEPLOYMENT.md#14-docker-evaluation-2026-12-20)) · ✅ tooling |
 | Deployment? | Canonical root-owned CLI `/usr/local/bin/shoppinher-ops` (`scripts/ops.sh`): **manual SSH deploy** with lock, pre-deploy backup, separate releases `/opt/shoppinher/releases/<id>` + atomic `current`/`previous` symlinks, health/DB check, automatic rollback; `rollback`, `backup`, `restore-test`, `status`, `doctor`, `update`, `logs`, idempotent `bootstrap`. Fresh entrypoint `scripts/bootstrap.sh`. 12-hour backups (7 days/14 files) + daily scratch restore-test timer; no auto-deploy timer. Native UFW/cloudflared/Cloudflare Access SSH. See [DEPLOYMENT.md](DEPLOYMENT.md) and [OPERATIONS.md](OPERATIONS.md) · ✅ |
+| Online payment gateway? | **Parked — PayMongo Hosted Checkout API (REST via server-side fetch; no SDK installed)**; manual QR + staff verification remains active. See DESIGN §7.16 (D-84). · 🟡 parked |
 | CI? | GitHub Actions: `npm ci`, lint, typecheck, test, build · ✅ |
 
 ## Full stack table
@@ -48,6 +49,7 @@
 | Scheduled jobs | systemd timers in `deploy/systemd/` calling `shoppinher-ops` (12-hour backup, daily restore-test, optional weekly OS update) or secured `/api/cron/*` endpoints / `psql` | ✅ 🔒 | No `pg_cron`/`pg_net`, no auto-deploy timer. |
 | Testing | Vitest (domain logic, unit) + Playwright (critical flows) | Vitest ✅, Playwright 🟡 | Domain functions in `src/lib/domain/*` must have Vitest tests. |
 | CI | GitHub Actions (`.github/workflows/ci.yml`) | ✅ | lint → typecheck → test → build. |
+| Payment gateway | **Parked/future — PayMongo Hosted Checkout API** | 🟡 parked | Not installed and no env keys/migrations/routes yet. If unparked (Phase 5, owner approval + I-16): server-side REST `fetch` to create hosted checkout sessions (no PayMongo SDK required), signed webhook endpoint, idempotent verified payment via existing payment rules; manual QR/staff verification stays fallback. See DESIGN §7.16 / D-84. |
 | Hosting/deploy | Linux VM, systemd, Nginx, Cloudflare Tunnel, `scripts/ops.sh` → `/usr/local/bin/shoppinher-ops` (manual deploy/rollback/backup/bootstrap) + thin wrappers; `openssh-server` + key-only SSH + Cloudflare Access `ssh.shoppinher.app`; two-VM transition (new production `appserver`, old VM cleanup/local testing pending) | ✅ tooling 🔒 | See [DEPLOYMENT.md](DEPLOYMENT.md) and [OPERATIONS.md](OPERATIONS.md). |
 
 ## Auth decision (explicit)
@@ -69,6 +71,7 @@
 - Radix UI, MUI, Chakra, Ant Design, Bootstrap, CSS-in-JS (styled-components/emotion)
 - Tailwind v3 JS config (`tailwind.config.js`) — Tailwind v4 uses CSS `@theme`
 - `pg_cron`, `pg_net` Postgres extensions
+- Payment gateway SDKs/checkout code (PayMongo/Maya) for now — **parked** until owner approves Phase 5 (manual QR verification active; DESIGN §7.16)
 
 ## Adding a library (rules)
 
@@ -77,4 +80,4 @@
 3. If the choice changes the design (new framework/category), update [DESIGN.md](DESIGN.md) Decision Log + Change Log and this file in the same change.
 4. Update this table (installed vs planned) when a 🟡 dependency gets installed.
 
-Last updated: 2026-12-24 (D-75: no new libraries; production VM replaced with `appserver` + new tunnel, `openssh-server` bootstrap fix, Cloudflare Access SSH verified, passwordless sudo, old VM cleanup/local-test handoff).
+Last updated: 2026-12-22 (D-84: no new libraries; PayMongo Hosted Checkout API documented as parked/Phase 5 only).

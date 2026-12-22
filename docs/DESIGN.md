@@ -4,8 +4,8 @@
 |---|---|
 | **Product** | Shoppinher Storefront + Shop Management System (Orders, POS, Inventory, Delivery, Finance, Staff Portal) |
 | **Business** | Shoppinher — floral crafts & personalized gifts, Roxas City, Capiz, PH |
-| **Document status** | **v0.53 — Build in progress (D-78..D-83 complete + tracker submitted-payment collapse/reopen + order quick view refinement; next Phase 4 finance & analytics).** All design questions resolved (see [Decision Log](#17-decision-log)). |
-| **Last updated** | 2026-12-24 |
+| **Document status** | **v0.54 — Build in progress (D-78..D-83 complete; D-84 docs-only: PayMongo Hosted Checkout API evaluated and parked for Phase 5; next Phase 4 finance & analytics).** All design questions resolved (see [Decision Log](#17-decision-log)). |
+| **Last updated** | 2026-12-22 |
 | **Source inputs** | `notes.txt`, owner answers (2026-12-20), `References/Shoppinher_OrderingSys.accdb` (legacy MS Access), `References/Dec. 2026_Shoppinher_Sales Monitoring Report.xlsx` (Excel tracker) |
 
 > **How to use this document.** This is the single source of truth for vibe coding. Every requirement has an ID (e.g. `FR-ORD-03`) — reference IDs in prompts ("implement FR-ORD-03 to FR-ORD-07 per §11.2"). When something changes: update the section, add/modify a row in the [Decision Log](#17-decision-log), and add a [Change Log](#19-change-log) entry. Items in [§18 Pre-Launch Inputs](#18-pre-launch-inputs-checklist) are *data to enter*, not design decisions — the system works with placeholders until they're provided.
@@ -109,7 +109,7 @@ Single flat table (32 columns, 0 rows), `Order Form`, `Delivery Form`, and a `De
 
 ### 3.2 Non-Goals (v1)
 - Customer accounts/passwords, loyalty points.
-- Automated payment gateway (Maya/PayMongo) — Phase 5.
+- Automated payment gateway (Maya/PayMongo) — Phase 5; **parked** (PayMongo Hosted Checkout API feasibility documented in §7.16; manual QR + staff verification remains active, D-05/D-84).
 - Offline POS.
 - BIR-accredited invoicing (system prints acknowledgement receipts only).
 - Facebook Messenger API integration (FB orders are encoded by staff).
@@ -334,6 +334,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could. Phase shown in brackets.
 | FR-PAY-07 | Unpaid website orders **auto-expire** after `unpaid_expiry_hours` (24; Peak Mode 6) → `expired`, capacity released, email. Orders with a pending *balance request* never auto-expire. [2] | M |
 | FR-PAY-08 | Customer pays (initial or balance) from the **payment page / tracker**: choose method → QR + exact amount + Order No. → upload screenshot + ref no. [2] | M |
 | FR-PAY-09 | **Customer payment preference on tracker**: in addition to online methods, the tracker offers **Cash on Delivery** (delivery orders) or **Cash on Pickup** (pickup orders) — stored on `orders.payment_intent` (+ timestamp/event) with no payment row, reference or screenshot required. The preference is informational and may be left unspecified; staff/rider can still confirm cash later. Online submission updates the preference to `online`; pickup↔delivery conversion converts cash preferences accordingly. **D-81 guard:** while an `awaiting_payment` order still needs its minimum downpayment verified (`amount_paid < min_payment_required`), the customer must pay the downpayment via QR (upload reference) or pay directly at the store for staff to record — the cash preference is hidden/blocked in UI, server action and DB trigger; cash on pickup/delivery remains available for the remaining balance after the downpayment confirms the order. | M |
+| FR-PAY-11 | **[PARKED — Phase 5] Online payment gateway — PayMongo Hosted Checkout API (planned, not implemented)**: optional hosted-checkout flow to pay a downpayment/balance online with webhook confirmation while keeping manual QR + staff verification as fallback. Design, guards and open owner decisions documented in [§7.16](#716-future-payment-gateway--paymongo-hosted-checkout-api-parked--phase-5). Do not start without owner approval. [D-84] | S (parked) |
 | FR-PAY-10 | **Confirm cash on scan / order view**: Owner/Cashier can confirm a full-balance cash payment from `/q/SH-…` (scanning the order QR), `/staff/orders/[id]`, or staff Record payment. Confirmation uses `confirm_cash_payment` / `record_staff_payment`: creates an auto-verified Cash payment, links an open cash session and writes the cash-movement hook when present, recalculates order totals, updates `payment_intent` to cash, and logs events/scan. For delivery orders, cash confirmation is blocked while the rider holds unremitted COD (verify the rider remittance first). Pickup orders that are Ready and settled show a **Complete pickup** action on the scan quick view. | M |
 
 ### 7.6 Custom Orders & Quotes — `CUS` [Phase 3]
@@ -468,6 +469,36 @@ Seed checklist: see [Appendix A.5](#a5-checklist-templates).
 | FR-SET-04 | **Time slots** (letter, label, start/end, color, sort). [1A] | M |
 | FR-SET-05 | Business rules ([§11.4](#114-settings-keys--defaults)), Peak Mode toggle, payment methods & QR images, delivery fee presets, email templates, checklist templates. [1A–1B] | M |
 | FR-SET-06 | **Audit log viewer** (owner): filter by table, user, date, record. [1A] | M |
+
+### 7.16 Future payment gateway — PayMongo Hosted Checkout API (PARKED — Phase 5)
+
+**Status: PARKED (D-84). Not implemented, not scheduled, and no dependency/env keys/migration installed yet.** Manual QR payment methods with customer reference + staff verification (FR-PAY-02/04/08) remain the production flow (D-05). Documented here so the option is understood and ready if the owner later approves it.
+
+**What PayMongo Hosted Checkout API would give us**
+- PayMongo creates a hosted checkout page/session; customers pay via supported methods (e.g. cards, GCash, Maya, QR Ph, GrabPay — exact list confirmed at implementation/merchant onboarding) without card data touching our server (reduces PCI scope).
+- We create a Checkout Session server-side via PayMongo REST API (no SDK required; server-only `fetch` using a secret key) and redirect the customer to the returned `checkout_url`.
+- PayMongo sends signed webhook events; we verify the signature and record a verified payment through a dedicated SQL function, letting the existing payment trigger recalculate totals, auto-confirm at minimum downpayment, and queue the existing `payment_verified` email.
+
+**Planned flow (if unparked)**
+1. Customer chooses “Pay online (PayMongo)” on the tracker for the minimum downpayment or full/remaining balance; server action enforces all existing rules (verified/unpaid balances, minimum downpayment, quote stage blocks, expiry, branch access, rate limits/Turnstile).
+2. Server creates a persisted checkout session row (planned `payment_checkout_sessions` or equivalent: order_id, provider, provider_session_id, purpose `downpayment|balance|full`, amount in centavos, currency PHP, status `pending|paid|expired|failed|cancelled`, checkout_url, expires_at, raw metadata snapshot, created_by) with `audit_trigger` and immutable guards; amount is recomputed from the order server-side and sent to PayMongo as **integer centavos** (PHP).
+3. Server redirects to PayMongo `checkout_url` with `success_url`/`cancel_url` back to the canonical customer tracker (`/t/<token>?payment=success|cancelled`) and metadata containing only order id/session id/purpose (no customer PII). Client never receives the secret key.
+4. Public `POST /api/webhooks/paymongo` route receives raw body, verifies `Paymongo-Signature` HMAC using `PAYMONGO_WEBHOOK_SECRET` in constant time, rejects stale/replayed timestamps, and handles `checkout_session.payment.paid` / payment paid/expired events idempotently. It re-fetches/validates the checkout session/payment from PayMongo with the secret key and compares amount/currency/order reference before recording anything (never trust webhook payload amounts alone).
+5. Payment recording calls a new SQL function that inserts one verified `payments` row per paid checkout session with a deterministic idempotency key/provider reference, links the payment to the order/branch, logs an order event/audit row, marks the session paid, and recalculates totals → existing trigger auto-confirms/queues email exactly like a staff-verified payment. Duplicate webhooks are no-ops.
+6. A cron job/reconciliation endpoint expires stale pending sessions and reconciles sessions whose webhook was missed (poll PayMongo by session id); admin Payments page/mobile shows gateway payments distinctly (`provider`/reference), with manual refunds still via existing negative payment flow (provider refund API can be a later enhancement); manual QR upload/verify remains available as fallback.
+7. Planned env/settings (not added yet): `PAYMONGO_SECRET_KEY`, `PAYMONGO_WEBHOOK_SECRET`, optional `PAYMONGO_PUBLIC_KEY`; settings `paymongo_enabled` (default false) and maybe `paymongo_checkout_methods`/expiry. Storefront/tracker button only shows when enabled + configured. Test/sandbox keys must be verified before production live keys; webhook endpoint must be reachable and documented in DEPLOYMENT/OPERATIONS.
+
+**Security/compliance guardrails for implementation**
+- Secret key and webhook secret only in server env (`/etc/shoppinher/app.env`), never in client bundles/logs/docs/commits; redact in audit/log output.
+- No amount/currency/order id trusted from client; revalidate all server-side and compare signed provider data + API fetch before marking paid.
+- Webhook signature verification uses raw request body (not parsed JSON), constant-time compare, timestamp tolerance, idempotency by provider event/session/payment id.
+- Rate-limit checkout creation and webhook handling; keep Turnstile/rate limits on public initiation; CSRF/cookie rules unchanged; no card data stored; customer PII not placed in provider metadata; receipts remain **Acknowledgement Receipt / not an official BIR receipt**.
+- Payment rules must remain identical: minimum downpayment hard guard, quote-stage payment block, cash-pickup guard, auto-confirm only when verified net payments ≥ min, refunds/reversals only via owner rules.
+
+**Open owner decisions before unparking (I-16)**
+- PayMongo merchant account/KYC completed; business/document requirements; test vs live keys; supported payment methods to enable and their MDR/fees; whether gateway is allowed for downpayment only, balance/full, or both; how gateway fees are recorded (expense vs net); refund/cancellation policy and whether provider refund API is required in v1; webhook endpoint/Cloudflare exposure confirmation; email/SMS receipt wording; cutover/fallback behavior if PayMongo is down.
+
+**Deliberately not done now:** no PayMongo/Maya SDK or package installed; no API keys added to `.env.example`/production env; no schema migration; no checkout/webhook/cron code; no UI button. Leave parked until owner explicitly approves Phase 5 work.
 
 ---
 
@@ -1144,7 +1175,7 @@ shoppinher/
 | **2 — Storefront ordering** | Feb 22 – Apr 11 | Checkout, OTP, map pin, payment page & uploads, tracker, find my orders, emails & outbox, expiry jobs (FR-WEB-02..05, 07, FR-TRK-*, FR-EML-*, FR-PAY-07/08, FR-DLV-11) | Live before Mother's Day (May 9, 2027) |
 | **3 — Custom orders & quotes** | Apr 12 – May 2 | FR-CUS-* | Customers submit & accept quotes online |
 | **4 — Finance & analytics** | May 16 – Jun 30 | Recurring costs, money accounts, P&L, analytics, stock counts, valuation, statements (FR-FIN-07/08, FR-RPT-04..07, FR-INV-12/13, FR-CAT-10, FR-DLV-10) | Excel tracker retired |
-| **5 — Enhancements** | H2 2027 | Payment gateway (Maya/PayMongo), SMS, discount codes, PWA install; **low priority** staff performance KPIs (orders encoded, production started/finished, labels assigned — attribution data captured in existing actor columns/events) | — |
+| **5 — Enhancements** | H2 2027 | Payment gateway (Maya/PayMongo) — **parked**, PayMongo Hosted Checkout API design documented in §7.16; SMS, discount codes, PWA install; **low priority** staff performance KPIs (orders encoded, production started/finished, labels assigned — attribution data captured in existing actor columns/events) | — |
 
 > **Revised sequence (owner directive 2026-12-21):** continue beyond MVP go-live directly through **Phase 2 storefront ordering → Phase 3 custom orders & quotes → Phase 4 finance & analytics → Phase 5 enhancements**. Step 17 is split into three small slices: **17a** dashboard + daily sales + cash session report, **17b** purchases/restock + materials forecast, **17c** slot capacity; then **18** Valentine's rehearsal, go-live, Phase 2, Phase 3, Phase 4, Phase 5.
 
@@ -1198,6 +1229,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 
 | ID | Decision | Source |
 |---|---|---|
+| D-84 | **PayMongo Hosted Checkout API evaluated and parked for Phase 5 (2026-12-22, docs-only)**: documented the proposed integration in §7.16 / FR-PAY-11 (parked): PayMongo Hosted Checkout sessions created server-side (REST fetch, no SDK), amount in integer PHP centavos recomputed server-side, hosted checkout URL redirect, signed webhook `POST /api/webhooks/paymongo` with raw-body HMAC verification + API re-fetch/amount/currency check + idempotent verified-payment SQL insert, planned checkout-session persistence, reconciliation cron and admin display, manual QR fallback; open prerequisites recorded as I-16 (merchant KYC/keys/methods/fees/refunds/webhook/hosting). Nothing implemented: no dependency, env keys, migration, route or UI added; manual QR/staff verification remains production flow (D-05). | Owner request to document possibility only; parked |
 | D-83 | **Tracker submitted-payment collapse/reopen + order quick view customer insights/theme buttons + quick view refactor (2026-12-22)**: when a customer has submitted payment(s) awaiting verification, the tracker `Pay` section renders collapsed with the submitted confirmation message and pending payment details (amount/method/reference) instead of reopening the method form; a **Pay remaining balance / make another payment** button (also on the immediate success panel) opens the form with default amount set to the full balance so customers can pay in full; staff verification remains separate. Order quick view extracted to `src/app/q/[code]/order-quick-view.tsx` (maintainable unit), promotes customer insights (buyer name, mobile/email, recipient for delivery, source/fulfillment/order status) to the header, uses shared `buttonVariants` theme styles with icons (primary Open order + Confirm cash; outline Print tag/Scan another), and removes the order-form print link. Added `/q` and `/print/*` contextual back labels. No schema migration. | Owner tracker/quick-view feedback 2026-12-22 |
 | D-82 | **Context-aware Back navigation + Payment verification customer insights/View order + tracker copy cleanup (2026-12-22)**: global `BackNavigationTracker` (root layout) records the previous internal path on ordinary in-app link clicks in per-destination sessionStorage keys; shared `BackButton` (client) validates the stored internal path (`safeInternalPath`) and renders the previous destination + readable route label (e.g. Payments → Order shows “Payments” and returns to `/staff/payments`) with hard-coded href/label fallback for direct visits; applies automatically across the system with no per-link changes. `/staff/payments` payment rows now join/display customer insights (buyer name/mobile/email, recipient, fulfillment/source/order status) on waiting payment cards and recent payments lists/table; explicit **View order** buttons/links added on waiting payment cards, rider remittance order items, and recent payments (mobile cards + desktop table); remittance item query includes buyer name/mobile. Tracker payment section no longer repeats the paid-at-store notice in two places (single concise note remains inside the downpayment warning form). Pure navigation helpers + Vitest tests (`safeInternalPath`, `backLabelForPath`, storage keys). No schema migration/libraries. | Owner payment verification/back navigation feedback 2026-12-22 |
 | D-81 | **Tracker downpayment-first cash preference guard (2026-12-22)**: Cash on Pickup/Delivery no longer selectable by customers on an `awaiting_payment` order until the minimum downpayment is verified. Root guards: UI `TrackerPaymentForm` hides/disables cash cards and forces online QR downpayment with a clear notice (including “paid directly at the store → staff will record and update shortly”); server action `submitCustomerPaymentAction` rejects cash preference with the same explanation; DB trigger `trg_orders_cash_intent_guard` rejects direct `payment_intent` cash updates/inserts while awaiting with verified payments < min. Cash preference remains available for remaining balance after auto-confirm; existing payment preference summary explains this. Tracker page adds `requiresDownpaymentFirst` via pure `requiresMinimumDownpaymentBeforeCash` helper + Vitest tests; migration `20261225000029_cash_intent_downpayment_guard.sql` + SQL assertions `db/tests/20261225000029_cash_intent_guard.sql`; D80 test updated. | Owner tracker observation 2026-12-22 |
@@ -1305,6 +1337,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 | I-13 | Checklist wording (seed in A.5) | Jan 25 | Seed |
 | I-14 | Policies text: delivery, refund, substitution, privacy | Phase 2 | Generic templates |
 | I-15 | Official Facebook page URL (landing CTA and later links) | Phase 0 (landing) | `https://www.facebook.com/shoppinher` placeholder in `src/lib/site.ts` |
+| I-16 | **Parked/optional:** PayMongo merchant account/KYC + live/test keys, webhook secret, enabled payment methods/fees, refund policy (only needed if PayMongo Hosted Checkout is approved for Phase 5 — see §7.16) | Phase 5 (only if unparked) | Gateway disabled; manual QR verification remains active |
 
 ---
 
@@ -1312,6 +1345,7 @@ See [docs/MVP.md](MVP.md) for how these steps map to the minimum MVP milestones.
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.54 | 2026-12-22 | D-84 docs-only: document PayMongo Hosted Checkout API as parked Phase 5 option (FR-PAY-11 / §7.16 flow, amount/webhook/idempotency/security guards, planned env/settings/schema, open owner decisions I-16); STACK/MVP/AI_HANDOFF next plans updated; no code/dependency/migration/deploy |
 | 0.53 | 2026-12-22 | D-83 tracker pending-submission collapsed payment panel with reopen/pay-full action; order quick view extracted/refactored with prominent customer insights, themed actions and removal of order-form printing; contextual back labels for quick view/print routes |
 | 0.52 | 2026-12-22 | D-82 context-aware global BackButton (in-app click origin tracking + safe internal fallback + route labels), Payment verification customer insights + explicit View order actions (waiting payments, remittance items, recent payments), deduplicated tracker paid-at-store notice; navigation helper tests |
 | 0.51 | 2026-12-22 | D-81 tracker downpayment-first Cash on Pickup/Delivery guard: hide/block cash preference while awaiting minimum downpayment in UI, server action and DB trigger; clear QR-vs-in-store messaging; pure helper + Vitest + SQL assertions (migration 0029) |
